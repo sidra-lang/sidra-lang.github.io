@@ -1,0 +1,32 @@
+// Geisha — Algebraic `Result`, `?` Operator & Built-in `std.json`
+use std.result.{Result, Ok, Err}
+use std.json.{parse, stringifyPretty}
+use std.str.{parseInt, intToStr}
+
+def computeExtractionYield(doseRaw: String, brewRaw: String): Result Int String = {
+    let dose = parseInt(doseRaw)?;
+    let brew = parseInt(brewRaw)?;
+    if (dose <= 0) Err("dose must be positive")
+    else Ok(brew * 100 / dose)
+}
+
+def main(): Void = {
+    let raw = "{\"varietal\":\"Panama Gesha\",\"lot\":2,\"notes\":[\"jasmine\",\"bergamot\",\"white peach\"],\"clarity\":100}";
+    match parse(raw) {
+        Ok(doc) -> {
+            printLn("Parsed & formatted JSON:");
+            printLn(stringifyPretty(doc))
+        },
+        Err(msg) -> printLn("JSON parse error: " + msg),
+    };
+
+    printLn("-----------------------------------------");
+    match computeExtractionYield("15", "240") {
+        Ok(ratio) -> printLn("Pour-over ratio (15g -> 240g): " + intToStr(ratio) + "% (1:16)"),
+        Err(e) -> printLn("Error: " + e),
+    };
+    match computeExtractionYield("abc", "240") {
+        Ok(ratio) -> printLn("Unexpected: " + intToStr(ratio)),
+        Err(e) -> printLn("Handled invalid input via `?`: " + e),
+    }
+}

@@ -1,0 +1,49 @@
+// Geisha — Compile-Time Data-Race Freedom (`Send` & `parTabulate`)
+use std.str.intToStr
+
+def isPrime(n: Int): Bool =
+    if (n < 2) false
+    else {
+        let d = cellNew(2);
+        let ok = cellNew(true);
+        while (cellGet(d) * cellGet(d) <= n && cellGet(ok)) {
+            if (n % cellGet(d) == 0) cellSet(ok, false) else ();
+            cellSet(d, cellGet(d) + 1)
+        };
+        cellGet(ok)
+    }
+
+def countPrimesInBucket(start: Int, size: Int): Int = {
+    let count = cellNew(0);
+    let i = cellNew(0);
+    while (cellGet(i) < size) {
+        if (isPrime(start + cellGet(i))) cellSet(count, cellGet(count) + 1) else ();
+        cellSet(i, cellGet(i) + 1)
+    };
+    cellGet(count)
+}
+
+def main(): Void = {
+    // Each bucket runs with a `Send`-verified closure (zero shared mutable state)
+    let buckets = 8;
+    let span = 250;
+
+    // Try capturing a `!Send` Cell inside parTabulate to see static race rejection:
+    // let bad = cellNew(0);
+    let counts = parTabulate(buckets, (b) -> {
+        // cellSet(bad, b);   // <-- Compile error: Cell is !Send!
+        countPrimesInBucket(b * 250, 250)
+    });
+
+    let total = cellNew(0);
+    let i = cellNew(0);
+    while (cellGet(i) < buckets) {
+        let idx = cellGet(i);
+        let c = immArrayGet(counts, idx);
+        printLn("  bucket [" + intToStr(idx * span) + ".." + intToStr((idx + 1) * span - 1) + "] -> " + intToStr(c) + " primes");
+        cellSet(total, cellGet(total) + c);
+        cellSet(i, idx + 1)
+    };
+    printLn("-----------------------------------------");
+    printLn("Total primes in [0.." + intToStr(buckets * span - 1) + "]: " + intToStr(cellGet(total)))
+}

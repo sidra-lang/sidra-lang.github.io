@@ -1,0 +1,43 @@
+// Geisha — Hindley-Milner, ADTs, Open Concepts & Exhaustive Match
+use std.str.{intToStr, floatToStr}
+use std.list.{listMap, listFold}
+use std.math.pi
+
+pub data Shape {
+    Circle(Float),
+    Rect { w: Float, h: Float },
+    Triangle { base: Float, height: Float },
+}
+
+pub concept Describe a {
+    describe: a -> String
+}
+
+pub instance Describe Shape {
+    def describe(s: Shape): String = match s {
+        Circle(r) -> "Circle(r=" + floatToStr(r) + ")",
+        Rect { w, h } -> "Rect(" + floatToStr(w) + " x " + floatToStr(h) + ")",
+        Triangle { base, height } -> "Triangle(b=" + floatToStr(base) + ", h=" + floatToStr(height) + ")",
+    }
+}
+
+def area(s: Shape): Float = match s {
+    Circle(r) -> pi() * r * r,
+    Rect { w, h } -> w * h,
+    Triangle { base, height } -> 0.5 * base * height,
+}
+
+def main(): Void = {
+    let shapes = [
+        Circle(3.0),
+        Rect { w: 4.5, h: 2.0 },
+        Triangle { base: 6.0, height: 3.5 },
+    ];
+    let _ = listMap(shapes, (s) -> {
+        printLn("  " + describe(s) + "  ->  area = " + floatToStr(area(s)));
+        0
+    });
+    let total = listFold(shapes, 0.0, (acc, s) -> acc + area(s));
+    printLn("-----------------------------------------");
+    printLn("Total area across 3 shapes: " + floatToStr(total))
+}

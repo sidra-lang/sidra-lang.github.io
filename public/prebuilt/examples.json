@@ -1,0 +1,76 @@
+{
+  "examples": [
+    {
+      "id": "adt-concepts",
+      "file": "01_adt_concepts.gsa",
+      "title": "ADTs & Concepts",
+      "mode": "console",
+      "summary": "Hindley-Milner type inference, open Concepts/Instances, ADTs, and Maranget exhaustive matching.",
+      "code": "// Geisha — Hindley-Milner, ADTs, Open Concepts & Exhaustive Match\nuse std.str.{intToStr, floatToStr}\nuse std.list.{listMap, listFold}\nuse std.math.pi\n\npub data Shape {\n    Circle(Float),\n    Rect { w: Float, h: Float },\n    Triangle { base: Float, height: Float },\n}\n\npub concept Describe a {\n    describe: a -> String\n}\n\npub instance Describe Shape {\n    def describe(s: Shape): String = match s {\n        Circle(r) -> \"Circle(r=\" + floatToStr(r) + \")\",\n        Rect { w, h } -> \"Rect(\" + floatToStr(w) + \" x \" + floatToStr(h) + \")\",\n        Triangle { base, height } -> \"Triangle(b=\" + floatToStr(base) + \", h=\" + floatToStr(height) + \")\",\n    }\n}\n\ndef area(s: Shape): Float = match s {\n    Circle(r) -> pi() * r * r,\n    Rect { w, h } -> w * h,\n    Triangle { base, height } -> 0.5 * base * height,\n}\n\ndef main(): Void = {\n    let shapes = [\n        Circle(3.0),\n        Rect { w: 4.5, h: 2.0 },\n        Triangle { base: 6.0, height: 3.5 },\n    ];\n    let _ = listMap(shapes, (s) -> {\n        printLn(\"  \" + describe(s) + \"  ->  area = \" + floatToStr(area(s)));\n        0\n    });\n    let total = listFold(shapes, 0.0, (acc, s) -> acc + area(s));\n    printLn(\"-----------------------------------------\");\n    printLn(\"Total area across 3 shapes: \" + floatToStr(total))\n}\n",
+      "sha256": "bd37a0f019c677ee25cb3456030357c2dbd18c3f35fa7bbb0cd359317bfd3852",
+      "wasmUrl": "/prebuilt/adt-concepts.wasm",
+      "irUrl": "/prebuilt/adt-concepts.ll",
+      "wasmBytes": 9370,
+      "exports": [],
+      "hasCanvas": false
+    },
+    {
+      "id": "scoped-arena",
+      "file": "02_scoped_arena.gsa",
+      "title": "$Scoped Arena",
+      "mode": "console",
+      "summary": "Deterministic scratch Arena with compile-time $Scoped lifetime enforcement preventing use-after-return.",
+      "code": "// Geisha — $Scoped Zero-Copy Arena (Compile-Time Lifetime Safety)\nuse std.str.{intToStr, floatToStr}\n\ndef dotProductInArena(): Float =\n    withArena((arena) -> {\n        let n = 128;\n        let bytes = intToI64(n * 4);\n        let lhs = arenaAlloc(arena, bytes);\n        let rhs = arenaAlloc(arena, bytes);\n\n        // Fill two Float32 vectors directly in scratch arena memory\n        let i = cellNew(0);\n        while (cellGet(i) < n) {\n            let idx = cellGet(i);\n            let off = idx * 4;\n            let v1 = intToFloat(idx + 1) * 0.5;\n            let v2 = intToFloat(n - idx) * 0.25;\n            scopedPtrWriteF32Le(lhs, off, floatToF32(v1));\n            scopedPtrWriteF32Le(rhs, off, floatToF32(v2));\n            cellSet(i, idx + 1)\n        };\n\n        // Zero-copy dot product inside the $Scoped region\n        let sum = cellNew(0.0);\n        let j = cellNew(0);\n        while (cellGet(j) < n) {\n            let off = cellGet(j) * 4;\n            let a = f32ToFloat(scopedPtrReadF32Le(lhs, off));\n            let b = f32ToFloat(scopedPtrReadF32Le(rhs, off));\n            cellSet(sum, cellGet(sum) + a * b);\n            cellSet(j, cellGet(j) + 1)\n        };\n\n        // Try uncommenting the line below and clicking Check / Run:\n        // lhs   // <-- Compile error: $Scoped pointer cannot escape withArena!\n        cellGet(sum)\n    })\n\ndef main(): Void = {\n    let res = dotProductInArena();\n    printLn(\"Zero-copy Arena dot product (n=128):\");\n    printLn(\"  result = \" + floatToStr(res));\n    printLn(\"  status = arena deterministically reclaimed at scope exit\")\n}\n",
+      "sha256": "c60686c29988dad4828cb8879e80d72162a5bda04e094a68c17249d8b2c05aaa",
+      "wasmUrl": "/prebuilt/scoped-arena.wasm",
+      "irUrl": "/prebuilt/scoped-arena.ll",
+      "wasmBytes": 7717,
+      "exports": [],
+      "hasCanvas": false
+    },
+    {
+      "id": "send-concurrency",
+      "file": "03_send_concurrency.gsa",
+      "title": "Send Parallel",
+      "mode": "console",
+      "summary": "Coinductive Send checking on parTabulate closures—uncomment the Cell capture to test static race rejection.",
+      "code": "// Geisha — Compile-Time Data-Race Freedom (`Send` & `parTabulate`)\nuse std.str.intToStr\n\ndef isPrime(n: Int): Bool =\n    if (n < 2) false\n    else {\n        let d = cellNew(2);\n        let ok = cellNew(true);\n        while (cellGet(d) * cellGet(d) <= n && cellGet(ok)) {\n            if (n % cellGet(d) == 0) cellSet(ok, false) else ();\n            cellSet(d, cellGet(d) + 1)\n        };\n        cellGet(ok)\n    }\n\ndef countPrimesInBucket(start: Int, size: Int): Int = {\n    let count = cellNew(0);\n    let i = cellNew(0);\n    while (cellGet(i) < size) {\n        if (isPrime(start + cellGet(i))) cellSet(count, cellGet(count) + 1) else ();\n        cellSet(i, cellGet(i) + 1)\n    };\n    cellGet(count)\n}\n\ndef main(): Void = {\n    // Each bucket runs with a `Send`-verified closure (zero shared mutable state)\n    let buckets = 8;\n    let span = 250;\n\n    // Try capturing a `!Send` Cell inside parTabulate to see static race rejection:\n    // let bad = cellNew(0);\n    let counts = parTabulate(buckets, (b) -> {\n        // cellSet(bad, b);   // <-- Compile error: Cell is !Send!\n        countPrimesInBucket(b * 250, 250)\n    });\n\n    let total = cellNew(0);\n    let i = cellNew(0);\n    while (cellGet(i) < buckets) {\n        let idx = cellGet(i);\n        let c = immArrayGet(counts, idx);\n        printLn(\"  bucket [\" + intToStr(idx * span) + \"..\" + intToStr((idx + 1) * span - 1) + \"] -> \" + intToStr(c) + \" primes\");\n        cellSet(total, cellGet(total) + c);\n        cellSet(i, idx + 1)\n    };\n    printLn(\"-----------------------------------------\");\n    printLn(\"Total primes in [0..\" + intToStr(buckets * span - 1) + \"]: \" + intToStr(cellGet(total)))\n}\n",
+      "sha256": "916f17550dbd3361b5208c4815376c9d9ca7c16f82f35740ce6e9f254ae3c985",
+      "wasmUrl": "/prebuilt/send-concurrency.wasm",
+      "irUrl": "/prebuilt/send-concurrency.ll",
+      "wasmBytes": 8368,
+      "exports": [],
+      "hasCanvas": false
+    },
+    {
+      "id": "json-result",
+      "file": "04_json_result.gsa",
+      "title": "JSON & Result ?",
+      "mode": "console",
+      "summary": "Built-in std.json parser/pretty-printer paired with algebraic Result<a, e> and ? early-return propagation.",
+      "code": "// Geisha — Algebraic `Result`, `?` Operator & Built-in `std.json`\nuse std.result.{Result, Ok, Err}\nuse std.json.{parse, stringifyPretty}\nuse std.str.{parseInt, intToStr}\n\ndef computeExtractionYield(doseRaw: String, brewRaw: String): Result Int String = {\n    let dose = parseInt(doseRaw)?;\n    let brew = parseInt(brewRaw)?;\n    if (dose <= 0) Err(\"dose must be positive\")\n    else Ok(brew * 100 / dose)\n}\n\ndef main(): Void = {\n    let raw = \"{\\\"varietal\\\":\\\"Panama Gesha\\\",\\\"lot\\\":2,\\\"notes\\\":[\\\"jasmine\\\",\\\"bergamot\\\",\\\"white peach\\\"],\\\"clarity\\\":100}\";\n    match parse(raw) {\n        Ok(doc) -> {\n            printLn(\"Parsed & formatted JSON:\");\n            printLn(stringifyPretty(doc))\n        },\n        Err(msg) -> printLn(\"JSON parse error: \" + msg),\n    };\n\n    printLn(\"-----------------------------------------\");\n    match computeExtractionYield(\"15\", \"240\") {\n        Ok(ratio) -> printLn(\"Pour-over ratio (15g -> 240g): \" + intToStr(ratio) + \"% (1:16)\"),\n        Err(e) -> printLn(\"Error: \" + e),\n    };\n    match computeExtractionYield(\"abc\", \"240\") {\n        Ok(ratio) -> printLn(\"Unexpected: \" + intToStr(ratio)),\n        Err(e) -> printLn(\"Handled invalid input via `?`: \" + e),\n    }\n}\n",
+      "sha256": "941e5f8df660f36af472e93635e76b5e772daaf7511c0d86a15d119774a4c457",
+      "wasmUrl": "/prebuilt/json-result.wasm",
+      "irUrl": "/prebuilt/json-result.ll",
+      "wasmBytes": 32717,
+      "exports": [],
+      "hasCanvas": false
+    },
+    {
+      "id": "wasm-canvas",
+      "file": "05_wasm_canvas.gsa",
+      "title": "Canvas 60fps",
+      "mode": "canvas",
+      "summary": "Pure Geisha compiled via LLVM 20 to a ~6.7 KB wasm32 module driving a live 60fps HTML5 Canvas2D rosette.",
+      "code": "// Geisha — Live 60fps Wasm32 Canvas2D Generative Art\n// Compiled via LLVM 20 -> wasm32 and rendered directly on HTML5 Canvas!\nuse std.math.{sin, cos, pi}\n\nextern \"gs_canvas_clear\" def canvasClear(r: Int, g: Int, b: Int): Void\nextern \"gs_canvas_circle\" def canvasCircle(x: Float, y: Float, radius: Float, r: Int, g: Int, b: Int, a: Float): Void\nextern \"gs_canvas_ring\" def canvasRing(x: Float, y: Float, radius: Float, width: Float, r: Int, g: Int, b: Int, a: Float): Void\nextern \"gs_canvas_line\" def canvasLine(x1: Float, y1: Float, x2: Float, y2: Float, width: Float, r: Int, g: Int, b: Int, a: Float): Void\n\npub extern \"gs_frame\" def gs_frame(t: Float, w: Float, h: Float): Void = {\n    // Clean warm paper backdrop (#FAF9F6)\n    canvasClear(250, 249, 246);\n\n    let cx = w * 0.5;\n    let cy = h * 0.5;\n    let minDim = if (w < h) w else h;\n    let baseR = minDim * 0.31;\n\n    // Subtle concentric pour-over ripples\n    let ring = cellNew(0);\n    while (cellGet(ring) < 5) {\n        let k = intToFloat(cellGet(ring));\n        let pulse = 0.5 + 0.5 * sin(t * 1.1 - k * 0.7);\n        let rad = baseR * (0.42 + k * 0.22) + pulse * 5.0;\n        canvasRing(cx, cy, rad, 1.0, 23, 22, 21, 0.08 + pulse * 0.05);\n        cellSet(ring, cellGet(ring) + 1)\n    };\n\n    // Harmonic rosette nodes & chords in espresso ink (#171615) and cinnabar (#C93D26)\n    let count = 28;\n    let step = (2.0 * pi()) / intToFloat(count);\n    let i = cellNew(0);\n    while (cellGet(i) < count) {\n        let idx = cellGet(i);\n        let fi = intToFloat(idx);\n        let angle = fi * step + t * 0.45;\n        let wobble = 1.0 + 0.20 * sin(fi * 3.0 - t * 1.8);\n        let x1 = cx + cos(angle) * baseR * wobble;\n        let y1 = cy + sin(angle) * baseR * wobble;\n\n        let nextAngle = (fi + 7.0) * step - t * 0.35;\n        let nextWobble = 1.0 + 0.16 * cos(fi * 2.0 + t * 1.4);\n        let x2 = cx + cos(nextAngle) * baseR * 0.72 * nextWobble;\n        let y2 = cy + sin(nextAngle) * baseR * 0.72 * nextWobble;\n\n        let isAccent = (idx % 4) == 0;\n        if (isAccent) {\n            canvasLine(x1, y1, x2, y2, 1.3, 201, 61, 38, 0.55);\n            canvasCircle(x1, y1, 4.6 + 1.6 * sin(t * 2.5 + fi), 201, 61, 38, 0.92)\n        } else {\n            canvasLine(x1, y1, x2, y2, 0.85, 23, 22, 21, 0.16);\n            canvasCircle(x1, y1, 2.5, 23, 22, 21, 0.70)\n        };\n        cellSet(i, idx + 1)\n    };\n\n    // Central vermilion core\n    canvasCircle(cx, cy, 7.5 + 2.0 * sin(t * 2.0), 201, 61, 38, 0.92);\n    canvasRing(cx, cy, 17.0 + 3.5 * cos(t * 1.6), 1.2, 23, 22, 21, 0.30)\n}\n\ndef main(): Void = {\n    printLn(\"Canvas Wasm module ready — rendering 60fps via gs_frame(t, w, h)\")\n}\n",
+      "sha256": "5ed7dab335a9f3ea2f0af2e48ae9a3d40725eb730b8e462e75374f2b5fb1ca76",
+      "wasmUrl": "/prebuilt/wasm-canvas.wasm",
+      "irUrl": "/prebuilt/wasm-canvas.ll",
+      "wasmBytes": 6805,
+      "exports": [
+        "gs_frame"
+      ],
+      "hasCanvas": true
+    }
+  ]
+}

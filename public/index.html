@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Geisha — Clarity, all the way down.</title>
+  <meta name="description" content="Geisha (.gsa) is a self-hosting, statically typed functional-systems language with Hindley-Milner inference, $Scoped zero-copy memory, compile-time Send race freedom, and a Lean 4-verified core compiling via LLVM 20." />
+  <link rel="icon" type="image/svg+xml" href="/assets/icon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css?v=6" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="wrap topbar-inner">
+      <a class="brand" href="#top" aria-label="Geisha Home">
+        <img class="brand-mark brand-mark-light" src="/assets/logo.svg" alt="" width="22" height="22" />
+        <img class="brand-mark brand-mark-dark" src="/assets/logo-dark.svg" alt="" width="22" height="22" />
+        <span class="brand-name">Geisha</span>
+      </a>
+
+      <nav class="nav" aria-label="Primary">
+        <a href="#playground">Playground</a>
+        <a href="#overview">Overview</a>
+        <a href="#packages">Packages</a>
+        <a href="#docs">Docs</a>
+        <a href="https://github.com/geisha-lang/geisha.gsa" target="_blank" rel="noreferrer">GitHub ↗</a>
+        <button id="theme-toggle" class="theme-link" type="button" aria-label="Toggle color theme">
+          <span id="theme-label">Dark</span>
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <main id="top" class="wrap">
+    <!-- MINIMALIST INTRO -->
+    <section class="intro">
+      <h1 class="intro-title">
+        Clarity, <span class="intro-accent">all the way down.</span>
+      </h1>
+      <p class="intro-desc">
+        Geisha (<code>.gsa</code>) is a self-hosting functional-systems language with Hindley-Milner inference,
+        <code>$Scoped</code> zero-copy regions, compile-time <code>Send</code> race freedom, and a Lean 4–verified core—compiling
+        via LLVM 20 to <code>native</code>, <code>wasm32</code>, and <code>ios</code>.
+      </p>
+
+      <div class="install-row">
+        <div class="install-cmd" aria-label="Install command">
+          <span class="install-prompt">$</span>
+          <code id="install-text">git clone https://github.com/geisha-lang/geisha.gsa &amp;&amp; cd geisha.gsa &amp;&amp; make runtime wasm-runtime bootstrap &amp;&amp; make install</code>
+          <button id="btn-copy-install" class="copy-btn" type="button">Copy</button>
+        </div>
+        <div class="intro-links">
+          <a href="https://github.com/geisha-lang/geisha.gsa/blob/main/docs/GETTING_STARTED.md" target="_blank" rel="noreferrer">Getting Started ↗</a>
+          <a href="https://github.com/geisha-lang/geisha.gsa/blob/main/docs/SPEC.md" target="_blank" rel="noreferrer">Language Spec ↗</a>
+          <a href="https://github.com/geisha-lang/geisha.gsa/blob/main/formal/SPEC.md" target="_blank" rel="noreferrer">Lean 4 Proofs ↗</a>
+        </div>
+      </div>
+    </section>
+
+    <!-- LIGHT-FIRST LIVE WASM PLAYGROUND -->
+    <section id="playground" class="pg-section" aria-label="Live WebAssembly Playground">
+      <div class="pg-shell">
+        <div class="pg-bar">
+          <div id="example-tabs" class="pg-examples" role="tablist" aria-label="Playground examples"></div>
+          <div class="pg-actions">
+            <button id="btn-check" class="btn btn-quiet" type="button" title="Fast frontend typecheck (⌘⇧↵)">Check</button>
+            <button id="btn-run" class="btn btn-run" type="button" title="Compile to wasm32 and run (⌘↵)">▶ Run</button>
+            <button id="btn-share" class="btn btn-quiet" type="button" title="Copy shareable URL">Share</button>
+            <button id="btn-reset" class="btn btn-quiet" type="button" title="Reset example code">Reset</button>
+          </div>
+        </div>
+
+        <div class="pg-workbench">
+          <!-- Editor Pane -->
+          <div class="pg-pane pg-editor-pane">
+            <div class="pane-head">
+              <span class="pane-title">playground.gsa</span>
+              <span id="example-summary" class="pane-note">Loading…</span>
+            </div>
+            <div class="editor-wrap">
+              <div id="editor-gutter" class="editor-gutter" aria-hidden="true">1</div>
+              <div class="editor-stage">
+                <pre id="editor-highlight" class="editor-highlight" aria-hidden="true"></pre>
+                <textarea
+                  id="code-editor"
+                  class="editor-input"
+                  spellcheck="false"
+                  autocapitalize="off"
+                  autocomplete="off"
+                  autocorrect="off"
+                  aria-label="Geisha source code editor"
+                ></textarea>
+              </div>
+            </div>
+            <div class="pane-foot">
+              <span id="cursor-pos">Ln 1, Col 1</span>
+              <span>⌘/Ctrl+↵ Run · ⇧+↵ Check</span>
+            </div>
+          </div>
+
+          <!-- Output Pane -->
+          <div class="pg-pane pg-output-pane">
+            <div class="pane-head">
+              <div class="output-tabs" role="tablist" aria-label="Output view">
+                <button class="out-tab active" data-tab="console" type="button" role="tab" aria-selected="true">Output</button>
+                <button class="out-tab" data-tab="canvas" type="button" role="tab" aria-selected="false">Canvas</button>
+                <button class="out-tab" data-tab="ir" type="button" role="tab" aria-selected="false">LLVM IR</button>
+              </div>
+              <span id="run-badge" class="status-text status-idle">Ready</span>
+            </div>
+
+            <div id="panel-console" class="out-panel active">
+              <pre id="console-output" class="console-pre">Click "Run" to compile to wasm32 and execute in your browser.</pre>
+            </div>
+
+            <div id="panel-canvas" class="out-panel">
+              <div class="canvas-stage">
+                <canvas id="pg-canvas" width="560" height="400"></canvas>
+                <div class="canvas-controls">
+                  <span id="canvas-fps">60 fps · wasm32</span>
+                  <button id="canvas-toggle" class="btn btn-quiet btn-xs" type="button">Pause</button>
+                </div>
+              </div>
+            </div>
+
+            <div id="panel-ir" class="out-panel">
+              <pre id="ir-output" class="console-pre ir-pre">Select this tab to inspect LLVM 20 wasm32 IR (.ll).</pre>
+            </div>
+
+            <div class="pane-foot telemetry-foot">
+              <span>wasm32</span>
+              <span>Compile <strong id="tel-compile">—</strong></span>
+              <span>Size <strong id="tel-size">—</strong></span>
+              <span>Run <strong id="tel-run">—</strong></span>
+              <span>Live <strong id="tel-heap">—</strong></span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- CLEAN TYPOGRAPHIC OVERVIEW -->
+    <section id="overview" class="block">
+      <h2 class="block-heading">Core Design</h2>
+      <dl class="spec-list">
+        <div class="spec-row">
+          <dt>Hindley-Milner &amp; Open Concepts</dt>
+          <dd>Principal type inference, ADTs, Maranget exhaustive matching, multi-parameter Concepts with functional dependencies, and zero-keyword <code>Generic</code> deriving.</dd>
+        </div>
+        <div class="spec-row">
+          <dt><code>$Scoped</code> Zero-Copy Memory</dt>
+          <dd><code>ForeignPtr</code>, <code>ScopedPtr</code>, and <code>Arena</code> enforce deterministic scratch and FFI lifetimes at compile time, paired with escape analysis and a 256 KB TLAB bitmap GC.</dd>
+        </div>
+        <div class="spec-row">
+          <dt>Compile-Time Race Freedom</dt>
+          <dd>Coinductive <code>Send</code> checking with a 3-point capture lattice (<code>shared &lt;: local &lt;: scoped</code>) plus <code>Actor s</code> for isolated mutable state.</dd>
+        </div>
+        <div class="spec-row">
+          <dt>Lean 4 Mechanized Core</dt>
+          <dd>Type safety, data-race freedom, exhaustiveness, <code>$Scoped</code> regions, and GC invariants proved in Lean 4 with zero <code>sorry</code>s (<code>formal/</code>).</dd>
+        </div>
+        <div class="spec-row">
+          <dt>LLVM 20 &amp; Zero-Server MVS</dt>
+          <dd>One <code>.gsa</code> codebase compiles to <code>native</code>, freestanding <code>wasm32</code>, <code>ios</code>, <code>ios-sim</code>, and standalone Apple <code>.app</code>/<code>.appex</code> bundles, with Git/MVS dependencies pinned in <code>geisha.lock</code>.</dd>
+        </div>
+      </dl>
+    </section>
+
+    <!-- PACKAGES & DOCS IN TWO CLEAN COLUMNS -->
+    <section id="packages" class="block two-col">
+      <div>
+        <h2 class="block-heading">Ecosystem</h2>
+        <ul class="plain-list">
+          <li>
+            <a href="https://github.com/geisha-lang/crema" target="_blank" rel="noreferrer"><code>crema</code></a>
+            <span>Declarative TEA UI &amp; 2D stage for Wasm Canvas2D and macOS Quartz2D</span>
+          </li>
+          <li>
+            <a href="https://github.com/geisha-lang/tensor.gsa" target="_blank" rel="noreferrer"><code>tensor.gsa</code></a>
+            <span>Functional deep learning &amp; tensor algebra with native BLAS/CUDA targets</span>
+          </li>
+          <li>
+            <a href="https://github.com/geisha-lang/tabular.gsa" target="_blank" rel="noreferrer"><code>tabular.gsa</code></a>
+            <span>Polars-style columnar data frames and lazy query pipelines</span>
+          </li>
+          <li>
+            <a href="https://github.com/geisha-lang/plot.gsa" target="_blank" rel="noreferrer"><code>plot.gsa</code></a>
+            <span>Zero-dependency Grammar of Graphics plotting library</span>
+          </li>
+          <li>
+            <a href="https://github.com/geisha-lang/duckdb.gsa" target="_blank" rel="noreferrer"><code>duckdb.gsa</code></a>
+            <span>Native DuckDB 2.x bindings over Geisha's zero-overhead <code>extern</code> C ABI</span>
+          </li>
+          <li>
+            <a href="https://github.com/geisha-lang/net.gsa" target="_blank" rel="noreferrer"><code>net.gsa</code></a>
+            <span>Unified HTTP/TCP networking on Geisha's <code>Send</code> concurrency runtime</span>
+          </li>
+        </ul>
+      </div>
+
+      <div id="docs">
+        <h2 class="block-heading">Documentation</h2>
+        <ul class="plain-list">
+          <li>
+            <a href="https://github.com/geisha-lang/geisha.gsa/blob/main/docs/SPEC.md" target="_blank" rel="noreferrer">Language Specification ↗</a>
+            <span>Normative reference for syntax, types, Concepts, <code>$Scoped</code>, <code>Send</code>, and FFI</span>
+          </li>
+          <li>
+            <a href="https://github.com/geisha-lang/geisha.gsa/blob/main/docs/GETTING_STARTED.md" target="_blank" rel="noreferrer">Getting Started ↗</a>
+            <span>Installation, script mode (<code>geisha eval</code> / <code>run</code>), and project tour</span>
+          </li>
+          <li>
+            <a href="https://github.com/geisha-lang/geisha.gsa/blob/main/docs/PACKAGES_AND_TARGETS.md" target="_blank" rel="noreferrer">Packages &amp; Targets ↗</a>
+            <span>Git/MVS packages, <code>geisha.local.toml</code>, <code>wasm32</code>, <code>ios</code>, and app bundles</span>
+          </li>
+          <li>
+            <a href="https://github.com/geisha-lang/geisha.gsa/blob/main/AGENT_GUIDE.md" target="_blank" rel="noreferrer">Agent Quick Reference ↗</a>
+            <span>Built into <code>geisha guide</code> — compact syntax, pitfalls, and stdlib index</span>
+          </li>
+          <li>
+            <a href="https://github.com/geisha-lang/geisha.gsa/blob/main/formal/SPEC.md" target="_blank" rel="noreferrer">Formal Semantics ↗</a>
+            <span>Lean 4 proofs of Core Geisha &amp; <code>--dump-core</code> translation validation</span>
+          </li>
+        </ul>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="wrap footer-inner">
+      <span>Geisha — Named after the Gesha varietal: transparent, clean, nothing muddy.</span>
+      <a href="https://github.com/geisha-lang" target="_blank" rel="noreferrer">github.com/geisha-lang</a>
+    </div>
+  </footer>
+
+  <script type="module" src="/app.js?v=6"></script>
+</body>
+</html>
