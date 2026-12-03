@@ -2,6 +2,17 @@
 // Zero-dependency ES Module host for the self-hosted Sidra compiler (`sidra-compiler.mjs`).
 
 export async function createSidraPlayground(compilerUrl = "/prebuilt/sidra-compiler.mjs") {
+  // Safe browser/Node no-op stubs for native POSIX/stdlib externs referenced by compiler diagnostics
+  const stubs = {
+    sdr_sys_realpath: () => null,
+    sdr_sys_is_dir: () => 0,
+    sdr_sys_file_size: () => -1n,
+    sdr_sys_file_mtime_ms: () => -1n,
+    free: () => {},
+  };
+  for (const [k, fn] of Object.entries(stubs)) {
+    if (typeof globalThis[k] !== "function") globalThis[k] = fn;
+  }
   const compiler = await import(compilerUrl);
 
   function check(source) {
