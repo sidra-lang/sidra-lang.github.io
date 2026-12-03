@@ -62,7 +62,8 @@ export async function createSidraPlayground(compilerUrl = "/prebuilt/sidra-compi
     try {
       const runnable = jsCode
         .replace(/^export function /gm, "function ")
-        .replace(/^export const /gm, "const ");
+        .replace(/^export const /gm, "const ") +
+        '\nif (typeof main === "function") main();\n';
       const fn = new Function(runnable);
       fn();
       return { ok: true, stdout, js: jsCode };
