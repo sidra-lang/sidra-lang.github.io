@@ -1,4 +1,4 @@
-// Geisha — Hindley-Milner, ADTs, Open Concepts & Exhaustive Match
+// Sidra — Hindley-Milner, ADTs, Open Concepts & Exhaustive Match
 use std.str.{intToStr, floatToStr}
 use std.list.{listMap, listFold}
 use std.math.pi

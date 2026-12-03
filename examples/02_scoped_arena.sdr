@@ -1,0 +1,44 @@
+// Sidra — $Scoped Zero-Copy Stack Scratchpad (Compile-Time Lifetime Safety)
+use std.str.{floatToStr}
+use sys.ffi.{withStack, scopedOffset, scopedWriteF32Le, scopedReadF32Le}
+
+def dotProductInScratch(): Float =
+    withStack(1024, (buf) -> {
+        let n = 128;
+        let lhs = buf;
+        let rhs = scopedOffset(buf, n * 4);
+
+        // Fill two Float32 vectors directly in scratch stack memory
+        let i = cell 0;
+        while (@i < n) {
+            let idx = @i;
+            let off = idx * 4;
+            let v1 = intToFloat(idx + 1) * 0.5;
+            let v2 = intToFloat(n - idx) * 0.25;
+            scopedWriteF32Le(lhs, off, floatToF32(v1));
+            scopedWriteF32Le(rhs, off, floatToF32(v2));
+            i <- idx + 1
+        };
+
+        // Zero-copy dot product inside the $Scoped region
+        let sum = cell 0.0;
+        let j = cell 0;
+        while (@j < n) {
+            let off = @j * 4;
+            let a = f32ToFloat(scopedReadF32Le(lhs, off));
+            let b = f32ToFloat(scopedReadF32Le(rhs, off));
+            sum <- @sum + a * b;
+            j <- @j + 1
+        };
+
+        // Try uncommenting the line below and clicking Check / Run:
+        // lhs   // <-- Compile error: $Scoped pointer cannot escape withStack!
+        @sum
+    })
+
+def main(): Void = {
+    let res = dotProductInScratch();
+    printLn("Zero-copy $Scoped dot product (n=128):");
+    printLn("  result = " + floatToStr(res));
+    printLn("  status = scratch memory deterministically reclaimed at scope exit")
+}

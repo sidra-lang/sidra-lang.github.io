@@ -1,4 +1,4 @@
-// Geisha — Compile-Time Data-Race Freedom (`Send` & `parTabulate`)
+// Sidra — Compile-Time Data-Race Freedom (`Send` & `parTabulate`)
 use std.str.intToStr
 
 def isPrime(n: Int): Bool =

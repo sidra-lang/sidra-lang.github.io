@@ -1,4 +1,4 @@
-name: Deploy Geisha static site to GitHub Pages
+name: Deploy Sidra static site to GitHub Pages
 
 on:
   push:

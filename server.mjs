@@ -60,5 +60,5 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, HOST, () => {
-  console.log(`Geisha Static Site listening at http://${HOST}:${PORT}`);
+  console.log(`Sidra Static Site listening at http://${HOST}:${PORT}`);
 });

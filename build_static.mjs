@@ -10,17 +10,12 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const EXAMPLES_DIR = path.join(__dirname, "examples");
 const PREBUILT_DIR = path.join(__dirname, "public", "prebuilt");
 
-const GEISHA_BIN =
-  process.env.GEISHA_BIN ||
-  path.join(__dirname, "..", "geisha-wt", "build", "geisha2");
-const WASM_RT =
-  process.env.WASM_RT ||
-  path.join(__dirname, "..", "geisha-wt", "build", "wasm_rt.o");
+const SIDRA_BIN = process.env.SIDRA_BIN || "sidra";
 
 const EXAMPLE_META = [
   {
     id: "adt-concepts",
-    file: "01_adt_concepts.gsa",
+    file: "01_adt_concepts.sdr",
     title: "ADTs & Concepts",
     mode: "console",
     summary:
@@ -28,15 +23,15 @@ const EXAMPLE_META = [
   },
   {
     id: "scoped-arena",
-    file: "02_scoped_arena.gsa",
-    title: "$Scoped Arena",
+    file: "02_scoped_arena.sdr",
+    title: "$Scoped Scratch",
     mode: "console",
     summary:
-      "Deterministic scratch Arena with compile-time $Scoped lifetime enforcement preventing use-after-return.",
+      "Deterministic $Scoped stack scratchpad with compile-time lifetime enforcement preventing use-after-return.",
   },
   {
     id: "send-concurrency",
-    file: "03_send_concurrency.gsa",
+    file: "03_send_concurrency.sdr",
     title: "Send Parallel",
     mode: "console",
     summary:
@@ -44,27 +39,27 @@ const EXAMPLE_META = [
   },
   {
     id: "json-result",
-    file: "04_json_result.gsa",
-    title: "JSON & Result ?",
+    file: "04_json_result.sdr",
+    title: "Result & ?",
     mode: "console",
     summary:
-      "Built-in std.json parser/pretty-printer paired with algebraic Result<a, e> and ? early-return propagation.",
+      "Algebraic Result<a, e> paired with ? early-return propagation and exhaustive pattern matching.",
   },
   {
     id: "wasm-canvas",
-    file: "05_wasm_canvas.gsa",
+    file: "05_wasm_canvas.sdr",
     title: "Canvas 60fps",
     mode: "canvas",
     summary:
-      "Pure Geisha compiled via LLVM 20 to a ~6.7 KB wasm32 module driving a live 60fps HTML5 Canvas2D rosette.",
+      "Pure Sidra compiled to ES module / LLVM IR driving a live 60fps HTML5 Canvas2D rosette.",
   },
 ];
 
 function extractExports(code) {
   const out = [];
-  const re = /\bpub\s+extern\s+"([A-Za-z_][A-Za-z0-9_]*)"\s+def\b/g;
+  const re = /\bpub\s+(?:extern\s+"([A-Za-z_][A-Za-z0-9_]*)"\s+)?def\s+([A-Za-z_][A-Za-z0-9_]*)\b/g;
   let m;
-  while ((m = re.exec(code)) !== null) out.push(m[1]);
+  while ((m = re.exec(code)) !== null) out.push(m[1] || m[2]);
   return out;
 }
 
@@ -75,34 +70,34 @@ for (const meta of EXAMPLE_META) {
   const srcPath = path.join(EXAMPLES_DIR, meta.file);
   const code = await fs.readFile(srcPath, "utf8");
   const exports = extractExports(code);
-  const wasmFile = `${meta.id}.wasm`;
+  const jsFile = `${meta.id}.mjs`;
   const irFile = `${meta.id}.ll`;
-  const wasmOut = path.join(PREBUILT_DIR, wasmFile);
+  const jsOut = path.join(PREBUILT_DIR, jsFile);
   const irOut = path.join(PREBUILT_DIR, irFile);
 
-  const args = ["--target", "wasm32", "--runtime", WASM_RT];
+  const args = ["--target", "js", "--no-dts"];
   for (const exp of exports) args.push("--export", exp);
-  args.push("-o", wasmOut, srcPath);
+  args.push("-o", jsOut, srcPath);
 
-  await execFileAsync(GEISHA_BIN, args);
-  const irRes = await execFileAsync(GEISHA_BIN, ["-e", "--target", "wasm32", srcPath], {
-    maxBuffer: 8 * 1024 * 1024,
+  await execFileAsync(SIDRA_BIN, args);
+  const irRes = await execFileAsync(SIDRA_BIN, ["-e", srcPath], {
+    maxBuffer: 16 * 1024 * 1024,
   });
   await fs.writeFile(irOut, irRes.stdout, "utf8");
-  const stat = await fs.stat(wasmOut);
+  const stat = await fs.stat(jsOut);
   const sha256 = crypto.createHash("sha256").update(code, "utf8").digest("hex");
 
   manifest.push({
     ...meta,
     code,
     sha256,
-    wasmUrl: `/prebuilt/${wasmFile}`,
+    jsUrl: `/prebuilt/${jsFile}`,
     irUrl: `/prebuilt/${irFile}`,
-    wasmBytes: stat.size,
+    bundleBytes: stat.size,
     exports,
-    hasCanvas: exports.includes("gs_frame"),
+    hasCanvas: exports.includes("sdr_frame"),
   });
-  console.log(`Built ${wasmFile} (${stat.size} B) + ${irFile}`);
+  console.log(`Built ${jsFile} (${stat.size} B) + ${irFile}`);
 }
 
 await fs.writeFile(

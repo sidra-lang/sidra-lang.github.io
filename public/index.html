@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Geisha — Clarity, all the way down.</title>
-  <meta name="description" content="Geisha (.gsa) is a self-hosting, statically typed functional-systems language with Hindley-Milner inference, $Scoped zero-copy memory, compile-time Send race freedom, and a Lean 4-verified core compiling via LLVM 20." />
+  <title>Sidra — Clarity, all the way down.</title>
+  <meta name="description" content="Sidra (.sdr) is a self-hosting, statically typed functional-systems language with Hindley-Milner inference, $Scoped zero-copy memory, compile-time Send race freedom, and a Lean 4-verified core compiling via LLVM 20." />
   <link rel="icon" type="image/svg+xml" href="/assets/icon.svg" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -14,10 +14,10 @@
 <body>
   <header class="topbar">
     <div class="wrap topbar-inner">
-      <a class="brand" href="#top" aria-label="Geisha Home">
+      <a class="brand" href="#top" aria-label="Sidra Home">
         <img class="brand-mark brand-mark-light" src="/assets/logo.svg" alt="" width="22" height="22" />
         <img class="brand-mark brand-mark-dark" src="/assets/logo-dark.svg" alt="" width="22" height="22" />
-        <span class="brand-name">Geisha</span>
+        <span class="brand-name">Sidra</span>
       </a>
 
       <nav class="nav" aria-label="Primary">
@@ -25,7 +25,7 @@
         <a href="#overview">Overview</a>
         <a href="#packages">Packages</a>
         <a href="#docs">Docs</a>
-        <a href="https://github.com/geisha-lang/geisha.gsa" target="_blank" rel="noreferrer">GitHub ↗</a>
+        <a href="https://github.com/sidra-lang/sidra.sdr" target="_blank" rel="noreferrer">GitHub ↗</a>
         <button id="theme-toggle" class="theme-link" type="button" aria-label="Toggle color theme">
           <span id="theme-label">Dark</span>
         </button>
@@ -40,7 +40,7 @@
         Clarity, <span class="intro-accent">all the way down.</span>
       </h1>
       <p class="intro-desc">
-        Geisha (<code>.gsa</code>) is a self-hosting functional-systems language with Hindley-Milner inference,
+        Sidra (<code>.sdr</code>) is a self-hosting functional-systems language with Hindley-Milner inference,
         <code>$Scoped</code> zero-copy regions, compile-time <code>Send</code> race freedom, and a Lean 4–verified core—compiling
         via LLVM 20 to <code>native</code>, <code>wasm32</code>, and <code>ios</code>.
       </p>
@@ -48,13 +48,13 @@
       <div class="install-row">
         <div class="install-cmd" aria-label="Install command">
           <span class="install-prompt">$</span>
-          <code id="install-text">git clone https://github.com/geisha-lang/geisha.gsa &amp;&amp; cd geisha.gsa &amp;&amp; make runtime wasm-runtime bootstrap &amp;&amp; make install</code>
+          <code id="install-text">git clone https://github.com/sidra-lang/sidra.sdr &amp;&amp; cd sidra.sdr &amp;&amp; make runtime wasm-runtime bootstrap &amp;&amp; make install</code>
           <button id="btn-copy-install" class="copy-btn" type="button">Copy</button>
         </div>
         <div class="intro-links">
-          <a href="https://github.com/geisha-lang/geisha.gsa/blob/main/docs/GETTING_STARTED.md" target="_blank" rel="noreferrer">Getting Started ↗</a>
-          <a href="https://github.com/geisha-lang/geisha.gsa/blob/main/docs/SPEC.md" target="_blank" rel="noreferrer">Language Spec ↗</a>
-          <a href="https://github.com/geisha-lang/geisha.gsa/blob/main/formal/SPEC.md" target="_blank" rel="noreferrer">Lean 4 Proofs ↗</a>
+          <a href="https://github.com/sidra-lang/sidra.sdr/blob/main/docs/GETTING_STARTED.md" target="_blank" rel="noreferrer">Getting Started ↗</a>
+          <a href="https://github.com/sidra-lang/sidra.sdr/blob/main/docs/SPEC.md" target="_blank" rel="noreferrer">Language Spec ↗</a>
+          <a href="https://github.com/sidra-lang/sidra.sdr/blob/main/formal/SPEC.md" target="_blank" rel="noreferrer">Lean 4 Proofs ↗</a>
         </div>
       </div>
     </section>
@@ -76,7 +76,7 @@
           <!-- Editor Pane -->
           <div class="pg-pane pg-editor-pane">
             <div class="pane-head">
-              <span class="pane-title">playground.gsa</span>
+              <span class="pane-title">playground.sdr</span>
               <span id="example-summary" class="pane-note">Loading…</span>
             </div>
             <div class="editor-wrap">
@@ -90,7 +90,7 @@
                   autocapitalize="off"
                   autocomplete="off"
                   autocorrect="off"
-                  aria-label="Geisha source code editor"
+                  aria-label="Sidra source code editor"
                 ></textarea>
               </div>
             </div>
@@ -163,7 +163,7 @@
         </div>
         <div class="spec-row">
           <dt>LLVM 20 &amp; Zero-Server MVS</dt>
-          <dd>One <code>.gsa</code> codebase compiles to <code>native</code>, freestanding <code>wasm32</code>, <code>ios</code>, <code>ios-sim</code>, and standalone Apple <code>.app</code>/<code>.appex</code> bundles, with Git/MVS dependencies pinned in <code>geisha.lock</code>.</dd>
+          <dd>One <code>.sdr</code> codebase compiles to <code>native</code>, freestanding <code>wasm32</code>, <code>ios</code>, <code>ios-sim</code>, and standalone Apple <code>.app</code>/<code>.appex</code> bundles, with Git/MVS dependencies pinned in <code>sidra.lock</code>.</dd>
         </div>
       </dl>
     </section>
@@ -174,28 +174,28 @@
         <h2 class="block-heading">Ecosystem</h2>
         <ul class="plain-list">
           <li>
-            <a href="https://github.com/geisha-lang/crema" target="_blank" rel="noreferrer"><code>crema</code></a>
+            <a href="https://github.com/sidra-lang/crema" target="_blank" rel="noreferrer"><code>crema</code></a>
             <span>Declarative TEA UI &amp; 2D stage for Wasm Canvas2D and macOS Quartz2D</span>
           </li>
           <li>
-            <a href="https://github.com/geisha-lang/tensor.gsa" target="_blank" rel="noreferrer"><code>tensor.gsa</code></a>
+            <a href="https://github.com/sidra-lang/tensor.sdr" target="_blank" rel="noreferrer"><code>tensor.sdr</code></a>
             <span>Functional deep learning &amp; tensor algebra with native BLAS/CUDA targets</span>
           </li>
           <li>
-            <a href="https://github.com/geisha-lang/tabular.gsa" target="_blank" rel="noreferrer"><code>tabular.gsa</code></a>
+            <a href="https://github.com/sidra-lang/tabular.sdr" target="_blank" rel="noreferrer"><code>tabular.sdr</code></a>
             <span>Polars-style columnar data frames and lazy query pipelines</span>
           </li>
           <li>
-            <a href="https://github.com/geisha-lang/plot.gsa" target="_blank" rel="noreferrer"><code>plot.gsa</code></a>
+            <a href="https://github.com/sidra-lang/plot.sdr" target="_blank" rel="noreferrer"><code>plot.sdr</code></a>
             <span>Zero-dependency Grammar of Graphics plotting library</span>
           </li>
           <li>
-            <a href="https://github.com/geisha-lang/duckdb.gsa" target="_blank" rel="noreferrer"><code>duckdb.gsa</code></a>
-            <span>Native DuckDB 2.x bindings over Geisha's zero-overhead <code>extern</code> C ABI</span>
+            <a href="https://github.com/sidra-lang/duckdb.sdr" target="_blank" rel="noreferrer"><code>duckdb.sdr</code></a>
+            <span>Native DuckDB 2.x bindings over Sidra's zero-overhead <code>extern</code> C ABI</span>
           </li>
           <li>
-            <a href="https://github.com/geisha-lang/net.gsa" target="_blank" rel="noreferrer"><code>net.gsa</code></a>
-            <span>Unified HTTP/TCP networking on Geisha's <code>Send</code> concurrency runtime</span>
+            <a href="https://github.com/sidra-lang/net.sdr" target="_blank" rel="noreferrer"><code>net.sdr</code></a>
+            <span>Unified HTTP/TCP networking on Sidra's <code>Send</code> concurrency runtime</span>
           </li>
         </ul>
       </div>
@@ -204,24 +204,24 @@
         <h2 class="block-heading">Documentation</h2>
         <ul class="plain-list">
           <li>
-            <a href="https://github.com/geisha-lang/geisha.gsa/blob/main/docs/SPEC.md" target="_blank" rel="noreferrer">Language Specification ↗</a>
+            <a href="https://github.com/sidra-lang/sidra.sdr/blob/main/docs/SPEC.md" target="_blank" rel="noreferrer">Language Specification ↗</a>
             <span>Normative reference for syntax, types, Concepts, <code>$Scoped</code>, <code>Send</code>, and FFI</span>
           </li>
           <li>
-            <a href="https://github.com/geisha-lang/geisha.gsa/blob/main/docs/GETTING_STARTED.md" target="_blank" rel="noreferrer">Getting Started ↗</a>
-            <span>Installation, script mode (<code>geisha eval</code> / <code>run</code>), and project tour</span>
+            <a href="https://github.com/sidra-lang/sidra.sdr/blob/main/docs/GETTING_STARTED.md" target="_blank" rel="noreferrer">Getting Started ↗</a>
+            <span>Installation, script mode (<code>sidra eval</code> / <code>run</code>), and project tour</span>
           </li>
           <li>
-            <a href="https://github.com/geisha-lang/geisha.gsa/blob/main/docs/PACKAGES_AND_TARGETS.md" target="_blank" rel="noreferrer">Packages &amp; Targets ↗</a>
-            <span>Git/MVS packages, <code>geisha.local.toml</code>, <code>wasm32</code>, <code>ios</code>, and app bundles</span>
+            <a href="https://github.com/sidra-lang/sidra.sdr/blob/main/docs/PACKAGES_AND_TARGETS.md" target="_blank" rel="noreferrer">Packages &amp; Targets ↗</a>
+            <span>Git/MVS packages, <code>sidra.local.toml</code>, <code>wasm32</code>, <code>ios</code>, and app bundles</span>
           </li>
           <li>
-            <a href="https://github.com/geisha-lang/geisha.gsa/blob/main/AGENT_GUIDE.md" target="_blank" rel="noreferrer">Agent Quick Reference ↗</a>
-            <span>Built into <code>geisha guide</code> — compact syntax, pitfalls, and stdlib index</span>
+            <a href="https://github.com/sidra-lang/sidra.sdr/blob/main/AGENT_GUIDE.md" target="_blank" rel="noreferrer">Agent Quick Reference ↗</a>
+            <span>Built into <code>sidra guide</code> — compact syntax, pitfalls, and stdlib index</span>
           </li>
           <li>
-            <a href="https://github.com/geisha-lang/geisha.gsa/blob/main/formal/SPEC.md" target="_blank" rel="noreferrer">Formal Semantics ↗</a>
-            <span>Lean 4 proofs of Core Geisha &amp; <code>--dump-core</code> translation validation</span>
+            <a href="https://github.com/sidra-lang/sidra.sdr/blob/main/formal/SPEC.md" target="_blank" rel="noreferrer">Formal Semantics ↗</a>
+            <span>Lean 4 proofs of Core Sidra &amp; <code>--dump-core</code> translation validation</span>
           </li>
         </ul>
       </div>
@@ -230,8 +230,8 @@
 
   <footer class="footer">
     <div class="wrap footer-inner">
-      <span>Geisha — Named after the Gesha varietal: transparent, clean, nothing muddy.</span>
-      <a href="https://github.com/geisha-lang" target="_blank" rel="noreferrer">github.com/geisha-lang</a>
+      <span>Sidra — Named after the Bourbon Sidra varietal: transparent, clean, nothing muddy.</span>
+      <a href="https://github.com/sidra-lang" target="_blank" rel="noreferrer">github.com/sidra-lang</a>
     </div>
   </footer>
 

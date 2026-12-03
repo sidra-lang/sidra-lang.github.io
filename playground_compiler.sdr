@@ -1,0 +1,45 @@
+use std.option.None
+use std.result.{Result, Ok, Err}
+use loader.loadSingleSourceProgram
+use infer.inferProgram
+use core.pipeline.{lowerToCoreForCheck, lowerToCoreOptMode}
+use codegen.emitProgramLlvmIrForTargetDebug
+use codegen.js.emitProgramJs
+
+pub def sidraCheck(src: String): String =
+    match loadSingleSourceProgram(src) {
+        Err(m) -> "ERR:" + m,
+        Ok(raw) -> match inferProgram(raw) {
+            Err(m) -> "ERR:" + m,
+            Ok(inf) -> match lowerToCoreForCheck(inf) {
+                Err(m) -> "ERR:" + m,
+                Ok(_) -> "OK",
+            },
+        },
+    }
+
+pub def sidraCompileJs(src: String): String =
+    match loadSingleSourceProgram(src) {
+        Err(m) -> "ERR:" + m,
+        Ok(raw) -> match inferProgram(raw) {
+            Err(m) -> "ERR:" + m,
+            Ok(inf) -> match lowerToCoreOptMode(inf, true, true, "erase") {
+                Err(m) -> "ERR:" + m,
+                Ok(c) -> "OK:" + emitProgramJs(c, [], true),
+            },
+        },
+    }
+
+pub def sidraEmitIr(src: String): String =
+    match loadSingleSourceProgram(src) {
+        Err(m) -> "ERR:" + m,
+        Ok(raw) -> match inferProgram(raw) {
+            Err(m) -> "ERR:" + m,
+            Ok(inf) -> match lowerToCoreOptMode(inf, true, true, "erase") {
+                Err(m) -> "ERR:" + m,
+                Ok(c) -> "OK:" + emitProgramLlvmIrForTargetDebug(c, "arm64", "macos", [], false, None, false),
+            },
+        },
+    }
+
+def main(): Void = ()

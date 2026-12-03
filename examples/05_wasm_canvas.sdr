@@ -1,13 +1,13 @@
-// Geisha — Live 60fps Wasm32 Canvas2D Generative Art
+// Sidra — Live 60fps Wasm32 Canvas2D Generative Art
 // Compiled via LLVM 20 -> wasm32 and rendered directly on HTML5 Canvas!
 use std.math.{sin, cos, pi}
 
-extern "gs_canvas_clear" def canvasClear(r: Int, g: Int, b: Int): Void
-extern "gs_canvas_circle" def canvasCircle(x: Float, y: Float, radius: Float, r: Int, g: Int, b: Int, a: Float): Void
-extern "gs_canvas_ring" def canvasRing(x: Float, y: Float, radius: Float, width: Float, r: Int, g: Int, b: Int, a: Float): Void
-extern "gs_canvas_line" def canvasLine(x1: Float, y1: Float, x2: Float, y2: Float, width: Float, r: Int, g: Int, b: Int, a: Float): Void
+extern "sdr_canvas_clear" def canvasClear(r: Int, g: Int, b: Int): Void
+extern "sdr_canvas_circle" def canvasCircle(x: Float, y: Float, radius: Float, r: Int, g: Int, b: Int, a: Float): Void
+extern "sdr_canvas_ring" def canvasRing(x: Float, y: Float, radius: Float, width: Float, r: Int, g: Int, b: Int, a: Float): Void
+extern "sdr_canvas_line" def canvasLine(x1: Float, y1: Float, x2: Float, y2: Float, width: Float, r: Int, g: Int, b: Int, a: Float): Void
 
-pub extern "gs_frame" def gs_frame(t: Float, w: Float, h: Float): Void = {
+pub extern "sdr_frame" def sdr_frame(t: Float, w: Float, h: Float): Void = {
     // Clean warm paper backdrop (#FAF9F6)
     canvasClear(250, 249, 246);
 
@@ -60,5 +60,5 @@ pub extern "gs_frame" def gs_frame(t: Float, w: Float, h: Float): Void = {
 }
 
 def main(): Void = {
-    printLn("Canvas Wasm module ready — rendering 60fps via gs_frame(t, w, h)")
+    printLn("Canvas Wasm module ready — rendering 60fps via sdr_frame(t, w, h)")
 }
