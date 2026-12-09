@@ -1,19 +1,19 @@
-// Sidra — Hindley-Milner, ADTs, Open Concepts & Exhaustive Match
-use std.str.{intToStr, floatToStr}
-use std.list.{listMap, listFold}
+// Sidra — Hindley-Milner, ADTs, Generic Deriving, Open Concepts & `for..in`
+use std.str.floatToStr
+use std.list.listFold
 use std.math.pi
 
-pub data Shape {
+pub data Shape : Eq {
     Circle(Float),
     Rect { w: Float, h: Float },
     Triangle { base: Float, height: Float },
 }
 
 pub concept Describe a {
-    describe: a -> String
+    def describe(x: a): String
 }
 
-pub instance Describe Shape {
+instance Describe Shape {
     def describe(s: Shape): String = match s {
         Circle(r) -> "Circle(r=" + floatToStr(r) + ")",
         Rect { w, h } -> "Rect(" + floatToStr(w) + " x " + floatToStr(h) + ")",
@@ -33,11 +33,12 @@ def main(): Void = {
         Rect { w: 4.5, h: 2.0 },
         Triangle { base: 6.0, height: 3.5 },
     ];
-    let _ = listMap(shapes, (s) -> {
-        printLn("  " + describe(s) + "  ->  area = " + floatToStr(area(s)));
-        0
-    });
+    for s in shapes {
+        printLn("  " + describe(s) + "  ->  area = " + floatToStr(area(s)))
+    };
     let total = listFold(shapes, 0.0, (acc, s) -> acc + area(s));
+    let same = if (Circle(3.0) == Circle(3.0)) "true" else "false";
     printLn("-----------------------------------------");
-    printLn("Total area across 3 shapes: " + floatToStr(total))
+    printLn("Total area across 3 shapes: " + floatToStr(total));
+    printLn("Generic derived Eq (Circle(3.0) == Circle(3.0)): " + same)
 }

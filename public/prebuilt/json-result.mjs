@@ -47,7 +47,6 @@ function _sdr_strConcat(a, b) { const r = new Uint8Array(a.length + b.length); r
 function _sdr_strEq(a, b) { if (a === b) return true; if (a.length !== b.length) return false; for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false; return true; }
 function _sdr_strByteAt(b, i) { const idx = Number(i); if (idx < 0 || idx >= b.length) throw new RangeError("Sidra string bounds"); return BigInt(b[idx]); }
 function _sdr_strSlice(b, a, e) { const s = Number(a), t = Number(e); if (s < 0 || t < s || t > b.length) throw new RangeError("Sidra string slice bounds"); return b.slice(s, t); }
-function _sdr_strFromBytes(arr, n) { const len = Number(n); if (len < 0 || len > arr.length) throw new RangeError("Sidra strFromBytes bounds"); const u = new Uint8Array(len); for (let i = 0; i < len; i++) u[i] = Number(arr[i]) & 255; return u; }
 function _sdr_strCmp(a, b) { if (a === b) return 0; const m = Math.min(a.length, b.length); for (let i = 0; i < m; i++) { if (a[i] !== b[i]) return a[i] < b[i] ? -1 : 1; } return a.length < b.length ? -1 : (a.length > b.length ? 1 : 0); }
 function _sdr_ptrAlloc(n) { const sz = Math.max(0, Number(n)); return { buf: new Uint8Array(sz), off: 0 }; }
 function _sdr_foreignPtrNew(raw, fin, _ext) { if (fin !== null && fin !== undefined) throw new Error("Sidra JS target does not support non-null C finalizers in foreignPtrNew"); return raw; }
@@ -56,20 +55,21 @@ function _sdr_ptrFromInt(v) { if (v === 0n) return null; throw new Error("ptrFro
 function _sdr_ptrToInt(p) { if (p === null) return 0n; throw new Error("ptrToInt is not supported for non-null JS buffer pointers"); }
 function _sdr_ptrDv(p) { return new DataView(p.buf.buffer, p.buf.byteOffset, p.buf.byteLength); }
 function _sdr_ptrByteAt(p, i) { return BigInt(p.buf[p.off + i]); }
-function _sdr_ptrSetByte(p, i, v) { p.buf[p.off + i] = Number(v) & 255; }
+function _sdr_ptrSetByte(p, i, v) { p.buf[p.off + i] = Number(v & 255n); }
 function _sdr_ptrReadI8(p, i) { return BigInt(_sdr_ptrDv(p).getInt8(p.off + i)); }
 function _sdr_ptrReadU16Le(p, i) { return BigInt(_sdr_ptrDv(p).getUint16(p.off + i, true)); }
+function _sdr_ptrReadU32Le(p, i) { return BigInt(_sdr_ptrDv(p).getUint32(p.off + i, true)); }
 function _sdr_ptrReadI32Le(p, i) { return BigInt(_sdr_ptrDv(p).getInt32(p.off + i, true)); }
 function _sdr_ptrReadI64Le(p, i) { return _sdr_ptrDv(p).getBigInt64(p.off + i, true); }
 function _sdr_ptrReadF32Le(p, i) { return _sdr_ptrDv(p).getFloat32(p.off + i, true); }
 function _sdr_ptrReadF64Le(p, i) { return _sdr_ptrDv(p).getFloat64(p.off + i, true); }
-function _sdr_ptrWriteU16Le(p, i, v) { _sdr_ptrDv(p).setUint16(p.off + i, Number(v) & 0xffff, true); }
+function _sdr_ptrWriteU16Le(p, i, v) { _sdr_ptrDv(p).setUint16(p.off + i, Number(v & 0xffffn), true); }
 function _sdr_ptrWriteI32Le(p, i, v) { _sdr_ptrDv(p).setInt32(p.off + i, Number(BigInt.asIntN(32, v)) | 0, true); }
 function _sdr_ptrWriteI64Le(p, i, v) { _sdr_ptrDv(p).setBigInt64(p.off + i, v, true); }
 function _sdr_ptrWriteF32Le(p, i, v) { _sdr_ptrDv(p).setFloat32(p.off + i, v, true); }
 function _sdr_ptrWriteF64Le(p, i, v) { _sdr_ptrDv(p).setFloat64(p.off + i, v, true); }
 function _sdr_ptrCopyBytes(dst, dOff, src, sOff, len) { if (len <= 0) return; dst.buf.set(src.buf.subarray(src.off + sOff, src.off + sOff + len), dst.off + dOff); }
-function _sdr_ptrCopyFromStr(dst, dOff, s, len) { if (len <= 0) return; dst.buf.set(s.subarray(0, len), dst.off + dOff); }
+function _sdr_ptrCopyFromStr(dst, dOff, s, len) { if (len <= 0) return; if (len > s.length) throw new RangeError("sys.ffi.copyFromStr: length exceeds string length"); dst.buf.set(s.subarray(0, len), dst.off + dOff); }
 function _sdr_ptrSliceFromStr(s, start, len) { return s.slice(start, start + len); }
 function _sdr_ptrSliceToString(p, len) { return p.buf.slice(p.off, p.off + Math.max(0, len | 0)); }
 function _sdr_ptrToString(p) { if (p === null) return _sdr_emptyStr; let e = p.off; while (e < p.buf.length && p.buf[e] !== 0) e++; return p.buf.slice(p.off, e); }
@@ -83,10 +83,13 @@ function _sdr_cstrPtr(s) { const b = _sdr_enc.encode(String(s)); const z = new U
 function _sdr_strtod(s) { const v = Number.parseFloat(_sdr_toJsStr(s)); return Number.isNaN(v) ? 0.0 : v; }
 const _sdr_f64dv = new DataView(new ArrayBuffer(8));
 function _sdr_fmt_g(f, prec) { _sdr_f64dv.setFloat64(0, Math.abs(f), false); const hi = _sdr_f64dv.getUint32(0), lo = _sdr_f64dv.getUint32(4); const re = (hi >>> 20) & 0x7ff; let m = (BigInt(hi & 0xfffff) << 32n) | BigInt(lo); const e2 = re === 0 ? -1074 : (m |= 1n << 52n, re - 1075); let k = Math.floor(Math.log10(Math.abs(f))); const sh = prec - 1 - k; let num = m, den = 1n; if (e2 >= 0) num <<= BigInt(e2); else den <<= BigInt(-e2); if (sh >= 0) num *= 10n ** BigInt(sh); else den *= 10n ** BigInt(-sh); const p10 = 10n ** BigInt(prec - 1), p10h = p10 * 10n; while (num >= den * p10h) { den *= 10n; k++; } while (num < den * p10) { num *= 10n; k--; } let q = num / den, r = num % den; const r2 = r * 2n; if (r2 > den || (r2 === den && (q & 1n) === 1n)) { q += 1n; if (q === p10h) { q = p10; k++; } } const d = q.toString(), sign = f < 0 ? "-" : ""; if (k < -4 || k >= prec) { const mt = (d[0] + (d.length > 1 ? "." + d.slice(1) : "")).replace(/\.?0+$/, ""); return sign + mt + "e" + (k >= 0 ? "+" : "-") + String(Math.abs(k)).padStart(2, "0"); } let s = k >= 0 ? (k + 1 >= d.length ? d + "0".repeat(k + 1 - d.length) : d.slice(0, k + 1) + "." + d.slice(k + 1)) : "0." + "0".repeat(-k - 1) + d; if (s.includes(".")) s = s.replace(/\.?0+$/, ""); return sign + s; }
-function _sdr_fmt_f64(f, p, cap) { if (!p || (cap | 0) <= 0) return 0; let s; if (Number.isNaN(f)) s = "NaN"; else if (f === Infinity) s = "inf"; else if (f === -Infinity) s = "-inf"; else if (Object.is(f, -0)) s = "-0.0"; else if (f === 0) s = "0.0"; else { s = _sdr_fmt_g(f, 15); if (Number(s) !== f) s = _sdr_fmt_g(f, 17); if (!s.includes(".") && !s.includes("e")) s += ".0"; } const b = _sdr_enc.encode(s); const n = Math.min(b.length, cap | 0); p.buf.set(b.subarray(0, n), p.off); return n | 0; }
-let _sdr_seed = 0x243f6a8885a308d3n;
+function _sdr_fmt_f64_str(f) { let s; if (Number.isNaN(f)) s = "NaN"; else if (f === Infinity) s = "inf"; else if (f === -Infinity) s = "-inf"; else if (Object.is(f, -0)) s = "-0.0"; else if (f === 0) s = "0.0"; else { s = _sdr_fmt_g(f, 15); if (Number(s) !== f) s = _sdr_fmt_g(f, 17); if (!s.includes(".") && !s.includes("e")) s += ".0"; } return _sdr_enc.encode(s); }
+function _sdr_fmt_f64(f, p, cap) { if (!p || (cap | 0) <= 0) return 0; const b = _sdr_fmt_f64_str(f); const n = Math.min(b.length, cap | 0); p.buf.set(b.subarray(0, n), p.off); return n | 0; }
+let _sdr_seed = (() => { try { if (globalThis.crypto && typeof globalThis.crypto.getRandomValues === "function") { const b = new Uint32Array(2); globalThis.crypto.getRandomValues(b); return BigInt.asIntN(64, (BigInt(b[0]) << 32n) | BigInt(b[1])); } } catch (_) {} return BigInt.asIntN(64, (BigInt(Date.now()) * 0x9e3779b97f4a7c15n) ^ BigInt(Math.floor(Math.random() * 0xffffffff))); })();
 function _sdr_rand_seed() { _sdr_seed = BigInt.asIntN(64, _sdr_seed + 0x9e3779b97f4a7c15n); return _sdr_seed; }
-function _sdr_host_os() { if (typeof process !== "undefined" && typeof process.platform === "string") { const p = process.platform; return _sdr_cstrPtr(p === "win32" ? "windows" : (p === "darwin" ? "macos" : (p === "linux" ? "linux" : p))); } return _sdr_cstrPtr("js"); }
+function _sdr_host_os_name() { if (typeof process !== "undefined" && typeof process.platform === "string") { const p = process.platform; return p === "win32" ? "windows" : (p === "darwin" ? "macos" : (p === "linux" ? "linux" : p)); } return "js"; }
+function _sdr_host_os_str() { return _sdr_enc.encode(_sdr_host_os_name()); }
+function _sdr_host_os() { return _sdr_cstrPtr(_sdr_host_os_name()); }
 function _sdr_host_arch() { if (typeof process !== "undefined" && typeof process.arch === "string") { const a = process.arch; return _sdr_cstrPtr(a === "x64" ? "x86_64" : a); } return _sdr_cstrPtr("js"); }
 function _sdr_exe_path() { return (typeof process !== "undefined" && Array.isArray(process.argv) && typeof process.argv[1] === "string") ? _sdr_cstrPtr(process.argv[1]) : null; }
 function _sdr_getenv(name) { const k = _sdr_toJsStr(name); if (typeof process !== "undefined" && process.env && Object.prototype.hasOwnProperty.call(process.env, k) && process.env[k] !== undefined) return _sdr_cstrPtr(process.env[k]); return null; }
@@ -136,6 +139,50 @@ function _sdr_simdStorePtr(tb, p, off, v) { p.buf.set(new Uint8Array(v.buffer, v
 function _sdr_hostCall(path, args) { const parts = path.split("."); let obj = globalThis; let parent = globalThis; for (const k of parts) { parent = obj; obj = obj == null ? undefined : obj[k]; } if (typeof obj !== "function") throw new Error("Sidra JS extern not found: " + path); return _sdr_fromJs(obj.apply(parent, args.map(_sdr_toJs))); }
 
 
+function $f___inst_Eq__$Q15_7374642e62797465732e4279746573_$__$op_$eq_eq($v_a, $v_b) {
+  let $t1;
+  const $t2 = $v_a;
+  let $t3 = false;
+  if (!$t3 && ($t2.$ === 0)) {
+    const $v__$co_$7_$lenCell = $t2.len;
+    $t3 = true;
+    $t1 = $v__$co_$7_$lenCell.v;
+  }
+  if (!$t3) throw new Error("Sidra non-exhaustive match failure");
+  const $v_na = $t1;
+  let $t4;
+  const $t5 = $v_b;
+  let $t6 = false;
+  if (!$t6 && ($t5.$ === 0)) {
+    const $v__$co_$8_$lenCell = $t5.len;
+    $t6 = true;
+    $t4 = $v__$co_$8_$lenCell.v;
+  }
+  if (!$t6) throw new Error("Sidra non-exhaustive match failure");
+  const $v_nb = $t4;
+  if (($v_na !== $v_nb)) {
+    return false;
+  } else {
+    const $v_i = { v: 0n };
+    const $v_same = { v: true };
+    while (true) {
+      let $t7 = false;
+      if ($v_same.v) {
+        $t7 = ($v_i.v < $v_na);
+      }
+      if (!($t7)) break;
+      const $v_k = $v_i.v;
+      const $t8 = $f_std$bytes$bytesGet($v_a, $v_k);
+      if (($t8 !== $f_std$bytes$bytesGet($v_b, $v_k))) {
+        $v_same.v = false;
+      } else {
+      }
+      $v_i.v = BigInt.asIntN(64, $v_k + 1n);
+    }
+    return $v_same.v;
+  }
+}
+
 function $f_main() {
   const $t1 = $f_parseBrewLot(_sdr_s("Ecuador Bourbon Sidra"), _sdr_s("2"), _sdr_s("15"), _sdr_s("240"));
   let $t2 = false;
@@ -146,84 +193,113 @@ function $f_main() {
     const $t4 = $v_b;
     let $t5 = false;
     if (!$t5 && ($t4.$ === 0)) {
-      const $v_$tmp1 = $t4.varietal;
+      const $v_$ru_c_1 = $t4.varietal;
+      const $v_$ru_c_2 = $t4.lot;
+      const $v_$ru_c_3 = $t4.yieldGrams;
       $t5 = true;
-      $t3 = $v_$tmp1;
+      $t3 = { $: 0, varietal: $v_$ru_c_1, lot: $v_$ru_c_2, doseGrams: 16n, yieldGrams: $v_$ru_c_3 };
     }
     if (!$t5) throw new Error("Sidra non-exhaustive match failure");
-    const $t6 = _sdr_strConcat(_sdr_strConcat(_sdr_s("Varietal: "), $t3), _sdr_s(" (Lot #"));
-    let $t7;
-    let $t8;
-    const $t9 = $v_b;
-    let $t10 = false;
-    if (!$t10 && ($t9.$ === 0)) {
-      const $v_$tmp2 = $t9.lot;
-      $t10 = true;
-      $t8 = $v_$tmp2;
+    const $v_richer = $t3;
+    let $t6;
+    const $t7 = $v_b;
+    let $t8 = false;
+    if (!$t8 && ($t7.$ === 0)) {
+      const $v_$tmp4 = $t7.varietal;
+      $t8 = true;
+      $t6 = $v_$tmp4;
     }
-    if (!$t10) throw new Error("Sidra non-exhaustive match failure");
-    const $v__$co_$16_$n = $t8;
+    if (!$t8) throw new Error("Sidra non-exhaustive match failure");
+    const $t9 = _sdr_strConcat(_sdr_strConcat(_sdr_s("Varietal: "), $t6), _sdr_s(" (Lot #"));
+    let $t10;
+    let $t11;
+    const $t12 = $v_b;
+    let $t13 = false;
+    if (!$t13 && ($t12.$ === 0)) {
+      const $v_$tmp5 = $t12.lot;
+      $t13 = true;
+      $t11 = $v_$tmp5;
+    }
+    if (!$t13) throw new Error("Sidra non-exhaustive match failure");
+    const $v__$co_$9_$n = $t11;
+    if (($v__$co_$9_$n === 0n)) {
+      $t10 = _sdr_s("0");
+    } else {
+      const $v__$co_$11_$cap = 32n;
+      const $v__$co_$13_$anf = { v: _sdr_ptrAlloc(Number($v__$co_$11_$cap)) };
+      const $v__$co_$14_$anf = { v: 0n };
+      const $v__$co_$15_$anf = { v: $v__$co_$11_$cap };
+      const $v__$co_$10_$b = { $: 0, raw: $v__$co_$13_$anf, len: $v__$co_$14_$anf, cap: $v__$co_$15_$anf };
+      $f_std$bytes$bytesPushInt($v__$co_$10_$b, $v__$co_$9_$n);
+      $t10 = $f_std$bytes$bytesToString($v__$co_$10_$b);
+    }
+    _sdr_printLn(_sdr_strConcat(_sdr_strConcat($t9, $t10), _sdr_s(")")));
+    let $t14;
+    let $t15;
+    const $t16 = $v_b;
+    let $t17 = false;
+    if (!$t17 && ($t16.$ === 0)) {
+      const $v__$inl_$1_$$tmp1 = $t16.yieldGrams;
+      $t17 = true;
+      $t15 = $v__$inl_$1_$$tmp1;
+    }
+    if (!$t17) throw new Error("Sidra non-exhaustive match failure");
+    const $t18 = BigInt.asIntN(64, $t15 * 100n);
+    let $t19;
+    const $t20 = $v_b;
+    let $t21 = false;
+    if (!$t21 && ($t20.$ === 0)) {
+      const $v__$inl_$2_$$tmp2 = $t20.doseGrams;
+      $t21 = true;
+      $t19 = $v__$inl_$2_$$tmp2;
+    }
+    if (!$t21) throw new Error("Sidra non-exhaustive match failure");
+    const $v__$co_$16_$n = _sdr_idiv64($t18, $t19);
     if (($v__$co_$16_$n === 0n)) {
-      $t7 = _sdr_s("0");
+      $t14 = _sdr_s("0");
     } else {
       const $v__$co_$18_$cap = 32n;
-      let $t11;
-      if (($v__$co_$18_$cap < 32n)) {
-        $t11 = 32n;
-      } else {
-        $t11 = $v__$co_$18_$cap;
-      }
-      const $v__$co_$19_$actual = $t11;
-      const $v__$co_$20_$anf = { v: _sdr_ptrAlloc(Number($v__$co_$19_$actual)) };
+      const $v__$co_$20_$anf = { v: _sdr_ptrAlloc(Number($v__$co_$18_$cap)) };
       const $v__$co_$21_$anf = { v: 0n };
-      const $v__$co_$22_$anf = { v: $v__$co_$19_$actual };
+      const $v__$co_$22_$anf = { v: $v__$co_$18_$cap };
       const $v__$co_$17_$b = { $: 0, raw: $v__$co_$20_$anf, len: $v__$co_$21_$anf, cap: $v__$co_$22_$anf };
-      $f_std$buf$bufPushInt($v__$co_$17_$b, $v__$co_$16_$n);
-      const $t12 = $v__$co_$20_$anf.v;
-      $t7 = _sdr_ptrSliceToString($t12, Number($v__$co_$21_$anf.v));
+      $f_std$bytes$bytesPushInt($v__$co_$17_$b, $v__$co_$16_$n);
+      $t14 = $f_std$bytes$bytesToString($v__$co_$17_$b);
     }
-    _sdr_printLn(_sdr_strConcat(_sdr_strConcat($t6, $t7), _sdr_s(")")));
-    let $t13;
-    let $t14;
-    const $t15 = $v_b;
-    let $t16 = false;
-    if (!$t16 && ($t15.$ === 0)) {
-      const $v__$inl_$1_$$tmp1 = $t15.yieldGrams;
-      $t16 = true;
-      $t14 = $v__$inl_$1_$$tmp1;
+    _sdr_printLn(_sdr_strConcat(_sdr_strConcat(_sdr_s("Standard pour-over: "), $t14), _sdr_s("% (15g -> 240g)")));
+    let $t22;
+    let $t23;
+    const $t24 = $v_richer;
+    let $t25 = false;
+    if (!$t25 && ($t24.$ === 0)) {
+      const $v__$inl_$4_$$tmp1 = $t24.yieldGrams;
+      $t25 = true;
+      $t23 = $v__$inl_$4_$$tmp1;
     }
-    if (!$t16) throw new Error("Sidra non-exhaustive match failure");
-    const $t17 = BigInt.asIntN(64, $t14 * 100n);
-    let $t18;
-    const $t19 = $v_b;
-    let $t20 = false;
-    if (!$t20 && ($t19.$ === 0)) {
-      const $v__$inl_$2_$$tmp2 = $t19.doseGrams;
-      $t20 = true;
-      $t18 = $v__$inl_$2_$$tmp2;
+    if (!$t25) throw new Error("Sidra non-exhaustive match failure");
+    const $t26 = BigInt.asIntN(64, $t23 * 100n);
+    let $t27;
+    const $t28 = $v_richer;
+    let $t29 = false;
+    if (!$t29 && ($t28.$ === 0)) {
+      const $v__$inl_$5_$$tmp2 = $t28.doseGrams;
+      $t29 = true;
+      $t27 = $v__$inl_$5_$$tmp2;
     }
-    if (!$t20) throw new Error("Sidra non-exhaustive match failure");
-    const $v__$co_$27_$n = _sdr_idiv64($t17, $t18);
-    if (($v__$co_$27_$n === 0n)) {
-      $t13 = _sdr_s("0");
+    if (!$t29) throw new Error("Sidra non-exhaustive match failure");
+    const $v__$co_$23_$n = _sdr_idiv64($t26, $t27);
+    if (($v__$co_$23_$n === 0n)) {
+      $t22 = _sdr_s("0");
     } else {
-      const $v__$co_$29_$cap = 32n;
-      let $t21;
-      if (($v__$co_$29_$cap < 32n)) {
-        $t21 = 32n;
-      } else {
-        $t21 = $v__$co_$29_$cap;
-      }
-      const $v__$co_$30_$actual = $t21;
-      const $v__$co_$31_$anf = { v: _sdr_ptrAlloc(Number($v__$co_$30_$actual)) };
-      const $v__$co_$32_$anf = { v: 0n };
-      const $v__$co_$33_$anf = { v: $v__$co_$30_$actual };
-      const $v__$co_$28_$b = { $: 0, raw: $v__$co_$31_$anf, len: $v__$co_$32_$anf, cap: $v__$co_$33_$anf };
-      $f_std$buf$bufPushInt($v__$co_$28_$b, $v__$co_$27_$n);
-      const $t22 = $v__$co_$31_$anf.v;
-      $t13 = _sdr_ptrSliceToString($t22, Number($v__$co_$32_$anf.v));
+      const $v__$co_$25_$cap = 32n;
+      const $v__$co_$27_$anf = { v: _sdr_ptrAlloc(Number($v__$co_$25_$cap)) };
+      const $v__$co_$28_$anf = { v: 0n };
+      const $v__$co_$29_$anf = { v: $v__$co_$25_$cap };
+      const $v__$co_$24_$b = { $: 0, raw: $v__$co_$27_$anf, len: $v__$co_$28_$anf, cap: $v__$co_$29_$anf };
+      $f_std$bytes$bytesPushInt($v__$co_$24_$b, $v__$co_$23_$n);
+      $t22 = $f_std$bytes$bytesToString($v__$co_$24_$b);
     }
-    _sdr_printLn(_sdr_strConcat(_sdr_strConcat(_sdr_s("Pour-over ratio: "), $t13), _sdr_s("% (1:16)")));
+    _sdr_printLn(_sdr_strConcat(_sdr_strConcat(_sdr_s("Updated record (`..b`): "), $t22), _sdr_s("% (16g -> 240g)")));
   }
   if (!$t2 && ($t1.$ === 1)) {
     const $v_e = $t1._0;
@@ -232,30 +308,30 @@ function $f_main() {
   }
   if (!$t2) throw new Error("Sidra non-exhaustive match failure");
   _sdr_printLn(_sdr_s("-----------------------------------------"));
-  const $t23 = $f_parseBrewLot(_sdr_s("Ecuador Bourbon Sidra"), _sdr_s("2"), _sdr_s("abc"), _sdr_s("240"));
-  let $t24 = false;
-  if (!$t24 && ($t23.$ === 0)) {
-    const $v_b_25 = $t23._0;
-    $t24 = true;
-    let $t26;
-    const $t27 = $v_b_25;
-    let $t28 = false;
-    if (!$t28 && ($t27.$ === 0)) {
-      const $v_$tmp3 = $t27.varietal;
-      $t28 = true;
-      $t26 = $v_$tmp3;
+  const $t30 = $f_parseBrewLot(_sdr_s("Ecuador Bourbon Sidra"), _sdr_s("2"), _sdr_s("abc"), _sdr_s("240"));
+  let $t31 = false;
+  if (!$t31 && ($t30.$ === 0)) {
+    const $v_b_32 = $t30._0;
+    $t31 = true;
+    let $t33;
+    const $t34 = $v_b_32;
+    let $t35 = false;
+    if (!$t35 && ($t34.$ === 0)) {
+      const $v_$tmp6 = $t34.varietal;
+      $t35 = true;
+      $t33 = $v_$tmp6;
     }
-    if (!$t28) throw new Error("Sidra non-exhaustive match failure");
-    _sdr_printLn(_sdr_strConcat(_sdr_s("Unexpected: "), $t26));
+    if (!$t35) throw new Error("Sidra non-exhaustive match failure");
+    _sdr_printLn(_sdr_strConcat(_sdr_s("Unexpected: "), $t33));
     return undefined;
   }
-  if (!$t24 && ($t23.$ === 1)) {
-    const $v_e_29 = $t23._0;
-    $t24 = true;
-    _sdr_printLn(_sdr_strConcat(_sdr_s("Handled invalid input via `?`: "), $v_e_29));
+  if (!$t31 && ($t30.$ === 1)) {
+    const $v_e_36 = $t30._0;
+    $t31 = true;
+    _sdr_printLn(_sdr_strConcat(_sdr_s("Handled invalid input via `?`: "), $v_e_36));
     return undefined;
   }
-  if (!$t24) throw new Error("Sidra non-exhaustive match failure");
+  if (!$t31) throw new Error("Sidra non-exhaustive match failure");
 }
 
 function $f_parseBrewLot($v_varietal, $v_lotRaw, $v_doseRaw, $v_yieldRaw) {
@@ -295,8 +371,8 @@ function $f_parseBrewLot($v_varietal, $v_lotRaw, $v_doseRaw, $v_yieldRaw) {
           if (($v_$try_ok_3 <= 0n)) {
             return { $: 1, _0: _sdr_s("brew weight must be positive") };
           } else {
-            const $v__$co_$38_$anf = { $: 0, varietal: $v_varietal, lot: $v_$try_ok_1, doseGrams: $v_$try_ok_2, yieldGrams: $v_$try_ok_3 };
-            return { $: 0, _0: $v__$co_$38_$anf };
+            const $v__$co_$30_$anf = { $: 0, varietal: $v_varietal, lot: $v_$try_ok_1, doseGrams: $v_$try_ok_2, yieldGrams: $v_$try_ok_3 };
+            return { $: 0, _0: $v__$co_$30_$anf };
           }
         }
       }
@@ -330,7 +406,102 @@ function $f_ratioPercent($v_b) {
   return _sdr_idiv64($t4, $t5);
 }
 
-function $f_std$buf$bufByteAt($v_b, $v_idx) {
+function $f_std$bytes$bytesClear($v_b) {
+  const $t1 = $v_b;
+  let $t2 = false;
+  if (!$t2 && ($t1.$ === 0)) {
+    const $v_lenCell = $t1.len;
+    $t2 = true;
+    $v_lenCell.v = 0n;
+    return undefined;
+  }
+  if (!$t2) throw new Error("Sidra non-exhaustive match failure");
+}
+
+function $f_std$bytes$bytesCopy($v_dst, $v_dstOff, $v_src, $v_srcOff, $v_count) {
+  const $t1 = $v_dst;
+  let $t2 = false;
+  if (!$t2 && ($t1.$ === 0)) {
+    const $v__$dt_$133_$f = $t1.raw;
+    const $v__$dt_$134_$f = $t1.len;
+    $t2 = true;
+    const $t3 = $v_src;
+    let $t4 = false;
+    if (!$t4 && ($t3.$ === 0)) {
+      const $v__$dt_$136_$f = $t3.raw;
+      const $v__$dt_$137_$f = $t3.len;
+      $t4 = true;
+      const $v_dpCell = $v__$dt_$133_$f;
+      const $v_dnCell = $v__$dt_$134_$f;
+      const $v_spCell = $v__$dt_$136_$f;
+      const $v_snCell = $v__$dt_$137_$f;
+      const $v_dn = $v_dnCell.v;
+      const $v_sn = $v_snCell.v;
+      let $t8 = true;
+      if (!(($v_count < 0n))) {
+        $t8 = ($v_dstOff < 0n);
+      }
+      let $t7 = true;
+      if (!($t8)) {
+        $t7 = ($v_srcOff < 0n);
+      }
+      let $t6 = true;
+      if (!($t7)) {
+        $t6 = ($v_dstOff > BigInt.asIntN(64, $v_dn - $v_count));
+      }
+      let $t5 = true;
+      if (!($t6)) {
+        $t5 = ($v_srcOff > BigInt.asIntN(64, $v_sn - $v_count));
+      }
+      if ($t5) {
+        return (() => { throw new Error("Panic: " + _sdr_toJsStr(_sdr_s("Bytes copy out of bounds"))); })();
+      } else {
+        if (($v_count > 0n)) {
+          const $v___sdr_narg_600000 = $v_dpCell.v;
+          const $v___sdr_narg_600002 = $v_spCell.v;
+          if ((!($v___sdr_narg_600000 === null))) {
+          } else {
+            (() => { throw new Error("Contract error: " + _sdr_toJsStr(_sdr_s("non-null ptrCopyBytes dst violated at <builtin>/std.bytes:216:13"))); })();
+          }
+          if ((!($v___sdr_narg_600002 === null))) {
+          } else {
+            (() => { throw new Error("Contract error: " + _sdr_toJsStr(_sdr_s("non-null ptrCopyBytes src violated at <builtin>/std.bytes:216:13"))); })();
+          }
+          _sdr_ptrCopyBytes($v___sdr_narg_600000, Number($v_dstOff), $v___sdr_narg_600002, Number($v_srcOff), Number($v_count));
+          return undefined;
+        } else {
+          return undefined;
+        }
+      }
+    }
+    if (!$t4) throw new Error("Sidra non-exhaustive match failure");
+  }
+  if (!$t2) throw new Error("Sidra non-exhaustive match failure");
+}
+
+function $f_std$bytes$bytesFromString($v_s) {
+  const $v_n = BigInt($v_s.length);
+  if (($v_n === 0n)) {
+    const $v__$co_$31_$anf = { v: _sdr_ptrAlloc(Number(1n)) };
+    const $v__$co_$32_$anf = { v: 0n };
+    const $v__$co_$33_$anf = { v: 1n };
+    return { $: 0, raw: $v__$co_$31_$anf, len: $v__$co_$32_$anf, cap: $v__$co_$33_$anf };
+  } else {
+    const $v_p = _sdr_ptrAlloc(Number($v_n));
+    const $v___sdr_narg_700006 = 0n;
+    if ((!($v_p === null))) {
+    } else {
+      (() => { throw new Error("Contract error: " + _sdr_toJsStr(_sdr_s("non-null ptrCopyFromStr violated at <builtin>/std.bytes:247:9"))); })();
+    }
+    _sdr_ptrCopyFromStr($v_p, Number($v___sdr_narg_700006), $v_s, Number($v_n));
+    const $v__$co_$34_$anf = { v: $v_p };
+    const $v__$co_$35_$anf = { v: $v_n };
+    const $v__$co_$36_$anf = { v: $v_n };
+    return { $: 0, raw: $v__$co_$34_$anf, len: $v__$co_$35_$anf, cap: $v__$co_$36_$anf };
+  }
+}
+
+function $f_std$bytes$bytesGet($v_b, $v_idx) {
   const $t1 = $v_b;
   let $t2 = false;
   if (!$t2 && ($t1.$ === 0)) {
@@ -343,27 +514,22 @@ function $f_std$buf$bufByteAt($v_b, $v_idx) {
       $t3 = ($v_idx >= $v_n);
     }
     if ($t3) {
-      return (() => { throw new Error("Panic: " + _sdr_toJsStr(_sdr_s("StringBuf index out of bounds"))); })();
+      return (() => { throw new Error("Panic: " + _sdr_toJsStr(_sdr_s("Bytes index out of bounds"))); })();
     } else {
-      return BigInt.asIntN(64, _sdr_ptrByteAt($v_dataCell.v, Number($v_idx)) & 255n);
+      let $t4;
+      const $v___sdr_narg_800009 = $v_dataCell.v;
+      if ((!($v___sdr_narg_800009 === null))) {
+      } else {
+        (() => { throw new Error("Contract error: " + _sdr_toJsStr(_sdr_s("non-null ptrByteAt violated at <builtin>/std.bytes:54:14"))); })();
+      }
+      $t4 = _sdr_ptrByteAt($v___sdr_narg_800009, Number($v_idx));
+      return BigInt.asIntN(64, $t4 & 255n);
     }
   }
   if (!$t2) throw new Error("Sidra non-exhaustive match failure");
 }
 
-function $f_std$buf$bufClear($v_b) {
-  const $t1 = $v_b;
-  let $t2 = false;
-  if (!$t2 && ($t1.$ === 0)) {
-    const $v_lenCell = $t1.len;
-    $t2 = true;
-    $v_lenCell.v = 0n;
-    return undefined;
-  }
-  if (!$t2) throw new Error("Sidra non-exhaustive match failure");
-}
-
-function $f_std$buf$bufLen($v_b) {
+function $f_std$bytes$bytesLen($v_b) {
   const $t1 = $v_b;
   let $t2 = false;
   if (!$t2 && ($t1.$ === 0)) {
@@ -374,36 +540,16 @@ function $f_std$buf$bufLen($v_b) {
   if (!$t2) throw new Error("Sidra non-exhaustive match failure");
 }
 
-function $f_std$buf$bufNew() {
-  const $v__$co_$39_$cap = 32n;
-  let $t1;
-  if (($v__$co_$39_$cap < 32n)) {
-    $t1 = 32n;
-  } else {
-    $t1 = $v__$co_$39_$cap;
-  }
-  const $v__$co_$40_$actual = $t1;
-  const $v__$co_$41_$anf = { v: _sdr_ptrAlloc(Number($v__$co_$40_$actual)) };
-  const $v__$co_$42_$anf = { v: 0n };
-  const $v__$co_$43_$anf = { v: $v__$co_$40_$actual };
-  return { $: 0, raw: $v__$co_$41_$anf, len: $v__$co_$42_$anf, cap: $v__$co_$43_$anf };
+function $f_std$bytes$bytesNew() {
+  const $v__$co_$37_$cap = 32n;
+  const $v__$co_$39_$anf = { v: _sdr_ptrAlloc(Number($v__$co_$37_$cap)) };
+  const $v__$co_$40_$anf = { v: 0n };
+  const $v__$co_$41_$anf = { v: $v__$co_$37_$cap };
+  return { $: 0, raw: $v__$co_$39_$anf, len: $v__$co_$40_$anf, cap: $v__$co_$41_$anf };
 }
 
-function $f_std$buf$bufPushBuf($v_dst, $v_src) {
-  const $t1 = $v_src;
-  let $t2 = false;
-  if (!$t2 && ($t1.$ === 0)) {
-    const $v_dataCell = $t1.raw;
-    const $v_lenCell = $t1.len;
-    $t2 = true;
-    const $t3 = $v_dataCell.v;
-    return $f_std$buf$bufPushPtr($v_dst, $t3, $v_lenCell.v);
-  }
-  if (!$t2) throw new Error("Sidra non-exhaustive match failure");
-}
-
-function $f_std$buf$bufPushByte($v_b, $v_byte) {
-  $f_std$buf$ensureExtra($v_b, 1n);
+function $f_std$bytes$bytesPushByte($v_b, $v_byte) {
+  $f_std$bytes$ensureExtra($v_b, 1n);
   const $t1 = $v_b;
   let $t2 = false;
   if (!$t2 && ($t1.$ === 0)) {
@@ -411,164 +557,78 @@ function $f_std$buf$bufPushByte($v_b, $v_byte) {
     const $v_lenCell = $t1.len;
     $t2 = true;
     const $v_idx = $v_lenCell.v;
-    _sdr_ptrSetByte($v_dataCell.v, Number($v_idx), $v_byte);
+    const $v___sdr_narg_1100011 = $v_dataCell.v;
+    if ((!($v___sdr_narg_1100011 === null))) {
+    } else {
+      (() => { throw new Error("Contract error: " + _sdr_toJsStr(_sdr_s("non-null ptrSetByte violated at <builtin>/std.bytes:100:13"))); })();
+    }
+    _sdr_ptrSetByte($v___sdr_narg_1100011, Number($v_idx), $v_byte);
     $v_lenCell.v = BigInt.asIntN(64, $v_idx + 1n);
     return undefined;
   }
   if (!$t2) throw new Error("Sidra non-exhaustive match failure");
 }
 
-function $f_std$buf$bufPushBytes($v_b, $v_src) {
+function $f_std$bytes$bytesPushBytes($v_dst, $v_src) {
   let $t1;
   const $t2 = $v_src;
   let $t3 = false;
   if (!$t3 && ($t2.$ === 0)) {
-    const $v__$inl_$4_$n = $t2.len;
+    const $v__$co_$42_$lenCell = $t2.len;
     $t3 = true;
-    $t1 = $v__$inl_$4_$n;
+    $t1 = $v__$co_$42_$lenCell.v;
   }
   if (!$t3) throw new Error("Sidra non-exhaustive match failure");
-  return $f_std$buf$bufPushBytesSlice($v_b, $v_src, 0n, $t1);
+  return $f_std$bytes$bytesPushSlice($v_dst, $v_src, 0n, $t1);
 }
 
-function $f_std$buf$bufPushBytesSlice($v_b, $v_src, $v_off, $v_len) {
-  let $t1;
-  const $t2 = $v_src;
-  let $t3 = false;
-  if (!$t3 && ($t2.$ === 0)) {
-    const $v__$inl_$6_$n = $t2.len;
-    $t3 = true;
-    $t1 = $v__$inl_$6_$n;
-  }
-  if (!$t3) throw new Error("Sidra non-exhaustive match failure");
-  const $v_total = $t1;
-  let $t5 = true;
-  if (!(($v_off < 0n))) {
-    $t5 = ($v_len < 0n);
-  }
-  let $t4 = true;
-  if (!($t5)) {
-    $t4 = ($v_off > BigInt.asIntN(64, $v_total - $v_len));
-  }
-  if ($t4) {
-    return (() => { throw new Error("Panic: " + _sdr_toJsStr(_sdr_s("StringBuf bytes slice out of bounds"))); })();
-  } else {
-    if (($v_len > 0n)) {
-      $f_std$buf$ensureExtra($v_b, $v_len);
-      const $t6 = $v_b;
-      let $t7 = false;
-      if (!$t7 && ($t6.$ === 0)) {
-        const $v_dataCell = $t6.raw;
-        const $v_lenCell = $t6.len;
-        $t7 = true;
-        const $v_base = $v_lenCell.v;
-        const $v_dst = $v_dataCell.v;
-        const $t8 = [$v_base, $v_dst, $v_len, $v_off];
-        const $v_$tmp3 = (...$a) => $f_std$buf$bufPushBytesSlice$inner$closure$$tmp12(...$a, $t8);
-        $f_std$bytes$bytesWithPtr__$V_$($v_src, $v_$tmp3);
-        $v_lenCell.v = BigInt.asIntN(64, $v_base + $v_len);
-        return undefined;
-      }
-      if (!$t7) throw new Error("Sidra non-exhaustive match failure");
-    } else {
-      return undefined;
-    }
-  }
+function $f_std$bytes$bytesPushChar($v_b, $v_ch) {
+  return $f_std$bytes$bytesPushByte($v_b, BigInt($v_ch & 255));
 }
 
-function $f_std$buf$bufPushBytesSlice$inner$closure$$tmp12($v_sp, $v__, $env) {
-  const $v_base = $env[0];
-  const $v_dst = $env[1];
-  const $v_len = $env[2];
-  const $v_off = $env[3];
-  _sdr_ptrCopyBytes($v_dst, Number($v_base), $v_sp, Number($v_off), Number($v_len));
-  return undefined;
-}
-
-function $f_std$buf$bufPushChar($v_b, $v_ch) {
-  const $v__$co_$45_$byte = BigInt($v_ch & 255);
-  $f_std$buf$ensureExtra($v_b, 1n);
-  const $t1 = $v_b;
-  let $t2 = false;
-  if (!$t2 && ($t1.$ === 0)) {
-    const $v__$co_$46_$dataCell = $t1.raw;
-    const $v__$co_$47_$lenCell = $t1.len;
-    $t2 = true;
-    const $v__$co_$48_$idx = $v__$co_$47_$lenCell.v;
-    _sdr_ptrSetByte($v__$co_$46_$dataCell.v, Number($v__$co_$48_$idx), $v__$co_$45_$byte);
-    $v__$co_$47_$lenCell.v = BigInt.asIntN(64, $v__$co_$48_$idx + 1n);
-    return undefined;
-  }
-  if (!$t2) throw new Error("Sidra non-exhaustive match failure");
-}
-
-function $f_std$buf$bufPushI64($v_b, $v_n) {
-  return $f_std$buf$bufPushInt($v_b, $v_n);
-}
-
-function $f_std$buf$bufPushInt($v_b, $v_n) {
+function $f_std$bytes$bytesPushInt($v_b, $v_n) {
   const $v_minInt = BigInt.asIntN(64, 1n << (63n & 63n));
   if (($v_n === 0n)) {
-    const $v__$co_$49_$byte = 48n;
-    $f_std$buf$ensureExtra($v_b, 1n);
-    const $t1 = $v_b;
-    let $t2 = false;
-    if (!$t2 && ($t1.$ === 0)) {
-      const $v__$co_$50_$dataCell = $t1.raw;
-      const $v__$co_$51_$lenCell = $t1.len;
-      $t2 = true;
-      const $v__$co_$52_$idx = $v__$co_$51_$lenCell.v;
-      _sdr_ptrSetByte($v__$co_$50_$dataCell.v, Number($v__$co_$52_$idx), $v__$co_$49_$byte);
-      $v__$co_$51_$lenCell.v = BigInt.asIntN(64, $v__$co_$52_$idx + 1n);
-      return undefined;
-    }
-    if (!$t2) throw new Error("Sidra non-exhaustive match failure");
+    return $f_std$bytes$bytesPushByte($v_b, 48n);
   } else {
     if (($v_n === $v_minInt)) {
-      return $f_std$buf$bufPushStr($v_b, _sdr_s("-9223372036854775808"));
+      return $f_std$bytes$bytesPushStr($v_b, _sdr_s("-9223372036854775808"));
     } else {
-      let $t3;
+      let $t1;
       if (($v_n < 0n)) {
-        const $v__$co_$53_$byte = 45n;
-        $f_std$buf$ensureExtra($v_b, 1n);
-        const $t4 = $v_b;
-        let $t5 = false;
-        if (!$t5 && ($t4.$ === 0)) {
-          const $v__$co_$54_$dataCell = $t4.raw;
-          const $v__$co_$55_$lenCell = $t4.len;
-          $t5 = true;
-          const $v__$co_$56_$idx = $v__$co_$55_$lenCell.v;
-          _sdr_ptrSetByte($v__$co_$54_$dataCell.v, Number($v__$co_$56_$idx), $v__$co_$53_$byte);
-          $v__$co_$55_$lenCell.v = BigInt.asIntN(64, $v__$co_$56_$idx + 1n);
-        }
-        if (!$t5) throw new Error("Sidra non-exhaustive match failure");
-        $t3 = BigInt.asIntN(64, -($v_n));
+        $f_std$bytes$bytesPushByte($v_b, 45n);
+        $t1 = BigInt.asIntN(64, -($v_n));
       } else {
-        $t3 = $v_n;
+        $t1 = $v_n;
       }
-      const $v_v = { v: $t3 };
+      const $v_v = { v: $t1 };
       const $v_digits = _sdr_ptrAlloc(Number(24n));
       const $v_dlen = { v: 0n };
       while (true) {
-        let $t6 = false;
+        let $t2 = false;
         if (($v_v.v > 0n)) {
-          $t6 = ($v_dlen.v < 24n);
+          $t2 = ($v_dlen.v < 24n);
         }
-        if (!($t6)) break;
+        if (!($t2)) break;
         const $v_cur = $v_v.v;
         const $v_idx = $v_dlen.v;
-        _sdr_ptrSetByte($v_digits, Number($v_idx), BigInt.asIntN(64, 48n + _sdr_irem64($v_cur, 10n)));
+        const $v___sdr_narg_1400016 = BigInt.asIntN(64, 48n + _sdr_irem64($v_cur, 10n));
+        if ((!($v_digits === null))) {
+        } else {
+          (() => { throw new Error("Contract error: " + _sdr_toJsStr(_sdr_s("non-null ptrSetByte violated at <builtin>/std.bytes:145:13"))); })();
+        }
+        _sdr_ptrSetByte($v_digits, Number($v_idx), $v___sdr_narg_1400016);
         $v_dlen.v = BigInt.asIntN(64, $v_idx + 1n);
         $v_v.v = _sdr_idiv64($v_cur, 10n);
       }
       const $v_count = $v_dlen.v;
-      $f_std$buf$ensureExtra($v_b, $v_count);
-      const $t7 = $v_b;
-      let $t8 = false;
-      if (!$t8 && ($t7.$ === 0)) {
-        const $v_dataCell = $t7.raw;
-        const $v_lenCell = $t7.len;
-        $t8 = true;
+      $f_std$bytes$ensureExtra($v_b, $v_count);
+      const $t3 = $v_b;
+      let $t4 = false;
+      if (!$t4 && ($t3.$ === 0)) {
+        const $v_dataCell = $t3.raw;
+        const $v_lenCell = $t3.len;
+        $t4 = true;
         const $v_dst = $v_dataCell.v;
         const $v_pos = { v: $v_lenCell.v };
         const $v_k = { v: BigInt.asIntN(64, $v_count - 1n) };
@@ -576,39 +636,37 @@ function $f_std$buf$bufPushInt($v_b, $v_n) {
           if (!(($v_k.v >= 0n))) break;
           const $v_ki = $v_k.v;
           const $v_pi = $v_pos.v;
-          _sdr_ptrSetByte($v_dst, Number($v_pi), _sdr_ptrByteAt($v_digits, Number($v_ki)));
+          let $t5;
+          if ((!($v_digits === null))) {
+          } else {
+            (() => { throw new Error("Contract error: " + _sdr_toJsStr(_sdr_s("non-null ptrByteAt violated at <builtin>/std.bytes:159:41"))); })();
+          }
+          $t5 = _sdr_ptrByteAt($v_digits, Number($v_ki));
+          const $v___sdr_narg_1400021 = $t5;
+          if ((!($v_dst === null))) {
+          } else {
+            (() => { throw new Error("Contract error: " + _sdr_toJsStr(_sdr_s("non-null ptrSetByte violated at <builtin>/std.bytes:159:21"))); })();
+          }
+          _sdr_ptrSetByte($v_dst, Number($v_pi), $v___sdr_narg_1400021);
           $v_pos.v = BigInt.asIntN(64, $v_pi + 1n);
           $v_k.v = BigInt.asIntN(64, $v_ki - 1n);
         }
         $v_lenCell.v = $v_pos.v;
         return undefined;
       }
-      if (!$t8) throw new Error("Sidra non-exhaustive match failure");
+      if (!$t4) throw new Error("Sidra non-exhaustive match failure");
     }
   }
 }
 
-function $f_std$buf$bufPushLine($v_b, $v_s) {
-  $f_std$buf$bufPushStr($v_b, $v_s);
-  const $v__$co_$57_$byte = 10n;
-  $f_std$buf$ensureExtra($v_b, 1n);
-  const $t1 = $v_b;
-  let $t2 = false;
-  if (!$t2 && ($t1.$ === 0)) {
-    const $v__$co_$58_$dataCell = $t1.raw;
-    const $v__$co_$59_$lenCell = $t1.len;
-    $t2 = true;
-    const $v__$co_$60_$idx = $v__$co_$59_$lenCell.v;
-    _sdr_ptrSetByte($v__$co_$58_$dataCell.v, Number($v__$co_$60_$idx), $v__$co_$57_$byte);
-    $v__$co_$59_$lenCell.v = BigInt.asIntN(64, $v__$co_$60_$idx + 1n);
-    return undefined;
-  }
-  if (!$t2) throw new Error("Sidra non-exhaustive match failure");
+function $f_std$bytes$bytesPushLine($v_b, $v_s) {
+  $f_std$bytes$bytesPushStr($v_b, $v_s);
+  return $f_std$bytes$bytesPushByte($v_b, 10n);
 }
 
-function $f_std$buf$bufPushPtr($v_b, $v_src, $v_len) {
+function $f_std$bytes$bytesPushPtr($v_b, $v_src, $v_len) {
   if (($v_len > 0n)) {
-    $f_std$buf$ensureExtra($v_b, $v_len);
+    $f_std$bytes$ensureExtra($v_b, $v_len);
     const $t1 = $v_b;
     let $t2 = false;
     if (!$t2 && ($t1.$ === 0)) {
@@ -616,7 +674,17 @@ function $f_std$buf$bufPushPtr($v_b, $v_src, $v_len) {
       const $v_lenCell = $t1.len;
       $t2 = true;
       const $v_base = $v_lenCell.v;
-      _sdr_ptrCopyBytes($v_dataCell.v, Number($v_base), $v_src, Number(0n), Number($v_len));
+      const $v___sdr_narg_1600022 = $v_dataCell.v;
+      const $v___sdr_narg_1600025 = 0n;
+      if ((!($v___sdr_narg_1600022 === null))) {
+      } else {
+        (() => { throw new Error("Contract error: " + _sdr_toJsStr(_sdr_s("non-null ptrCopyBytes dst violated at <builtin>/std.bytes:201:17"))); })();
+      }
+      if ((!($v_src === null))) {
+      } else {
+        (() => { throw new Error("Contract error: " + _sdr_toJsStr(_sdr_s("non-null ptrCopyBytes src violated at <builtin>/std.bytes:201:17"))); })();
+      }
+      _sdr_ptrCopyBytes($v___sdr_narg_1600022, Number($v_base), $v_src, Number($v___sdr_narg_1600025), Number($v_len));
       $v_lenCell.v = BigInt.asIntN(64, $v_base + $v_len);
       return undefined;
     }
@@ -626,10 +694,61 @@ function $f_std$buf$bufPushPtr($v_b, $v_src, $v_len) {
   }
 }
 
-function $f_std$buf$bufPushStr($v_b, $v_s) {
+function $f_std$bytes$bytesPushSlice($v_dst, $v_src, $v_off, $v_count) {
+  const $t1 = $v_src;
+  let $t2 = false;
+  if (!$t2 && ($t1.$ === 0)) {
+    const $v_srcDataCell = $t1.raw;
+    const $v_srcLenCell = $t1.len;
+    $t2 = true;
+    const $v_total = $v_srcLenCell.v;
+    let $t4 = true;
+    if (!(($v_off < 0n))) {
+      $t4 = ($v_count < 0n);
+    }
+    let $t3 = true;
+    if (!($t4)) {
+      $t3 = ($v_off > BigInt.asIntN(64, $v_total - $v_count));
+    }
+    if ($t3) {
+      return (() => { throw new Error("Panic: " + _sdr_toJsStr(_sdr_s("Bytes slice out of bounds"))); })();
+    } else {
+      if (($v_count > 0n)) {
+        const $v_srcRaw = $v_srcDataCell.v;
+        $f_std$bytes$ensureExtra($v_dst, $v_count);
+        const $t5 = $v_dst;
+        let $t6 = false;
+        if (!$t6 && ($t5.$ === 0)) {
+          const $v_dstDataCell = $t5.raw;
+          const $v_dstLenCell = $t5.len;
+          $t6 = true;
+          const $v_base = $v_dstLenCell.v;
+          const $v___sdr_narg_1700027 = $v_dstDataCell.v;
+          if ((!($v___sdr_narg_1700027 === null))) {
+          } else {
+            (() => { throw new Error("Contract error: " + _sdr_toJsStr(_sdr_s("non-null ptrCopyBytes dst violated at <builtin>/std.bytes:182:21"))); })();
+          }
+          if ((!($v_srcRaw === null))) {
+          } else {
+            (() => { throw new Error("Contract error: " + _sdr_toJsStr(_sdr_s("non-null ptrCopyBytes src violated at <builtin>/std.bytes:182:21"))); })();
+          }
+          _sdr_ptrCopyBytes($v___sdr_narg_1700027, Number($v_base), $v_srcRaw, Number($v_off), Number($v_count));
+          $v_dstLenCell.v = BigInt.asIntN(64, $v_base + $v_count);
+          return undefined;
+        }
+        if (!$t6) throw new Error("Sidra non-exhaustive match failure");
+      } else {
+        return undefined;
+      }
+    }
+  }
+  if (!$t2) throw new Error("Sidra non-exhaustive match failure");
+}
+
+function $f_std$bytes$bytesPushStr($v_b, $v_s) {
   const $v_n = BigInt($v_s.length);
   if (($v_n > 0n)) {
-    $f_std$buf$ensureExtra($v_b, $v_n);
+    $f_std$bytes$ensureExtra($v_b, $v_n);
     const $t1 = $v_b;
     let $t2 = false;
     if (!$t2 && ($t1.$ === 0)) {
@@ -637,7 +756,12 @@ function $f_std$buf$bufPushStr($v_b, $v_s) {
       const $v_lenCell = $t1.len;
       $t2 = true;
       const $v_base = $v_lenCell.v;
-      _sdr_ptrCopyFromStr($v_dataCell.v, Number($v_base), $v_s, Number($v_n));
+      const $v___sdr_narg_1800032 = $v_dataCell.v;
+      if ((!($v___sdr_narg_1800032 === null))) {
+      } else {
+        (() => { throw new Error("Contract error: " + _sdr_toJsStr(_sdr_s("non-null ptrCopyFromStr violated at <builtin>/std.bytes:118:17"))); })();
+      }
+      _sdr_ptrCopyFromStr($v___sdr_narg_1800032, Number($v_base), $v_s, Number($v_n));
       $v_lenCell.v = BigInt.asIntN(64, $v_base + $v_n);
       return undefined;
     }
@@ -647,7 +771,7 @@ function $f_std$buf$bufPushStr($v_b, $v_s) {
   }
 }
 
-function $f_std$buf$bufToBytes($v_b) {
+function $f_std$bytes$bytesSet($v_b, $v_idx, $v_val) {
   const $t1 = $v_b;
   let $t2 = false;
   if (!$t2 && ($t1.$ === 0)) {
@@ -655,40 +779,137 @@ function $f_std$buf$bufToBytes($v_b) {
     const $v_lenCell = $t1.len;
     $t2 = true;
     const $v_n = $v_lenCell.v;
-    const $v_out = $f_std$bytes$bytesNew($v_n);
-    if (($v_n > 0n)) {
-      const $v_src = $v_dataCell.v;
-      const $t3 = [$v_n, $v_src];
-      const $v_$tmp3 = (...$a) => $f_std$buf$bufToBytes$inner$closure$$tmp12(...$a, $t3);
-      $f_std$bytes$bytesWithPtr__$V_$($v_out, $v_$tmp3);
-    } else {
+    let $t3 = true;
+    if (!(($v_idx < 0n))) {
+      $t3 = ($v_idx >= $v_n);
     }
-    return $v_out;
+    if ($t3) {
+      return (() => { throw new Error("Panic: " + _sdr_toJsStr(_sdr_s("Bytes index out of bounds"))); })();
+    } else {
+      const $v___sdr_narg_1900036 = $v_dataCell.v;
+      if ((!($v___sdr_narg_1900036 === null))) {
+      } else {
+        (() => { throw new Error("Contract error: " + _sdr_toJsStr(_sdr_s("non-null ptrSetByte violated at <builtin>/std.bytes:63:14"))); })();
+      }
+      _sdr_ptrSetByte($v___sdr_narg_1900036, Number($v_idx), $v_val);
+      return undefined;
+    }
   }
   if (!$t2) throw new Error("Sidra non-exhaustive match failure");
 }
 
-function $f_std$buf$bufToBytes$inner$closure$$tmp12($v_dp, $v__, $env) {
-  const $v_n = $env[0];
-  const $v_src = $env[1];
-  _sdr_ptrCopyBytes($v_dp, Number(0n), $v_src, Number(0n), Number($v_n));
-  return undefined;
-}
-
-function $f_std$buf$bufToString($v_b) {
+function $f_std$bytes$bytesSlice($v_b, $v_start, $v_end) {
   const $t1 = $v_b;
   let $t2 = false;
   if (!$t2 && ($t1.$ === 0)) {
     const $v_dataCell = $t1.raw;
     const $v_lenCell = $t1.len;
     $t2 = true;
-    const $t3 = $v_dataCell.v;
-    return _sdr_ptrSliceToString($t3, Number($v_lenCell.v));
+    const $v_n = $v_lenCell.v;
+    let $t4 = true;
+    if (!(($v_start < 0n))) {
+      $t4 = ($v_end < $v_start);
+    }
+    let $t3 = true;
+    if (!($t4)) {
+      $t3 = ($v_end > $v_n);
+    }
+    if ($t3) {
+      return (() => { throw new Error("Panic: " + _sdr_toJsStr(_sdr_s("Bytes slice out of bounds"))); })();
+    } else {
+      const $v_subLen = BigInt.asIntN(64, $v_end - $v_start);
+      if (($v_subLen === 0n)) {
+        const $v__$co_$43_$anf = { v: _sdr_ptrAlloc(Number(1n)) };
+        const $v__$co_$44_$anf = { v: 0n };
+        const $v__$co_$45_$anf = { v: 1n };
+        return { $: 0, raw: $v__$co_$43_$anf, len: $v__$co_$44_$anf, cap: $v__$co_$45_$anf };
+      } else {
+        const $v_dst = _sdr_ptrAlloc(Number($v_subLen));
+        const $v___sdr_narg_2000040 = 0n;
+        const $v___sdr_narg_2000041 = $v_dataCell.v;
+        if ((!($v_dst === null))) {
+        } else {
+          (() => { throw new Error("Contract error: " + _sdr_toJsStr(_sdr_s("non-null ptrCopyBytes dst violated at <builtin>/std.bytes:233:17"))); })();
+        }
+        if ((!($v___sdr_narg_2000041 === null))) {
+        } else {
+          (() => { throw new Error("Contract error: " + _sdr_toJsStr(_sdr_s("non-null ptrCopyBytes src violated at <builtin>/std.bytes:233:17"))); })();
+        }
+        _sdr_ptrCopyBytes($v_dst, Number($v___sdr_narg_2000040), $v___sdr_narg_2000041, Number($v_start), Number($v_subLen));
+        const $v__$co_$46_$anf = { v: $v_dst };
+        const $v__$co_$47_$anf = { v: $v_subLen };
+        const $v__$co_$48_$anf = { v: $v_subLen };
+        return { $: 0, raw: $v__$co_$46_$anf, len: $v__$co_$47_$anf, cap: $v__$co_$48_$anf };
+      }
+    }
   }
   if (!$t2) throw new Error("Sidra non-exhaustive match failure");
 }
 
-function $f_std$buf$bufWithCap($v_cap) {
+function $f_std$bytes$bytesSliceToString($v_b, $v_start, $v_count) {
+  const $t1 = $v_b;
+  let $t2 = false;
+  if (!$t2 && ($t1.$ === 0)) {
+    const $v_dataCell = $t1.raw;
+    const $v_lenCell = $t1.len;
+    $t2 = true;
+    const $v_n = $v_lenCell.v;
+    let $t4 = true;
+    if (!(($v_start < 0n))) {
+      $t4 = ($v_count < 0n);
+    }
+    let $t3 = true;
+    if (!($t4)) {
+      $t3 = ($v_start > BigInt.asIntN(64, $v_n - $v_count));
+    }
+    if ($t3) {
+      return (() => { throw new Error("Panic: " + _sdr_toJsStr(_sdr_s("Bytes slice out of bounds"))); })();
+    } else {
+      if (($v_count === 0n)) {
+        return _sdr_s("");
+      } else {
+        const $v___sdr_nptr_2100044 = $v_dataCell.v;
+        let $t5;
+        let $t6 = true;
+        if (!((!($v___sdr_nptr_2100044 === null)))) {
+          $t6 = ($v_start === 0n);
+        }
+        if ($t6) {
+        } else {
+          (() => { throw new Error("Contract error: " + _sdr_toJsStr(_sdr_s("non-null ptrOffset violated at <builtin>/std.bytes:266:30"))); })();
+        }
+        $t5 = _sdr_ptrOffset($v___sdr_nptr_2100044, Number($v_start));
+        const $v___sdr_narg_2100046 = $t5;
+        if ((!($v___sdr_narg_2100046 === null))) {
+        } else {
+          (() => { throw new Error("Contract error: " + _sdr_toJsStr(_sdr_s("non-null ptrSliceToString violated at <builtin>/std.bytes:266:13"))); })();
+        }
+        return _sdr_ptrSliceToString($v___sdr_narg_2100046, Number($v_count));
+      }
+    }
+  }
+  if (!$t2) throw new Error("Sidra non-exhaustive match failure");
+}
+
+function $f_std$bytes$bytesToString($v_b) {
+  const $t1 = $v_b;
+  let $t2 = false;
+  if (!$t2 && ($t1.$ === 0)) {
+    const $v_dataCell = $t1.raw;
+    const $v_lenCell = $t1.len;
+    $t2 = true;
+    const $v___sdr_narg_2200048 = $v_dataCell.v;
+    const $v___sdr_narg_2200049 = $v_lenCell.v;
+    if ((!($v___sdr_narg_2200048 === null))) {
+    } else {
+      (() => { throw new Error("Contract error: " + _sdr_toJsStr(_sdr_s("non-null ptrSliceToString violated at <builtin>/std.bytes:254:54"))); })();
+    }
+    return _sdr_ptrSliceToString($v___sdr_narg_2200048, Number($v___sdr_narg_2200049));
+  }
+  if (!$t2) throw new Error("Sidra non-exhaustive match failure");
+}
+
+function $f_std$bytes$bytesWithCap($v_cap) {
   let $t1;
   if (($v_cap < 32n)) {
     $t1 = 32n;
@@ -696,13 +917,44 @@ function $f_std$buf$bufWithCap($v_cap) {
     $t1 = $v_cap;
   }
   const $v_actual = $t1;
-  const $v__$co_$62_$anf = { v: _sdr_ptrAlloc(Number($v_actual)) };
-  const $v__$co_$63_$anf = { v: 0n };
-  const $v__$co_$64_$anf = { v: $v_actual };
-  return { $: 0, raw: $v__$co_$62_$anf, len: $v__$co_$63_$anf, cap: $v__$co_$64_$anf };
+  const $v__$co_$49_$anf = { v: _sdr_ptrAlloc(Number($v_actual)) };
+  const $v__$co_$50_$anf = { v: 0n };
+  const $v__$co_$51_$anf = { v: $v_actual };
+  return { $: 0, raw: $v__$co_$49_$anf, len: $v__$co_$50_$anf, cap: $v__$co_$51_$anf };
 }
 
-function $f_std$buf$ensureExtra($v_b, $v_needed) {
+function $f_std$bytes$bytesZeroed($v_len) {
+  if (($v_len < 0n)) {
+    return (() => { throw new Error("Panic: " + _sdr_toJsStr(_sdr_s("Bytes negative length"))); })();
+  } else {
+    if (($v_len === 0n)) {
+      const $v__$co_$52_$anf = { v: _sdr_ptrAlloc(Number(1n)) };
+      const $v__$co_$53_$anf = { v: 0n };
+      const $v__$co_$54_$anf = { v: 1n };
+      return { $: 0, raw: $v__$co_$52_$anf, len: $v__$co_$53_$anf, cap: $v__$co_$54_$anf };
+    } else {
+      const $v_p = _sdr_ptrAlloc(Number($v_len));
+      const $v_i = { v: 0n };
+      while (true) {
+        if (!(($v_i.v < $v_len))) break;
+        const $v_k = $v_i.v;
+        const $v___sdr_narg_2400052 = 0n;
+        if ((!($v_p === null))) {
+        } else {
+          (() => { throw new Error("Contract error: " + _sdr_toJsStr(_sdr_s("non-null ptrSetByte violated at <builtin>/std.bytes:33:13"))); })();
+        }
+        _sdr_ptrSetByte($v_p, Number($v_k), $v___sdr_narg_2400052);
+        $v_i.v = BigInt.asIntN(64, $v_k + 1n);
+      }
+      const $v__$co_$55_$anf = { v: $v_p };
+      const $v__$co_$56_$anf = { v: $v_len };
+      const $v__$co_$57_$anf = { v: $v_len };
+      return { $: 0, raw: $v__$co_$55_$anf, len: $v__$co_$56_$anf, cap: $v__$co_$57_$anf };
+    }
+  }
+}
+
+function $f_std$bytes$ensureExtra($v_b, $v_needed) {
   const $t1 = $v_b;
   let $t2 = false;
   if (!$t2 && ($t1.$ === 0)) {
@@ -719,10 +971,11 @@ function $f_std$buf$ensureExtra($v_b, $v_needed) {
       $t3 = ($v_needed > BigInt.asIntN(64, $v_maxCap - $v_curLen));
     }
     if ($t3) {
-      return (() => { throw new Error("Panic: " + _sdr_toJsStr(_sdr_s("StringBuf capacity overflow"))); })();
+      return (() => { throw new Error("Panic: " + _sdr_toJsStr(_sdr_s("Bytes capacity overflow"))); })();
     } else {
-      if ((BigInt.asIntN(64, $v_curLen + $v_needed) > $v_curCap)) {
-        const $v_target = BigInt.asIntN(64, $v_curLen + $v_needed);
+      const $v__$cse_$96_$val = BigInt.asIntN(64, $v_curLen + $v_needed);
+      if (($v__$cse_$96_$val > $v_curCap)) {
+        const $v_target = $v__$cse_$96_$val;
         let $t4;
         if (($v_curCap < 32n)) {
           $t4 = 32n;
@@ -749,7 +1002,18 @@ function $f_std$buf$ensureExtra($v_b, $v_needed) {
         const $v_nc = $v_newCap.v;
         const $v_grown = _sdr_ptrAlloc(Number($v_nc));
         if (($v_curLen > 0n)) {
-          _sdr_ptrCopyBytes($v_grown, Number(0n), $v_dataCell.v, Number(0n), Number($v_curLen));
+          const $v___sdr_narg_2500054 = 0n;
+          const $v___sdr_narg_2500055 = $v_dataCell.v;
+          const $v___sdr_narg_2500056 = 0n;
+          if ((!($v_grown === null))) {
+          } else {
+            (() => { throw new Error("Contract error: " + _sdr_toJsStr(_sdr_s("non-null ptrCopyBytes dst violated at <builtin>/std.bytes:86:17"))); })();
+          }
+          if ((!($v___sdr_narg_2500055 === null))) {
+          } else {
+            (() => { throw new Error("Contract error: " + _sdr_toJsStr(_sdr_s("non-null ptrCopyBytes src violated at <builtin>/std.bytes:86:17"))); })();
+          }
+          _sdr_ptrCopyBytes($v_grown, Number($v___sdr_narg_2500054), $v___sdr_narg_2500055, Number($v___sdr_narg_2500056), Number($v_curLen));
         } else {
         }
         $v_dataCell.v = $v_grown;
@@ -763,390 +1027,9 @@ function $f_std$buf$ensureExtra($v_b, $v_needed) {
   if (!$t2) throw new Error("Sidra non-exhaustive match failure");
 }
 
-function $f_std$bytes$bytesCopy($v_dst, $v_dstOff, $v_src, $v_srcOff, $v_count) {
-  const $t1 = [$v_dst, $v_src];
-  let $t2 = false;
-  if (!$t2 && ($t1[0].$ === 0) && ($t1[1].$ === 0)) {
-    const $v_dp = $t1[0].raw;
-    const $v_dn = $t1[0].len;
-    const $v_sp = $t1[1].raw;
-    const $v_sn = $t1[1].len;
-    $t2 = true;
-    let $t6 = true;
-    if (!(($v_count < 0n))) {
-      $t6 = ($v_dstOff < 0n);
-    }
-    let $t5 = true;
-    if (!($t6)) {
-      $t5 = ($v_srcOff < 0n);
-    }
-    let $t4 = true;
-    if (!($t5)) {
-      $t4 = ($v_dstOff > BigInt.asIntN(64, $v_dn - $v_count));
-    }
-    let $t3 = true;
-    if (!($t4)) {
-      $t3 = ($v_srcOff > BigInt.asIntN(64, $v_sn - $v_count));
-    }
-    if ($t3) {
-      return (() => { throw new Error("Panic: " + _sdr_toJsStr(_sdr_s("Bytes copy out of bounds"))); })();
-    } else {
-      if (($v_count > 0n)) {
-        _sdr_ptrCopyBytes($v_dp, Number($v_dstOff), $v_sp, Number($v_srcOff), Number($v_count));
-        return undefined;
-      } else {
-        return undefined;
-      }
-    }
-  }
-  if (!$t2) throw new Error("Sidra non-exhaustive match failure");
-}
-
-function $f_std$bytes$bytesFromString($v_s) {
-  const $v_n = BigInt($v_s.length);
-  if (($v_n === 0n)) {
-    const $v__$co_$65_$anf = _sdr_ptrAlloc(Number(1n));
-    return { $: 0, raw: $v__$co_$65_$anf, len: 0n };
-  } else {
-    const $v_p = _sdr_ptrAlloc(Number($v_n));
-    _sdr_ptrCopyFromStr($v_p, Number(0n), $v_s, Number($v_n));
-    return { $: 0, raw: $v_p, len: $v_n };
-  }
-}
-
-function $f_std$bytes$bytesGet($v_b, $v_idx) {
-  const $t1 = $v_b;
-  let $t2 = false;
-  if (!$t2 && ($t1.$ === 0)) {
-    const $v_p = $t1.raw;
-    const $v_n = $t1.len;
-    $t2 = true;
-    let $t3 = true;
-    if (!(($v_idx < 0n))) {
-      $t3 = ($v_idx >= $v_n);
-    }
-    if ($t3) {
-      return (() => { throw new Error("Panic: " + _sdr_toJsStr(_sdr_s("Bytes index out of bounds"))); })();
-    } else {
-      return BigInt.asIntN(64, _sdr_ptrByteAt($v_p, Number($v_idx)) & 255n);
-    }
-  }
-  if (!$t2) throw new Error("Sidra non-exhaustive match failure");
-}
-
-function $f_std$bytes$bytesLen($v_b) {
-  const $t1 = $v_b;
-  let $t2 = false;
-  if (!$t2 && ($t1.$ === 0)) {
-    const $v_n = $t1.len;
-    $t2 = true;
-    return $v_n;
-  }
-  if (!$t2) throw new Error("Sidra non-exhaustive match failure");
-}
-
-function $f_std$bytes$bytesNew($v_len) {
-  if (($v_len < 0n)) {
-    return (() => { throw new Error("Panic: " + _sdr_toJsStr(_sdr_s("Bytes negative length"))); })();
-  } else {
-    if (($v_len === 0n)) {
-      const $v__$co_$66_$anf = _sdr_ptrAlloc(Number(1n));
-      return { $: 0, raw: $v__$co_$66_$anf, len: 0n };
-    } else {
-      const $v_p = _sdr_ptrAlloc(Number($v_len));
-      const $v_i = { v: 0n };
-      while (true) {
-        if (!(($v_i.v < $v_len))) break;
-        const $v_k = $v_i.v;
-        _sdr_ptrSetByte($v_p, Number($v_k), 0n);
-        $v_i.v = BigInt.asIntN(64, $v_k + 1n);
-      }
-      return { $: 0, raw: $v_p, len: $v_len };
-    }
-  }
-}
-
-function $f_std$bytes$bytesSet($v_b, $v_idx, $v_val) {
-  const $t1 = $v_b;
-  let $t2 = false;
-  if (!$t2 && ($t1.$ === 0)) {
-    const $v_p = $t1.raw;
-    const $v_n = $t1.len;
-    $t2 = true;
-    let $t3 = true;
-    if (!(($v_idx < 0n))) {
-      $t3 = ($v_idx >= $v_n);
-    }
-    if ($t3) {
-      return (() => { throw new Error("Panic: " + _sdr_toJsStr(_sdr_s("Bytes index out of bounds"))); })();
-    } else {
-      _sdr_ptrSetByte($v_p, Number($v_idx), $v_val);
-      return undefined;
-    }
-  }
-  if (!$t2) throw new Error("Sidra non-exhaustive match failure");
-}
-
-function $f_std$bytes$bytesSlice($v_b, $v_start, $v_end) {
-  const $t1 = $v_b;
-  let $t2 = false;
-  if (!$t2 && ($t1.$ === 0)) {
-    const $v_p = $t1.raw;
-    const $v_n = $t1.len;
-    $t2 = true;
-    let $t4 = true;
-    if (!(($v_start < 0n))) {
-      $t4 = ($v_end < $v_start);
-    }
-    let $t3 = true;
-    if (!($t4)) {
-      $t3 = ($v_end > $v_n);
-    }
-    if ($t3) {
-      return (() => { throw new Error("Panic: " + _sdr_toJsStr(_sdr_s("Bytes slice out of bounds"))); })();
-    } else {
-      const $v_subLen = BigInt.asIntN(64, $v_end - $v_start);
-      if (($v_subLen === 0n)) {
-        const $v__$co_$67_$anf = _sdr_ptrAlloc(Number(1n));
-        return { $: 0, raw: $v__$co_$67_$anf, len: 0n };
-      } else {
-        const $v_dst = _sdr_ptrAlloc(Number($v_subLen));
-        _sdr_ptrCopyBytes($v_dst, Number(0n), $v_p, Number($v_start), Number($v_subLen));
-        return { $: 0, raw: $v_dst, len: $v_subLen };
-      }
-    }
-  }
-  if (!$t2) throw new Error("Sidra non-exhaustive match failure");
-}
-
-function $f_std$bytes$bytesSliceToString($v_b, $v_start, $v_count) {
-  const $t1 = $v_b;
-  let $t2 = false;
-  if (!$t2 && ($t1.$ === 0)) {
-    const $v_p = $t1.raw;
-    const $v_n = $t1.len;
-    $t2 = true;
-    let $t4 = true;
-    if (!(($v_start < 0n))) {
-      $t4 = ($v_count < 0n);
-    }
-    let $t3 = true;
-    if (!($t4)) {
-      $t3 = ($v_start > BigInt.asIntN(64, $v_n - $v_count));
-    }
-    if ($t3) {
-      return (() => { throw new Error("Panic: " + _sdr_toJsStr(_sdr_s("Bytes slice out of bounds"))); })();
-    } else {
-      if (($v_count === 0n)) {
-        return _sdr_s("");
-      } else {
-        return _sdr_ptrSliceToString(_sdr_ptrOffset($v_p, Number($v_start)), Number($v_count));
-      }
-    }
-  }
-  if (!$t2) throw new Error("Sidra non-exhaustive match failure");
-}
-
-function $f_std$bytes$bytesToString($v_b) {
-  const $t1 = $v_b;
-  let $t2 = false;
-  if (!$t2 && ($t1.$ === 0)) {
-    const $v_p = $t1.raw;
-    const $v_n = $t1.len;
-    $t2 = true;
-    return _sdr_ptrSliceToString($v_p, Number($v_n));
-  }
-  if (!$t2) throw new Error("Sidra non-exhaustive match failure");
-}
-
-function $f_std$bytes$bytesWithPtr__$V_$($v_b, $v_f) {
-  const $t1 = $v_b;
-  let $t2 = false;
-  if (!$t2 && ($t1.$ === 0)) {
-    const $v_p = $t1.raw;
-    const $v_n = $t1.len;
-    $t2 = true;
-    const $v_res = ($v_f)($v_p, $v_n);
-    const $v__ = $v_p;
-    return $v_res;
-  }
-  if (!$t2) throw new Error("Sidra non-exhaustive match failure");
-}
-
-function $f_std$char$isAlpha($v_c) {
-  const $v__$co_$68_$b = BigInt($v_c & 255);
-  let $t2 = false;
-  if (($v__$co_$68_$b >= 65n)) {
-    $t2 = ($v__$co_$68_$b <= 90n);
-  }
-  let $t1 = true;
-  if (!($t2)) {
-    let $t3 = false;
-    if (($v__$co_$68_$b >= 97n)) {
-      $t3 = ($v__$co_$68_$b <= 122n);
-    }
-    $t1 = $t3;
-  }
-  return $t1;
-}
-
-function $f_std$char$isAlphaByte($v_b) {
-  let $t2 = false;
-  if (($v_b >= 65n)) {
-    $t2 = ($v_b <= 90n);
-  }
-  let $t1 = true;
-  if (!($t2)) {
-    let $t3 = false;
-    if (($v_b >= 97n)) {
-      $t3 = ($v_b <= 122n);
-    }
-    $t1 = $t3;
-  }
-  return $t1;
-}
-
-function $f_std$char$isAlphaNumByte($v_b) {
-  let $t3 = false;
-  if (($v_b >= 65n)) {
-    $t3 = ($v_b <= 90n);
-  }
-  let $t2 = true;
-  if (!($t3)) {
-    let $t4 = false;
-    if (($v_b >= 97n)) {
-      $t4 = ($v_b <= 122n);
-    }
-    $t2 = $t4;
-  }
-  let $t1 = true;
-  if (!($t2)) {
-    let $t5 = false;
-    if (($v_b >= 48n)) {
-      $t5 = ($v_b <= 57n);
-    }
-    $t1 = $t5;
-  }
-  return $t1;
-}
-
-function $f_std$char$isDigit($v_c) {
-  const $v__$inl_$10_$b = BigInt($v_c & 255);
-  let $t1 = false;
-  if (($v__$inl_$10_$b >= 48n)) {
-    $t1 = ($v__$inl_$10_$b <= 57n);
-  }
-  return $t1;
-}
-
-function $f_std$char$isDigitByte($v_b) {
-  let $t1 = false;
-  if (($v_b >= 48n)) {
-    $t1 = ($v_b <= 57n);
-  }
-  return $t1;
-}
-
-function $f_std$char$isIdentContByte($v_b) {
-  let $t4 = false;
-  if (($v_b >= 65n)) {
-    $t4 = ($v_b <= 90n);
-  }
-  let $t3 = true;
-  if (!($t4)) {
-    let $t5 = false;
-    if (($v_b >= 97n)) {
-      $t5 = ($v_b <= 122n);
-    }
-    $t3 = $t5;
-  }
-  let $t2 = true;
-  if (!($t3)) {
-    let $t6 = false;
-    if (($v_b >= 48n)) {
-      $t6 = ($v_b <= 57n);
-    }
-    $t2 = $t6;
-  }
-  let $t1 = true;
-  if (!($t2)) {
-    $t1 = ($v_b === 95n);
-  }
-  return $t1;
-}
-
-function $f_std$char$isIdentStartByte($v_b) {
-  let $t3 = false;
-  if (($v_b >= 65n)) {
-    $t3 = ($v_b <= 90n);
-  }
-  let $t2 = true;
-  if (!($t3)) {
-    let $t4 = false;
-    if (($v_b >= 97n)) {
-      $t4 = ($v_b <= 122n);
-    }
-    $t2 = $t4;
-  }
-  let $t1 = true;
-  if (!($t2)) {
-    $t1 = ($v_b === 95n);
-  }
-  return $t1;
-}
-
-function $f_std$char$isLowerByte($v_b) {
-  let $t1 = false;
-  if (($v_b >= 97n)) {
-    $t1 = ($v_b <= 122n);
-  }
-  return $t1;
-}
-
-function $f_std$char$isSpace($v_c) {
-  const $v__$co_$71_$b = BigInt($v_c & 255);
-  let $t3 = true;
-  if (!(($v__$co_$71_$b === 32n))) {
-    $t3 = ($v__$co_$71_$b === 9n);
-  }
-  let $t2 = true;
-  if (!($t3)) {
-    $t2 = ($v__$co_$71_$b === 10n);
-  }
-  let $t1 = true;
-  if (!($t2)) {
-    $t1 = ($v__$co_$71_$b === 13n);
-  }
-  return $t1;
-}
-
-function $f_std$char$isSpaceByte($v_b) {
-  let $t3 = true;
-  if (!(($v_b === 32n))) {
-    $t3 = ($v_b === 9n);
-  }
-  let $t2 = true;
-  if (!($t3)) {
-    $t2 = ($v_b === 10n);
-  }
-  let $t1 = true;
-  if (!($t2)) {
-    $t1 = ($v_b === 13n);
-  }
-  return $t1;
-}
-
-function $f_std$char$isUpperByte($v_b) {
-  let $t1 = false;
-  if (($v_b >= 65n)) {
-    $t1 = ($v_b <= 90n);
-  }
-  return $t1;
-}
-
 function $f_std$list$listRev_String($v_xs) {
-  const $v__$co_$72_$arg = { $: 0 };
-  return $f_std$list$revLoop_String($v_xs, $v__$co_$72_$arg);
+  const $v__$co_$58_$arg = { $: 0 };
+  return $f_std$list$revLoop_String($v_xs, $v__$co_$58_$arg);
 }
 
 function $f_std$list$revLoop_String($v_xs, $v_acc) {
@@ -1161,9 +1044,9 @@ function $f_std$list$revLoop_String($v_xs, $v_acc) {
       const $v_h = $t1._0;
       const $v_t = $t1._1;
       $t2 = true;
-      const $v__$co_$73_$arg = { $: 1, _0: $v_h, _1: $v_acc };
+      const $v__$co_$59_$arg = { $: 1, _0: $v_h, _1: $v_acc };
       const $t3 = $v_t;
-      const $t4 = $v__$co_$73_$arg;
+      const $t4 = $v__$co_$59_$arg;
       $v_xs = $t3;
       $v_acc = $t4;
       continue;
@@ -1185,9 +1068,7 @@ function $f_std$str$floatToHex16($v_f) {
 }
 
 function $f_std$str$floatToStr($v_f) {
-  const $v_scratch = _sdr_ptrAlloc(Number(64n));
-  const $v_n = BigInt(_sdr_fmt_f64($v_f, $v_scratch, 64) | 0);
-  return _sdr_ptrSliceToString($v_scratch, Number($v_n));
+  return _sdr_fmt_f64_str($v_f);
 }
 
 function $f_std$str$hexDigitByte($v_nib) {
@@ -1199,83 +1080,55 @@ function $f_std$str$hexDigitByte($v_nib) {
 }
 
 function $f_std$str$i32ToStr($v_n) {
-  const $v__$co_$74_$n = BigInt($v_n | 0);
-  if (($v__$co_$74_$n === 0n)) {
+  const $v__$co_$60_$n = BigInt($v_n | 0);
+  if (($v__$co_$60_$n === 0n)) {
     return _sdr_s("0");
   } else {
-    const $v__$co_$76_$cap = 32n;
-    let $t1;
-    if (($v__$co_$76_$cap < 32n)) {
-      $t1 = 32n;
-    } else {
-      $t1 = $v__$co_$76_$cap;
-    }
-    const $v__$co_$77_$actual = $t1;
-    const $v__$co_$78_$anf = { v: _sdr_ptrAlloc(Number($v__$co_$77_$actual)) };
-    const $v__$co_$79_$anf = { v: 0n };
-    const $v__$co_$80_$anf = { v: $v__$co_$77_$actual };
-    const $v__$co_$75_$b = { $: 0, raw: $v__$co_$78_$anf, len: $v__$co_$79_$anf, cap: $v__$co_$80_$anf };
-    $f_std$buf$bufPushInt($v__$co_$75_$b, $v__$co_$74_$n);
-    const $t2 = $v__$co_$78_$anf.v;
-    return _sdr_ptrSliceToString($t2, Number($v__$co_$79_$anf.v));
+    const $v__$co_$62_$cap = 32n;
+    const $v__$co_$63_$anf = { v: _sdr_ptrAlloc(Number($v__$co_$62_$cap)) };
+    const $v__$co_$64_$anf = { v: 0n };
+    const $v__$co_$65_$anf = { v: $v__$co_$62_$cap };
+    const $v__$co_$61_$b = { $: 0, raw: $v__$co_$63_$anf, len: $v__$co_$64_$anf, cap: $v__$co_$65_$anf };
+    $f_std$bytes$bytesPushInt($v__$co_$61_$b, $v__$co_$60_$n);
+    return $f_std$bytes$bytesToString($v__$co_$61_$b);
   }
 }
 
 function $f_std$str$i64ToHex16($v_bits) {
-  const $v__$co_$85_$cap = 32n;
-  let $t1;
-  if (($v__$co_$85_$cap < 32n)) {
-    $t1 = 32n;
-  } else {
-    $t1 = $v__$co_$85_$cap;
-  }
-  const $v__$co_$86_$actual = $t1;
-  const $v__$co_$87_$anf = { v: _sdr_ptrAlloc(Number($v__$co_$86_$actual)) };
-  const $v__$co_$88_$anf = { v: 0n };
-  const $v__$co_$89_$anf = { v: $v__$co_$86_$actual };
-  const $v_b = { $: 0, raw: $v__$co_$87_$anf, len: $v__$co_$88_$anf, cap: $v__$co_$89_$anf };
-  $f_std$buf$bufPushStr($v_b, _sdr_s("0x"));
+  const $v__$co_$66_$cap = 32n;
+  const $v__$co_$67_$anf = { v: _sdr_ptrAlloc(Number($v__$co_$66_$cap)) };
+  const $v__$co_$68_$anf = { v: 0n };
+  const $v__$co_$69_$anf = { v: $v__$co_$66_$cap };
+  const $v_b = { $: 0, raw: $v__$co_$67_$anf, len: $v__$co_$68_$anf, cap: $v__$co_$69_$anf };
+  $f_std$bytes$bytesPushStr($v_b, _sdr_s("0x"));
   const $v_shift = { v: 60n };
   while (true) {
     if (!(($v_shift.v >= 0n))) break;
     const $v_s = $v_shift.v;
     const $v_nib = BigInt.asIntN(64, BigInt.asIntN(64, BigInt.asUintN(64, $v_bits) >> ($v_s & 63n)) & 15n);
-    let $t2;
+    let $t1;
     if (($v_nib < 10n)) {
-      $t2 = BigInt.asIntN(64, 48n + $v_nib);
+      $t1 = BigInt.asIntN(64, 48n + $v_nib);
     } else {
-      $t2 = BigInt.asIntN(64, 55n + $v_nib);
+      $t1 = BigInt.asIntN(64, 55n + $v_nib);
     }
-    const $v__$co_$90_$byte = $t2;
-    $f_std$buf$ensureExtra($v_b, 1n);
-    const $v__$co_$96_$idx = $v__$co_$88_$anf.v;
-    _sdr_ptrSetByte($v__$co_$87_$anf.v, Number($v__$co_$96_$idx), $v__$co_$90_$byte);
-    $v__$co_$88_$anf.v = BigInt.asIntN(64, $v__$co_$96_$idx + 1n);
+    $f_std$bytes$bytesPushByte($v_b, $t1);
     $v_shift.v = BigInt.asIntN(64, $v_s - 4n);
   }
-  const $t3 = $v__$co_$87_$anf.v;
-  return _sdr_ptrSliceToString($t3, Number($v__$co_$88_$anf.v));
+  return $f_std$bytes$bytesToString($v_b);
 }
 
 function $f_std$str$i64ToStr($v_n) {
   if (($v_n === 0n)) {
     return _sdr_s("0");
   } else {
-    const $v__$co_$102_$cap = 32n;
-    let $t1;
-    if (($v__$co_$102_$cap < 32n)) {
-      $t1 = 32n;
-    } else {
-      $t1 = $v__$co_$102_$cap;
-    }
-    const $v__$co_$103_$actual = $t1;
-    const $v__$co_$104_$anf = { v: _sdr_ptrAlloc(Number($v__$co_$103_$actual)) };
-    const $v__$co_$105_$anf = { v: 0n };
-    const $v__$co_$106_$anf = { v: $v__$co_$103_$actual };
-    const $v__$co_$101_$b = { $: 0, raw: $v__$co_$104_$anf, len: $v__$co_$105_$anf, cap: $v__$co_$106_$anf };
-    $f_std$buf$bufPushInt($v__$co_$101_$b, $v_n);
-    const $t2 = $v__$co_$104_$anf.v;
-    return _sdr_ptrSliceToString($t2, Number($v__$co_$105_$anf.v));
+    const $v__$co_$71_$cap = 32n;
+    const $v__$co_$72_$anf = { v: _sdr_ptrAlloc(Number($v__$co_$71_$cap)) };
+    const $v__$co_$73_$anf = { v: 0n };
+    const $v__$co_$74_$anf = { v: $v__$co_$71_$cap };
+    const $v__$co_$70_$b = { $: 0, raw: $v__$co_$72_$anf, len: $v__$co_$73_$anf, cap: $v__$co_$74_$anf };
+    $f_std$bytes$bytesPushInt($v__$co_$70_$b, $v_n);
+    return $f_std$bytes$bytesToString($v__$co_$70_$b);
   }
 }
 
@@ -1283,22 +1136,293 @@ function $f_std$str$intToStr($v_n) {
   if (($v_n === 0n)) {
     return _sdr_s("0");
   } else {
-    const $v__$co_$111_$cap = 32n;
-    let $t1;
-    if (($v__$co_$111_$cap < 32n)) {
-      $t1 = 32n;
-    } else {
-      $t1 = $v__$co_$111_$cap;
-    }
-    const $v__$co_$112_$actual = $t1;
-    const $v__$co_$113_$anf = { v: _sdr_ptrAlloc(Number($v__$co_$112_$actual)) };
-    const $v__$co_$114_$anf = { v: 0n };
-    const $v__$co_$115_$anf = { v: $v__$co_$112_$actual };
-    const $v_b = { $: 0, raw: $v__$co_$113_$anf, len: $v__$co_$114_$anf, cap: $v__$co_$115_$anf };
-    $f_std$buf$bufPushInt($v_b, $v_n);
-    const $t2 = $v__$co_$113_$anf.v;
-    return _sdr_ptrSliceToString($t2, Number($v__$co_$114_$anf.v));
+    const $v__$co_$75_$cap = 32n;
+    const $v__$co_$76_$anf = { v: _sdr_ptrAlloc(Number($v__$co_$75_$cap)) };
+    const $v__$co_$77_$anf = { v: 0n };
+    const $v__$co_$78_$anf = { v: $v__$co_$75_$cap };
+    const $v_b = { $: 0, raw: $v__$co_$76_$anf, len: $v__$co_$77_$anf, cap: $v__$co_$78_$anf };
+    $f_std$bytes$bytesPushInt($v_b, $v_n);
+    return $f_std$bytes$bytesToString($v_b);
   }
+}
+
+function $f_std$str$isAlpha($v_c) {
+  const $v__$cse_$97_$val = BigInt($v_c & 255);
+  const $v___sdr_res = $f_std$str$isAlphaByte($v__$cse_$97_$val);
+  let $t1;
+  let $t3 = false;
+  if (($v__$cse_$97_$val >= 65n)) {
+    $t3 = ($v__$cse_$97_$val <= 90n);
+  }
+  let $t2 = true;
+  if (!($t3)) {
+    if (($v__$cse_$97_$val >= 97n)) {
+      $t2 = ($v__$cse_$97_$val <= 122n);
+    } else {
+      $t2 = false;
+    }
+  }
+  const $v_$iff_r_9 = $t2;
+  $t1 = ($v___sdr_res === $v_$iff_r_9);
+  if ($t1) {
+  } else {
+    (() => { throw new Error("Contract error: " + _sdr_toJsStr(_sdr_s("ensures violated at <builtin>/std.str:46:5"))); })();
+  }
+  return $v___sdr_res;
+}
+
+function $f_std$str$isAlphaByte($v_b) {
+  let $t1 = true;
+  if (!($f_std$str$isUpperByte($v_b))) {
+    $t1 = $f_std$str$isLowerByte($v_b);
+  }
+  const $v___sdr_res = $t1;
+  let $t2;
+  let $t4 = false;
+  if (($v_b >= 65n)) {
+    $t4 = ($v_b <= 90n);
+  }
+  let $t3 = true;
+  if (!($t4)) {
+    if (($v_b >= 97n)) {
+      $t3 = ($v_b <= 122n);
+    } else {
+      $t3 = false;
+    }
+  }
+  const $v_$iff_r_3 = $t3;
+  $t2 = ($v___sdr_res === $v_$iff_r_3);
+  if ($t2) {
+  } else {
+    (() => { throw new Error("Contract error: " + _sdr_toJsStr(_sdr_s("ensures violated at <builtin>/std.str:21:5"))); })();
+  }
+  return $v___sdr_res;
+}
+
+function $f_std$str$isAlphaNumByte($v_b) {
+  let $t1 = true;
+  if (!($f_std$str$isAlphaByte($v_b))) {
+    $t1 = $f_std$str$isDigitByte($v_b);
+  }
+  const $v___sdr_res = $t1;
+  let $t2;
+  let $t5 = false;
+  if (($v_b >= 65n)) {
+    $t5 = ($v_b <= 90n);
+  }
+  let $t4 = true;
+  if (!($t5)) {
+    if (($v_b >= 97n)) {
+      $t4 = ($v_b <= 122n);
+    } else {
+      $t4 = false;
+    }
+  }
+  let $t3 = true;
+  if (!($t4)) {
+    if (($v_b >= 48n)) {
+      $t3 = ($v_b <= 57n);
+    } else {
+      $t3 = false;
+    }
+  }
+  const $v_$iff_r_4 = $t3;
+  $t2 = ($v___sdr_res === $v_$iff_r_4);
+  if ($t2) {
+  } else {
+    (() => { throw new Error("Contract error: " + _sdr_toJsStr(_sdr_s("ensures violated at <builtin>/std.str:25:5"))); })();
+  }
+  return $v___sdr_res;
+}
+
+function $f_std$str$isDigit($v_c) {
+  const $v__$cse_$98_$val = BigInt($v_c & 255);
+  const $v___sdr_res = $f_std$str$isDigitByte($v__$cse_$98_$val);
+  let $t1;
+  let $t2 = false;
+  if (($v__$cse_$98_$val >= 48n)) {
+    $t2 = ($v__$cse_$98_$val <= 57n);
+  }
+  const $v_$iff_r_8 = $t2;
+  $t1 = ($v___sdr_res === $v_$iff_r_8);
+  if ($t1) {
+  } else {
+    (() => { throw new Error("Contract error: " + _sdr_toJsStr(_sdr_s("ensures violated at <builtin>/std.str:42:5"))); })();
+  }
+  return $v___sdr_res;
+}
+
+function $f_std$str$isDigitByte($v_b) {
+  const $v__$cse_$99_$val = ($v_b >= 48n);
+  let $t1 = false;
+  if ($v__$cse_$99_$val) {
+    $t1 = ($v_b <= 57n);
+  }
+  const $v___sdr_res = $t1;
+  let $t2;
+  const $v_$iff_r_0 = $v___sdr_res;
+  $t2 = ($v___sdr_res === $v_$iff_r_0);
+  if ($t2) {
+  } else {
+    (() => { throw new Error("Contract error: " + _sdr_toJsStr(_sdr_s("ensures violated at <builtin>/std.str:9:5"))); })();
+  }
+  return $v___sdr_res;
+}
+
+function $f_std$str$isIdentContByte($v_b) {
+  let $t1 = true;
+  if (!($f_std$str$isAlphaNumByte($v_b))) {
+    $t1 = ($v_b === 95n);
+  }
+  const $v___sdr_res = $t1;
+  let $t2;
+  let $t6 = false;
+  if (($v_b >= 65n)) {
+    $t6 = ($v_b <= 90n);
+  }
+  let $t5 = true;
+  if (!($t6)) {
+    if (($v_b >= 97n)) {
+      $t5 = ($v_b <= 122n);
+    } else {
+      $t5 = false;
+    }
+  }
+  let $t4 = true;
+  if (!($t5)) {
+    if (($v_b >= 48n)) {
+      $t4 = ($v_b <= 57n);
+    } else {
+      $t4 = false;
+    }
+  }
+  let $t3 = true;
+  if (!($t4)) {
+    $t3 = ($v_b === 95n);
+  }
+  const $v_$iff_r_6 = $t3;
+  $t2 = ($v___sdr_res === $v_$iff_r_6);
+  if ($t2) {
+  } else {
+    (() => { throw new Error("Contract error: " + _sdr_toJsStr(_sdr_s("ensures violated at <builtin>/std.str:33:5"))); })();
+  }
+  return $v___sdr_res;
+}
+
+function $f_std$str$isIdentStartByte($v_b) {
+  let $t1 = true;
+  if (!($f_std$str$isAlphaByte($v_b))) {
+    $t1 = ($v_b === 95n);
+  }
+  const $v___sdr_res = $t1;
+  let $t2;
+  let $t5 = false;
+  if (($v_b >= 65n)) {
+    $t5 = ($v_b <= 90n);
+  }
+  let $t4 = true;
+  if (!($t5)) {
+    if (($v_b >= 97n)) {
+      $t4 = ($v_b <= 122n);
+    } else {
+      $t4 = false;
+    }
+  }
+  let $t3 = true;
+  if (!($t4)) {
+    $t3 = ($v_b === 95n);
+  }
+  const $v_$iff_r_5 = $t3;
+  $t2 = ($v___sdr_res === $v_$iff_r_5);
+  if ($t2) {
+  } else {
+    (() => { throw new Error("Contract error: " + _sdr_toJsStr(_sdr_s("ensures violated at <builtin>/std.str:29:5"))); })();
+  }
+  return $v___sdr_res;
+}
+
+function $f_std$str$isLowerByte($v_b) {
+  const $v__$cse_$106_$val = ($v_b >= 97n);
+  let $t1 = false;
+  if ($v__$cse_$106_$val) {
+    $t1 = ($v_b <= 122n);
+  }
+  const $v___sdr_res = $t1;
+  let $t2;
+  const $v_$iff_r_2 = $v___sdr_res;
+  $t2 = ($v___sdr_res === $v_$iff_r_2);
+  if ($t2) {
+  } else {
+    (() => { throw new Error("Contract error: " + _sdr_toJsStr(_sdr_s("ensures violated at <builtin>/std.str:17:5"))); })();
+  }
+  return $v___sdr_res;
+}
+
+function $f_std$str$isSpace($v_c) {
+  const $v__$cse_$109_$val = BigInt($v_c & 255);
+  const $v___sdr_res = $f_std$str$isSpaceByte($v__$cse_$109_$val);
+  let $t1;
+  let $t4 = true;
+  if (!(($v__$cse_$109_$val === 32n))) {
+    $t4 = ($v__$cse_$109_$val === 9n);
+  }
+  let $t3 = true;
+  if (!($t4)) {
+    $t3 = ($v__$cse_$109_$val === 10n);
+  }
+  let $t2 = true;
+  if (!($t3)) {
+    $t2 = ($v__$cse_$109_$val === 13n);
+  }
+  const $v_$iff_r_10 = $t2;
+  $t1 = ($v___sdr_res === $v_$iff_r_10);
+  if ($t1) {
+  } else {
+    (() => { throw new Error("Contract error: " + _sdr_toJsStr(_sdr_s("ensures violated at <builtin>/std.str:50:5"))); })();
+  }
+  return $v___sdr_res;
+}
+
+function $f_std$str$isSpaceByte($v_b) {
+  const $v__$cse_$110_$val = ($v_b === 32n);
+  let $t3 = true;
+  if (!($v__$cse_$110_$val)) {
+    $t3 = ($v_b === 9n);
+  }
+  let $t2 = true;
+  if (!($t3)) {
+    $t2 = ($v_b === 10n);
+  }
+  let $t1 = true;
+  if (!($t2)) {
+    $t1 = ($v_b === 13n);
+  }
+  const $v___sdr_res = $t1;
+  let $t4;
+  const $v_$iff_r_7 = $v___sdr_res;
+  $t4 = ($v___sdr_res === $v_$iff_r_7);
+  if ($t4) {
+  } else {
+    (() => { throw new Error("Contract error: " + _sdr_toJsStr(_sdr_s("ensures violated at <builtin>/std.str:37:5"))); })();
+  }
+  return $v___sdr_res;
+}
+
+function $f_std$str$isUpperByte($v_b) {
+  const $v__$cse_$117_$val = ($v_b >= 65n);
+  let $t1 = false;
+  if ($v__$cse_$117_$val) {
+    $t1 = ($v_b <= 90n);
+  }
+  const $v___sdr_res = $t1;
+  let $t2;
+  const $v_$iff_r_1 = $v___sdr_res;
+  $t2 = ($v___sdr_res === $v_$iff_r_1);
+  if ($t2) {
+  } else {
+    (() => { throw new Error("Contract error: " + _sdr_toJsStr(_sdr_s("ensures violated at <builtin>/std.str:13:5"))); })();
+  }
+  return $v___sdr_res;
 }
 
 function $f_std$str$parseFloat($v_raw) {
@@ -1318,126 +1442,158 @@ function $f_std$str$parseFloat($v_raw) {
     } else {
     }
     const $v_intDigits = { v: 0n };
+    let $t2 = false;
+    if ((0n <= $v_i.v)) {
+      $t2 = ($v_i.v <= $v_len);
+    }
+    if ($t2) {
+    } else {
+      (() => { throw new Error("Contract error: " + _sdr_toJsStr(_sdr_s("invariant violated at <builtin>/std.str:275:13"))); })();
+    }
     while (true) {
-      let $t2 = false;
+      let $t3 = false;
       if (($v_i.v < $v_len)) {
-        const $v__$inl_$12_$b = _sdr_strByteAt($v_s, $v_i.v);
-        let $t3 = false;
-        if (($v__$inl_$12_$b >= 48n)) {
-          $t3 = ($v__$inl_$12_$b <= 57n);
-        }
-        $t2 = $t3;
+        $t3 = $f_std$str$isDigitByte(_sdr_strByteAt($v_s, $v_i.v));
       }
-      if (!($t2)) break;
+      if (!($t3)) break;
       $v_intDigits.v = BigInt.asIntN(64, $v_intDigits.v + 1n);
       $v_i.v = BigInt.asIntN(64, $v_i.v + 1n);
+      let $t4 = false;
+      if ((0n <= $v_i.v)) {
+        $t4 = ($v_i.v <= $v_len);
+      }
+      if ($t4) {
+      } else {
+        (() => { throw new Error("Contract error: " + _sdr_toJsStr(_sdr_s("invariant violated at <builtin>/std.str:275:13"))); })();
+      }
     }
     const $v_fracDigits = { v: 0n };
-    let $t4;
-    let $t5 = false;
+    let $t5;
+    let $t6 = false;
     if (($v_i.v < $v_len)) {
-      $t5 = (_sdr_strByteAt($v_s, $v_i.v) === 46n);
+      $t6 = (_sdr_strByteAt($v_s, $v_i.v) === 46n);
     }
-    if ($t5) {
+    if ($t6) {
       $v_i.v = BigInt.asIntN(64, $v_i.v + 1n);
+      let $t7 = false;
+      if ((0n <= $v_i.v)) {
+        $t7 = ($v_i.v <= $v_len);
+      }
+      if ($t7) {
+      } else {
+        (() => { throw new Error("Contract error: " + _sdr_toJsStr(_sdr_s("invariant violated at <builtin>/std.str:284:17"))); })();
+      }
       while (true) {
-        let $t6 = false;
+        let $t8 = false;
         if (($v_i.v < $v_len)) {
-          const $v__$inl_$13_$b = _sdr_strByteAt($v_s, $v_i.v);
-          let $t7 = false;
-          if (($v__$inl_$13_$b >= 48n)) {
-            $t7 = ($v__$inl_$13_$b <= 57n);
-          }
-          $t6 = $t7;
+          $t8 = $f_std$str$isDigitByte(_sdr_strByteAt($v_s, $v_i.v));
         }
-        if (!($t6)) break;
+        if (!($t8)) break;
         $v_fracDigits.v = BigInt.asIntN(64, $v_fracDigits.v + 1n);
         $v_i.v = BigInt.asIntN(64, $v_i.v + 1n);
+        let $t9 = false;
+        if ((0n <= $v_i.v)) {
+          $t9 = ($v_i.v <= $v_len);
+        }
+        if ($t9) {
+        } else {
+          (() => { throw new Error("Contract error: " + _sdr_toJsStr(_sdr_s("invariant violated at <builtin>/std.str:284:17"))); })();
+        }
       }
-      $t4 = true;
+      $t5 = true;
     } else {
-      $t4 = false;
+      $t5 = false;
     }
-    const $v_hasDot = $t4;
-    let $t8;
-    let $t9 = false;
+    const $v_hasDot = $t5;
+    let $t10;
+    let $t11 = false;
     if (($v_i.v < $v_len)) {
-      let $t10 = true;
-      if (!((_sdr_strByteAt($v_s, $v_i.v) === 101n))) {
-        $t10 = (_sdr_strByteAt($v_s, $v_i.v) === 69n);
+      if ((_sdr_strByteAt($v_s, $v_i.v) === 101n)) {
+        $t11 = true;
+      } else {
+        $t11 = (_sdr_strByteAt($v_s, $v_i.v) === 69n);
       }
-      $t9 = $t10;
     }
-    if ($t9) {
+    if ($t11) {
       $v_i.v = BigInt.asIntN(64, $v_i.v + 1n);
-      let $t11 = false;
+      let $t12 = false;
       if (($v_i.v < $v_len)) {
-        let $t12 = true;
-        if (!((_sdr_strByteAt($v_s, $v_i.v) === 45n))) {
+        if ((_sdr_strByteAt($v_s, $v_i.v) === 45n)) {
+          $t12 = true;
+        } else {
           $t12 = (_sdr_strByteAt($v_s, $v_i.v) === 43n);
         }
-        $t11 = $t12;
       }
-      if ($t11) {
+      if ($t12) {
         $v_i.v = BigInt.asIntN(64, $v_i.v + 1n);
       } else {
       }
       const $v_ed = { v: 0n };
+      let $t13 = false;
+      if ((0n <= $v_i.v)) {
+        $t13 = ($v_i.v <= $v_len);
+      }
+      if ($t13) {
+      } else {
+        (() => { throw new Error("Contract error: " + _sdr_toJsStr(_sdr_s("invariant violated at <builtin>/std.str:298:17"))); })();
+      }
       while (true) {
-        let $t13 = false;
+        let $t14 = false;
         if (($v_i.v < $v_len)) {
-          const $v__$inl_$14_$b = _sdr_strByteAt($v_s, $v_i.v);
-          let $t14 = false;
-          if (($v__$inl_$14_$b >= 48n)) {
-            $t14 = ($v__$inl_$14_$b <= 57n);
-          }
-          $t13 = $t14;
+          $t14 = $f_std$str$isDigitByte(_sdr_strByteAt($v_s, $v_i.v));
         }
-        if (!($t13)) break;
+        if (!($t14)) break;
         $v_ed.v = BigInt.asIntN(64, $v_ed.v + 1n);
         $v_i.v = BigInt.asIntN(64, $v_i.v + 1n);
-      }
-      $t8 = ($v_ed.v > 0n);
-    } else {
-      $t8 = true;
-    }
-    const $v_expOk = $t8;
-    let $t17 = false;
-    if (($v_i.v === $v_len)) {
-      let $t18 = true;
-      if (!(($v_intDigits.v > 0n))) {
-        let $t19 = false;
-        if ($v_hasDot) {
-          $t19 = ($v_fracDigits.v > 0n);
+        let $t15 = false;
+        if ((0n <= $v_i.v)) {
+          $t15 = ($v_i.v <= $v_len);
         }
-        $t18 = $t19;
+        if ($t15) {
+        } else {
+          (() => { throw new Error("Contract error: " + _sdr_toJsStr(_sdr_s("invariant violated at <builtin>/std.str:298:17"))); })();
+        }
       }
-      $t17 = $t18;
+      $t10 = ($v_ed.v > 0n);
+    } else {
+      $t10 = true;
+    }
+    const $v_expOk = $t10;
+    let $t18 = false;
+    if (($v_i.v === $v_len)) {
+      if (($v_intDigits.v > 0n)) {
+        $t18 = true;
+      } else {
+        if ($v_hasDot) {
+          $t18 = ($v_fracDigits.v > 0n);
+        } else {
+          $t18 = false;
+        }
+      }
+    }
+    let $t17 = false;
+    if ($t18) {
+      let $t19 = true;
+      if (!((!$v_hasDot))) {
+        $t19 = ($v_fracDigits.v > 0n);
+      }
+      if ($t19) {
+        $t17 = true;
+      } else {
+        $t17 = ($v_intDigits.v > 0n);
+      }
     }
     let $t16 = false;
     if ($t17) {
-      let $t21 = true;
-      if (!((!$v_hasDot))) {
-        $t21 = ($v_fracDigits.v > 0n);
-      }
-      let $t20 = true;
-      if (!($t21)) {
-        $t20 = ($v_intDigits.v > 0n);
-      }
-      $t16 = $t20;
+      $t16 = $v_expOk;
     }
-    let $t15 = false;
-    if ($t16) {
-      $t15 = $v_expOk;
-    }
-    const $v_valid = $t15;
+    const $v_valid = $t16;
     if ($v_valid) {
-      const $v__$co_$120_$arg = { $: 0 };
-      const $v__$co_$121_$anf = ((_s, _e) => _sdr_strtod(_s))($v_s, ((_a) => _a.$ === 0 ? null : _a._0)($v__$co_$120_$arg));
-      return { $: 0, _0: $v__$co_$121_$anf };
+      const $v__$co_$79_$anf = _sdr_strtod($v_s);
+      return { $: 0, _0: $v__$co_$79_$anf };
     } else {
-      const $v__$co_$122_$anf = _sdr_strConcat(_sdr_s("invalid float: "), $v_raw);
-      return { $: 1, _0: $v__$co_$122_$anf };
+      const $v__$co_$80_$anf = _sdr_strConcat(_sdr_s("invalid float: "), $v_raw);
+      return { $: 1, _0: $v__$co_$80_$anf };
     }
   }
 }
@@ -1449,10 +1605,11 @@ function $f_std$str$parseInt($v_raw) {
     return { $: 1, _0: _sdr_s("empty integer string") };
   } else {
     const $v_first = _sdr_strByteAt($v_s, 0n);
-    const $v_neg = ($v_first === 45n);
+    const $v__$cse_$120_$val = ($v_first === 45n);
+    const $v_neg = $v__$cse_$120_$val;
     let $t1;
     let $t2 = true;
-    if (!(($v_first === 45n))) {
+    if (!($v__$cse_$120_$val)) {
       $t2 = ($v_first === 43n);
     }
     if ($t2) {
@@ -1462,8 +1619,8 @@ function $f_std$str$parseInt($v_raw) {
     }
     const $v_start = $t1;
     if (($v_start >= $v_len)) {
-      const $v__$co_$123_$anf = _sdr_strConcat(_sdr_s("invalid integer: "), $v_raw);
-      return { $: 1, _0: $v__$co_$123_$anf };
+      const $v__$co_$81_$anf = _sdr_strConcat(_sdr_s("invalid integer: "), $v_raw);
+      return { $: 1, _0: $v__$co_$81_$anf };
     } else {
       const $v_acc = { v: 0n };
       const $v_i = { v: $v_start };
@@ -1472,18 +1629,22 @@ function $f_std$str$parseInt($v_raw) {
       const $v_maxI64 = 9223372036854775807n;
       const $v_maxDiv10 = _sdr_idiv64($v_maxI64, 10n);
       const $v_minDiv10 = BigInt.asIntN(64, 0n - $v_maxDiv10);
+      let $t3 = false;
+      if (($v_start <= $v_i.v)) {
+        $t3 = ($v_i.v <= $v_len);
+      }
+      if ($t3) {
+      } else {
+        (() => { throw new Error("Contract error: " + _sdr_toJsStr(_sdr_s("invariant violated at <builtin>/std.str:221:17"))); })();
+      }
       while (true) {
-        let $t3 = false;
-        if (($v_i.v < $v_len)) {
-          $t3 = (!$v_invalid.v);
-        }
-        if (!($t3)) break;
-        const $v_b = _sdr_strByteAt($v_s, $v_i.v);
         let $t4 = false;
-        if (($v_b >= 48n)) {
-          $t4 = ($v_b <= 57n);
+        if (($v_i.v < $v_len)) {
+          $t4 = (!$v_invalid.v);
         }
-        if ((!$t4)) {
+        if (!($t4)) break;
+        const $v_b = _sdr_strByteAt($v_s, $v_i.v);
+        if ((!$f_std$str$isDigitByte($v_b))) {
           $v_invalid.v = true;
         } else {
           if ((!$v_overflow.v)) {
@@ -1492,11 +1653,11 @@ function $f_std$str$parseInt($v_raw) {
             if ($v_neg) {
               let $t5 = true;
               if (!(($v_cur < $v_minDiv10))) {
-                let $t6 = false;
                 if (($v_cur === $v_minDiv10)) {
-                  $t6 = ($v_digit > 8n);
+                  $t5 = ($v_digit > 8n);
+                } else {
+                  $t5 = false;
                 }
-                $t5 = $t6;
               }
               if ($t5) {
                 $v_overflow.v = true;
@@ -1504,15 +1665,15 @@ function $f_std$str$parseInt($v_raw) {
                 $v_acc.v = BigInt.asIntN(64, BigInt.asIntN(64, $v_cur * 10n) - $v_digit);
               }
             } else {
-              let $t7 = true;
+              let $t6 = true;
               if (!(($v_cur > $v_maxDiv10))) {
-                let $t8 = false;
                 if (($v_cur === $v_maxDiv10)) {
-                  $t8 = ($v_digit > 7n);
+                  $t6 = ($v_digit > 7n);
+                } else {
+                  $t6 = false;
                 }
-                $t7 = $t8;
               }
-              if ($t7) {
+              if ($t6) {
                 $v_overflow.v = true;
               } else {
                 $v_acc.v = BigInt.asIntN(64, BigInt.asIntN(64, $v_cur * 10n) + $v_digit);
@@ -1522,17 +1683,25 @@ function $f_std$str$parseInt($v_raw) {
           }
           $v_i.v = BigInt.asIntN(64, $v_i.v + 1n);
         }
+        let $t7 = false;
+        if (($v_start <= $v_i.v)) {
+          $t7 = ($v_i.v <= $v_len);
+        }
+        if ($t7) {
+        } else {
+          (() => { throw new Error("Contract error: " + _sdr_toJsStr(_sdr_s("invariant violated at <builtin>/std.str:221:17"))); })();
+        }
       }
       if ($v_invalid.v) {
-        const $v__$co_$124_$anf = _sdr_strConcat(_sdr_s("invalid integer: "), $v_raw);
-        return { $: 1, _0: $v__$co_$124_$anf };
+        const $v__$co_$82_$anf = _sdr_strConcat(_sdr_s("invalid integer: "), $v_raw);
+        return { $: 1, _0: $v__$co_$82_$anf };
       } else {
         if ($v_overflow.v) {
-          const $v__$co_$125_$anf = _sdr_strConcat(_sdr_s("integer overflow: "), $v_raw);
-          return { $: 1, _0: $v__$co_$125_$anf };
+          const $v__$co_$83_$anf = _sdr_strConcat(_sdr_s("integer overflow: "), $v_raw);
+          return { $: 1, _0: $v__$co_$83_$anf };
         } else {
-          const $v__$co_$126_$anf = $v_acc.v;
-          return { $: 0, _0: $v__$co_$126_$anf };
+          const $v__$co_$84_$anf = $v_acc.v;
+          return { $: 0, _0: $v__$co_$84_$anf };
         }
       }
     }
@@ -1555,11 +1724,11 @@ function $f_std$str$parseInt32($v_raw) {
       $t3 = ($v_v > 2147483647n);
     }
     if ($t3) {
-      const $v__$co_$127_$anf = _sdr_strConcat(_sdr_s("integer overflow: "), $v_raw);
-      return { $: 1, _0: $v__$co_$127_$anf };
+      const $v__$co_$85_$anf = _sdr_strConcat(_sdr_s("integer overflow: "), $v_raw);
+      return { $: 1, _0: $v__$co_$85_$anf };
     } else {
-      const $v__$co_$128_$anf = (Number(BigInt.asIntN(32, $v_v)) | 0);
-      return { $: 0, _0: $v__$co_$128_$anf };
+      const $v__$co_$86_$anf = (Number(BigInt.asIntN(32, $v_v)) | 0);
+      return { $: 0, _0: $v__$co_$86_$anf };
     }
   }
   if (!$t2) throw new Error("Sidra non-exhaustive match failure");
@@ -1581,32 +1750,66 @@ function $f_std$str$strContains($v_hay, $v_needle) {
       const $v_i = { v: 0n };
       const $v_found = { v: false };
       const $v_limit = BigInt.asIntN(64, $v_hl - $v_nl);
+      let $t1 = false;
+      if ((0n <= $v_i.v)) {
+        const $t2 = $v_i.v;
+        $t1 = ($t2 <= BigInt.asIntN(64, $v_limit + 1n));
+      }
+      if ($t1) {
+      } else {
+        (() => { throw new Error("Contract error: " + _sdr_toJsStr(_sdr_s("invariant violated at <builtin>/std.str:143:13"))); })();
+      }
+      const $v__$licm_$125_$inv = BigInt.asIntN(64, $v_limit + 1n);
       while (true) {
-        let $t1 = false;
+        let $t3 = false;
         if (($v_i.v <= $v_limit)) {
-          $t1 = (!$v_found.v);
+          $t3 = (!$v_found.v);
         }
-        if (!($t1)) break;
+        if (!($t3)) break;
         const $v_start = $v_i.v;
         const $v_j = { v: 0n };
         const $v_ok = { v: true };
+        let $t4 = false;
+        if ((0n <= $v_j.v)) {
+          $t4 = ($v_j.v <= $v_nl);
+        }
+        if ($t4) {
+        } else {
+          (() => { throw new Error("Contract error: " + _sdr_toJsStr(_sdr_s("invariant violated at <builtin>/std.str:149:17"))); })();
+        }
         while (true) {
-          let $t2 = false;
+          let $t5 = false;
           if (($v_j.v < $v_nl)) {
-            $t2 = $v_ok.v;
+            $t5 = $v_ok.v;
           }
-          if (!($t2)) break;
-          const $t3 = _sdr_strByteAt($v_hay, BigInt.asIntN(64, $v_start + $v_j.v));
-          if (($t3 !== _sdr_strByteAt($v_needle, $v_j.v))) {
+          if (!($t5)) break;
+          const $t6 = _sdr_strByteAt($v_hay, BigInt.asIntN(64, $v_start + $v_j.v));
+          if (($t6 !== _sdr_strByteAt($v_needle, $v_j.v))) {
             $v_ok.v = false;
           } else {
           }
           $v_j.v = BigInt.asIntN(64, $v_j.v + 1n);
+          let $t7 = false;
+          if ((0n <= $v_j.v)) {
+            $t7 = ($v_j.v <= $v_nl);
+          }
+          if ($t7) {
+          } else {
+            (() => { throw new Error("Contract error: " + _sdr_toJsStr(_sdr_s("invariant violated at <builtin>/std.str:149:17"))); })();
+          }
         }
         if ($v_ok.v) {
           $v_found.v = true;
         } else {
           $v_i.v = BigInt.asIntN(64, $v_start + 1n);
+        }
+        let $t8 = false;
+        if ((0n <= $v_i.v)) {
+          $t8 = ($v_i.v <= $v__$licm_$125_$inv);
+        }
+        if ($t8) {
+        } else {
+          (() => { throw new Error("Contract error: " + _sdr_toJsStr(_sdr_s("invariant violated at <builtin>/std.str:143:13"))); })();
         }
       }
       return $v_found.v;
@@ -1623,19 +1826,35 @@ function $f_std$str$strEndsWith($v_s, $v_suffix) {
     const $v_base = BigInt.asIntN(64, $v_sl - $v_xl);
     const $v_i = { v: 0n };
     const $v_ok = { v: true };
+    let $t1 = false;
+    if ((0n <= $v_i.v)) {
+      $t1 = ($v_i.v <= $v_xl);
+    }
+    if ($t1) {
+    } else {
+      (() => { throw new Error("Contract error: " + _sdr_toJsStr(_sdr_s("invariant violated at <builtin>/std.str:122:13"))); })();
+    }
     while (true) {
-      let $t1 = false;
+      let $t2 = false;
       if (($v_i.v < $v_xl)) {
-        $t1 = $v_ok.v;
+        $t2 = $v_ok.v;
       }
-      if (!($t1)) break;
+      if (!($t2)) break;
       const $v_idx = $v_i.v;
-      const $t2 = _sdr_strByteAt($v_s, BigInt.asIntN(64, $v_base + $v_idx));
-      if (($t2 !== _sdr_strByteAt($v_suffix, $v_idx))) {
+      const $t3 = _sdr_strByteAt($v_s, BigInt.asIntN(64, $v_base + $v_idx));
+      if (($t3 !== _sdr_strByteAt($v_suffix, $v_idx))) {
         $v_ok.v = false;
       } else {
       }
       $v_i.v = BigInt.asIntN(64, $v_idx + 1n);
+      let $t4 = false;
+      if ((0n <= $v_i.v)) {
+        $t4 = ($v_i.v <= $v_xl);
+      }
+      if ($t4) {
+      } else {
+        (() => { throw new Error("Contract error: " + _sdr_toJsStr(_sdr_s("invariant violated at <builtin>/std.str:122:13"))); })();
+      }
     }
     return $v_ok.v;
   }
@@ -1645,19 +1864,43 @@ function $f_std$str$strHash($v_s) {
   const $v_len = BigInt($v_s.length);
   const $v_h = { v: 5381n };
   const $v_i = { v: 0n };
+  let $t1;
+  let $t2 = false;
+  if ((0n <= $v_i.v)) {
+    $t2 = ($v_i.v <= $v_len);
+  }
+  if ($t2) {
+  } else {
+    (() => { throw new Error("Contract error: " + _sdr_toJsStr(_sdr_s("invariant violated at <builtin>/std.str:365:9"))); })();
+  }
   while (true) {
     if (!(($v_i.v < $v_len))) break;
     const $v_idx = $v_i.v;
-    const $t1 = BigInt.asIntN(64, $v_h.v * 33n);
-    const $v_mixed = BigInt.asIntN(64, $t1 ^ _sdr_strByteAt($v_s, $v_idx));
+    const $t3 = BigInt.asIntN(64, $v_h.v * 33n);
+    const $v_mixed = BigInt.asIntN(64, $t3 ^ _sdr_strByteAt($v_s, $v_idx));
     $v_h.v = BigInt.asIntN(64, $v_mixed & 2147483647n);
     $v_i.v = BigInt.asIntN(64, $v_idx + 1n);
+    let $t4 = false;
+    if ((0n <= $v_i.v)) {
+      $t4 = ($v_i.v <= $v_len);
+    }
+    if ($t4) {
+    } else {
+      (() => { throw new Error("Contract error: " + _sdr_toJsStr(_sdr_s("invariant violated at <builtin>/std.str:365:9"))); })();
+    }
   }
-  return BigInt.asIntN(64, $v_h.v & 2147483647n);
+  $t1 = BigInt.asIntN(64, $v_h.v & 2147483647n);
+  const $v___sdr_res = $t1;
+  if (($v___sdr_res >= 0n)) {
+  } else {
+    (() => { throw new Error("Contract error: " + _sdr_toJsStr(_sdr_s("ensures violated at <builtin>/std.str:359:5"))); })();
+  }
+  return $v___sdr_res;
 }
 
 function $f_std$str$strIndexOfByte($v_s, $v_targetByte, $v_startIdx) {
-  const $v_len = BigInt($v_s.length);
+  const $v__$cse_$129_$val = BigInt($v_s.length);
+  const $v_len = $v__$cse_$129_$val;
   let $t1;
   if (($v_startIdx < 0n)) {
     $t1 = 0n;
@@ -1670,71 +1913,128 @@ function $f_std$str$strIndexOfByte($v_s, $v_targetByte, $v_startIdx) {
   }
   const $v_i = { v: $t1 };
   const $v_found = { v: (-1n) };
+  let $t2;
+  let $t3 = false;
+  if ((0n <= $v_i.v)) {
+    $t3 = ($v_i.v <= $v_len);
+  }
+  if ($t3) {
+  } else {
+    (() => { throw new Error("Contract error: " + _sdr_toJsStr(_sdr_s("invariant violated at <builtin>/std.str:172:9"))); })();
+  }
+  let $t4 = false;
+  if (((-1n) <= $v_found.v)) {
+    $t4 = ($v_found.v < $v_len);
+  }
+  if ($t4) {
+  } else {
+    (() => { throw new Error("Contract error: " + _sdr_toJsStr(_sdr_s("invariant violated at <builtin>/std.str:173:9"))); })();
+  }
   while (true) {
-    let $t2 = false;
+    let $t5 = false;
     if (($v_i.v < $v_len)) {
-      $t2 = ($v_found.v < 0n);
+      $t5 = ($v_found.v < 0n);
     }
-    if (!($t2)) break;
+    if (!($t5)) break;
     const $v_cur = $v_i.v;
     if ((_sdr_strByteAt($v_s, $v_cur) === $v_targetByte)) {
       $v_found.v = $v_cur;
     } else {
       $v_i.v = BigInt.asIntN(64, $v_cur + 1n);
     }
+    let $t6 = false;
+    if ((0n <= $v_i.v)) {
+      $t6 = ($v_i.v <= $v_len);
+    }
+    if ($t6) {
+    } else {
+      (() => { throw new Error("Contract error: " + _sdr_toJsStr(_sdr_s("invariant violated at <builtin>/std.str:172:9"))); })();
+    }
+    let $t7 = false;
+    if (((-1n) <= $v_found.v)) {
+      $t7 = ($v_found.v < $v_len);
+    }
+    if ($t7) {
+    } else {
+      (() => { throw new Error("Contract error: " + _sdr_toJsStr(_sdr_s("invariant violated at <builtin>/std.str:173:9"))); })();
+    }
   }
   if (($v_found.v >= 0n)) {
-    const $v__$co_$129_$anf = $v_found.v;
-    return { $: 1, _0: $v__$co_$129_$anf };
+    const $v__$co_$87_$anf = $v_found.v;
+    $t2 = { $: 1, _0: $v__$co_$87_$anf };
   } else {
-    return { $: 0 };
+    $t2 = { $: 0 };
   }
+  const $v___sdr_res = $t2;
+  let $t8;
+  const $t9 = $v___sdr_res;
+  let $t10 = false;
+  if (!$t10 && ($t9.$ === 1)) {
+    const $v_idx = $t9._0;
+    $t10 = true;
+    if ((0n <= $v_idx)) {
+      $t8 = ($v_idx < $v__$cse_$129_$val);
+    } else {
+      $t8 = false;
+    }
+  }
+  if (!$t10 && ($t9.$ === 0)) {
+    $t10 = true;
+    $t8 = true;
+  }
+  if (!$t10) throw new Error("Sidra non-exhaustive match failure");
+  if ($t8) {
+  } else {
+    (() => { throw new Error("Contract error: " + _sdr_toJsStr(_sdr_s("ensures violated at <builtin>/std.str:163:5"))); })();
+  }
+  return $v___sdr_res;
 }
 
 function $f_std$str$strIsEmpty($v_s) {
-  return (BigInt($v_s.length) === 0n);
+  const $v__$cse_$130_$val = BigInt($v_s.length);
+  const $v___sdr_res = ($v__$cse_$130_$val === 0n);
+  let $t1;
+  const $v_$iff_r_11 = $v___sdr_res;
+  $t1 = ($v___sdr_res === $v_$iff_r_11);
+  if ($t1) {
+  } else {
+    (() => { throw new Error("Contract error: " + _sdr_toJsStr(_sdr_s("ensures violated at <builtin>/std.str:54:5"))); })();
+  }
+  return $v___sdr_res;
 }
 
 function $f_std$str$strJoin($v_parts, $v_sep) {
-  const $v__$co_$130_$cap = 32n;
-  let $t1;
-  if (($v__$co_$130_$cap < 32n)) {
-    $t1 = 32n;
-  } else {
-    $t1 = $v__$co_$130_$cap;
-  }
-  const $v__$co_$131_$actual = $t1;
-  const $v__$co_$132_$anf = { v: _sdr_ptrAlloc(Number($v__$co_$131_$actual)) };
-  const $v__$co_$133_$anf = { v: 0n };
-  const $v__$co_$134_$anf = { v: $v__$co_$131_$actual };
-  const $v_b = { $: 0, raw: $v__$co_$132_$anf, len: $v__$co_$133_$anf, cap: $v__$co_$134_$anf };
+  const $v__$co_$88_$cap = 32n;
+  const $v__$co_$89_$anf = { v: _sdr_ptrAlloc(Number($v__$co_$88_$cap)) };
+  const $v__$co_$90_$anf = { v: 0n };
+  const $v__$co_$91_$anf = { v: $v__$co_$88_$cap };
+  const $v_b = { $: 0, raw: $v__$co_$89_$anf, len: $v__$co_$90_$anf, cap: $v__$co_$91_$anf };
   const $v_cur = { v: $v_parts };
   const $v_first = { v: true };
   const $v_keepGoing = { v: true };
   while (true) {
     if (!($v_keepGoing.v)) break;
-    const $t2 = $v_cur.v;
-    let $t3 = false;
-    if (!$t3 && ($t2.$ === 0)) {
-      $t3 = true;
+    const $t1 = $v_cur.v;
+    let $t2 = false;
+    if (!$t2 && ($t1.$ === 0)) {
+      $t2 = true;
       $v_keepGoing.v = false;
     }
-    if (!$t3 && ($t2.$ === 1)) {
-      const $v_h = $t2._0;
-      const $v_t = $t2._1;
-      $t3 = true;
+    if (!$t2 && ($t1.$ === 1)) {
+      const $v_h = $t1._0;
+      const $v_t = $t1._1;
+      $t2 = true;
       if ((!$v_first.v)) {
-        $f_std$buf$bufPushStr($v_b, $v_sep);
+        $f_std$bytes$bytesPushStr($v_b, $v_sep);
       } else {
         $v_first.v = false;
       }
-      $f_std$buf$bufPushStr($v_b, $v_h);
+      $f_std$bytes$bytesPushStr($v_b, $v_h);
       $v_cur.v = $v_t;
     }
-    if (!$t3) throw new Error("Sidra non-exhaustive match failure");
+    if (!$t2) throw new Error("Sidra non-exhaustive match failure");
   }
-  const $t4 = $v__$co_$132_$anf.v;
-  return _sdr_ptrSliceToString($t4, Number($v__$co_$133_$anf.v));
+  return $f_std$bytes$bytesToString($v_b);
 }
 
 function $f_std$str$strSplitChar($v_s, $v_sep) {
@@ -1743,26 +2043,60 @@ function $f_std$str$strSplitChar($v_s, $v_sep) {
   const $v_start = { v: 0n };
   const $v_i = { v: 0n };
   const $v_acc = { v: { $: 0 } };
+  let $t1 = false;
+  if ((0n <= $v_i.v)) {
+    $t1 = ($v_i.v <= $v_len);
+  }
+  if ($t1) {
+  } else {
+    (() => { throw new Error("Contract error: " + _sdr_toJsStr(_sdr_s("invariant violated at <builtin>/std.str:323:9"))); })();
+  }
+  let $t2 = false;
+  if ((0n <= $v_start.v)) {
+    const $t3 = $v_start.v;
+    $t2 = ($t3 <= $v_i.v);
+  }
+  if ($t2) {
+  } else {
+    (() => { throw new Error("Contract error: " + _sdr_toJsStr(_sdr_s("invariant violated at <builtin>/std.str:324:9"))); })();
+  }
   while (true) {
     if (!(($v_i.v < $v_len))) break;
     const $v_cur = $v_i.v;
     if ((_sdr_strByteAt($v_s, $v_cur) === $v_sepByte)) {
       const $v_st = $v_start.v;
       const $v_part = _sdr_strSlice($v_s, $v_st, $v_cur);
-      let $t1;
-      const $v__$co_$139_$anf = $v_acc.v;
-      $t1 = { $: 1, _0: $v_part, _1: $v__$co_$139_$anf };
-      $v_acc.v = $t1;
+      let $t4;
+      const $v__$co_$92_$anf = $v_acc.v;
+      $t4 = { $: 1, _0: $v_part, _1: $v__$co_$92_$anf };
+      $v_acc.v = $t4;
       $v_start.v = BigInt.asIntN(64, $v_cur + 1n);
     } else {
     }
     $v_i.v = BigInt.asIntN(64, $v_cur + 1n);
+    let $t5 = false;
+    if ((0n <= $v_i.v)) {
+      $t5 = ($v_i.v <= $v_len);
+    }
+    if ($t5) {
+    } else {
+      (() => { throw new Error("Contract error: " + _sdr_toJsStr(_sdr_s("invariant violated at <builtin>/std.str:323:9"))); })();
+    }
+    let $t6 = false;
+    if ((0n <= $v_start.v)) {
+      const $t7 = $v_start.v;
+      $t6 = ($t7 <= $v_i.v);
+    }
+    if ($t6) {
+    } else {
+      (() => { throw new Error("Contract error: " + _sdr_toJsStr(_sdr_s("invariant violated at <builtin>/std.str:324:9"))); })();
+    }
   }
   const $v_tailPart = _sdr_strSlice($v_s, $v_start.v, $v_len);
-  const $v__$co_$140_$anf = $v_acc.v;
-  const $v__$co_$141_$arg = { $: 1, _0: $v_tailPart, _1: $v__$co_$140_$anf };
-  const $v__$co_$142_$arg = { $: 0 };
-  return $f_std$list$revLoop_String($v__$co_$141_$arg, $v__$co_$142_$arg);
+  const $v__$co_$93_$anf = $v_acc.v;
+  const $v__$co_$94_$arg = { $: 1, _0: $v_tailPart, _1: $v__$co_$93_$anf };
+  const $v__$co_$95_$arg = { $: 0 };
+  return $f_std$list$revLoop_String($v__$co_$94_$arg, $v__$co_$95_$arg);
 }
 
 function $f_std$str$strStartsWith($v_s, $v_prefix) {
@@ -1773,19 +2107,35 @@ function $f_std$str$strStartsWith($v_s, $v_prefix) {
   } else {
     const $v_i = { v: 0n };
     const $v_ok = { v: true };
+    let $t1 = false;
+    if ((0n <= $v_i.v)) {
+      $t1 = ($v_i.v <= $v_pl);
+    }
+    if ($t1) {
+    } else {
+      (() => { throw new Error("Contract error: " + _sdr_toJsStr(_sdr_s("invariant violated at <builtin>/std.str:103:13"))); })();
+    }
     while (true) {
-      let $t1 = false;
+      let $t2 = false;
       if (($v_i.v < $v_pl)) {
-        $t1 = $v_ok.v;
+        $t2 = $v_ok.v;
       }
-      if (!($t1)) break;
+      if (!($t2)) break;
       const $v_idx = $v_i.v;
-      const $t2 = _sdr_strByteAt($v_s, $v_idx);
-      if (($t2 !== _sdr_strByteAt($v_prefix, $v_idx))) {
+      const $t3 = _sdr_strByteAt($v_s, $v_idx);
+      if (($t3 !== _sdr_strByteAt($v_prefix, $v_idx))) {
         $v_ok.v = false;
       } else {
       }
       $v_i.v = BigInt.asIntN(64, $v_idx + 1n);
+      let $t4 = false;
+      if ((0n <= $v_i.v)) {
+        $t4 = ($v_i.v <= $v_pl);
+      }
+      if ($t4) {
+      } else {
+        (() => { throw new Error("Contract error: " + _sdr_toJsStr(_sdr_s("invariant violated at <builtin>/std.str:103:13"))); })();
+      }
     }
     return $v_ok.v;
   }
@@ -1794,49 +2144,57 @@ function $f_std$str$strStartsWith($v_s, $v_prefix) {
 function $f_std$str$strTrim($v_s) {
   const $v_len = BigInt($v_s.length);
   const $v_lo = { v: 0n };
+  let $t1 = false;
+  if ((0n <= $v_lo.v)) {
+    $t1 = ($v_lo.v <= $v_len);
+  }
+  if ($t1) {
+  } else {
+    (() => { throw new Error("Contract error: " + _sdr_toJsStr(_sdr_s("invariant violated at <builtin>/std.str:189:9"))); })();
+  }
   while (true) {
-    let $t1 = false;
+    let $t2 = false;
     if (($v_lo.v < $v_len)) {
-      const $v__$co_$143_$b = _sdr_strByteAt($v_s, $v_lo.v);
-      let $t4 = true;
-      if (!(($v__$co_$143_$b === 32n))) {
-        $t4 = ($v__$co_$143_$b === 9n);
-      }
-      let $t3 = true;
-      if (!($t4)) {
-        $t3 = ($v__$co_$143_$b === 10n);
-      }
-      let $t2 = true;
-      if (!($t3)) {
-        $t2 = ($v__$co_$143_$b === 13n);
-      }
-      $t1 = $t2;
+      $t2 = $f_std$str$isSpaceByte(_sdr_strByteAt($v_s, $v_lo.v));
     }
-    if (!($t1)) break;
+    if (!($t2)) break;
     $v_lo.v = BigInt.asIntN(64, $v_lo.v + 1n);
+    let $t3 = false;
+    if ((0n <= $v_lo.v)) {
+      $t3 = ($v_lo.v <= $v_len);
+    }
+    if ($t3) {
+    } else {
+      (() => { throw new Error("Contract error: " + _sdr_toJsStr(_sdr_s("invariant violated at <builtin>/std.str:189:9"))); })();
+    }
   }
   const $v_hi = { v: $v_len };
+  const $t5 = $v_lo.v;
+  let $t4 = false;
+  if (($t5 <= $v_hi.v)) {
+    $t4 = ($v_hi.v <= $v_len);
+  }
+  if ($t4) {
+  } else {
+    (() => { throw new Error("Contract error: " + _sdr_toJsStr(_sdr_s("invariant violated at <builtin>/std.str:195:9"))); })();
+  }
   while (true) {
-    const $t6 = $v_hi.v;
-    let $t5 = false;
-    if (($t6 > $v_lo.v)) {
-      const $v__$co_$144_$b = _sdr_strByteAt($v_s, BigInt.asIntN(64, $v_hi.v - 1n));
-      let $t9 = true;
-      if (!(($v__$co_$144_$b === 32n))) {
-        $t9 = ($v__$co_$144_$b === 9n);
-      }
-      let $t8 = true;
-      if (!($t9)) {
-        $t8 = ($v__$co_$144_$b === 10n);
-      }
-      let $t7 = true;
-      if (!($t8)) {
-        $t7 = ($v__$co_$144_$b === 13n);
-      }
-      $t5 = $t7;
+    const $t7 = $v_hi.v;
+    let $t6 = false;
+    if (($t7 > $v_lo.v)) {
+      $t6 = $f_std$str$isSpaceByte(_sdr_strByteAt($v_s, BigInt.asIntN(64, $v_hi.v - 1n)));
     }
-    if (!($t5)) break;
+    if (!($t6)) break;
     $v_hi.v = BigInt.asIntN(64, $v_hi.v - 1n);
+    const $t9 = $v_lo.v;
+    let $t8 = false;
+    if (($t9 <= $v_hi.v)) {
+      $t8 = ($v_hi.v <= $v_len);
+    }
+    if ($t8) {
+    } else {
+      (() => { throw new Error("Contract error: " + _sdr_toJsStr(_sdr_s("invariant violated at <builtin>/std.str:195:9"))); })();
+    }
   }
   const $t10 = $v_lo.v;
   return _sdr_strSlice($v_s, $t10, $v_hi.v);

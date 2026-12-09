@@ -1,5 +1,5 @@
-// Sidra — Live 60fps Wasm32 Canvas2D Generative Art
-// Compiled via LLVM 20 -> wasm32 and rendered directly on HTML5 Canvas!
+// Sidra — Live 60fps Canvas2D Generative Art
+// Pure Sidra compiled via `--target js` (also inspectable as LLVM 20 IR)
 use std.math.{sin, cos, pi}
 
 extern "sdr_canvas_clear" def canvasClear(r: Int, g: Int, b: Int): Void
@@ -17,21 +17,21 @@ pub extern "sdr_frame" def sdr_frame(t: Float, w: Float, h: Float): Void = {
     let baseR = minDim * 0.31;
 
     // Subtle concentric pour-over ripples
-    let ring = cellNew(0);
-    while (cellGet(ring) < 5) {
-        let k = intToFloat(cellGet(ring));
+    let ring = cell 0;
+    while (@ring < 5) {
+        let k = intToFloat(@ring);
         let pulse = 0.5 + 0.5 * sin(t * 1.1 - k * 0.7);
         let rad = baseR * (0.42 + k * 0.22) + pulse * 5.0;
         canvasRing(cx, cy, rad, 1.0, 23, 22, 21, 0.08 + pulse * 0.05);
-        cellSet(ring, cellGet(ring) + 1)
+        ring <- @ring + 1
     };
 
     // Harmonic rosette nodes & chords in espresso ink (#171615) and cinnabar (#C93D26)
     let count = 28;
     let step = (2.0 * pi()) / intToFloat(count);
-    let i = cellNew(0);
-    while (cellGet(i) < count) {
-        let idx = cellGet(i);
+    let i = cell 0;
+    while (@i < count) {
+        let idx = @i;
         let fi = intToFloat(idx);
         let angle = fi * step + t * 0.45;
         let wobble = 1.0 + 0.20 * sin(fi * 3.0 - t * 1.8);
@@ -51,7 +51,7 @@ pub extern "sdr_frame" def sdr_frame(t: Float, w: Float, h: Float): Void = {
             canvasLine(x1, y1, x2, y2, 0.85, 23, 22, 21, 0.16);
             canvasCircle(x1, y1, 2.5, 23, 22, 21, 0.70)
         };
-        cellSet(i, idx + 1)
+        i <- idx + 1
     };
 
     // Central vermilion core
@@ -60,5 +60,5 @@ pub extern "sdr_frame" def sdr_frame(t: Float, w: Float, h: Float): Void = {
 }
 
 def main(): Void = {
-    printLn("Canvas Wasm module ready — rendering 60fps via sdr_frame(t, w, h)")
+    printLn("Canvas2D module ready — rendering 60fps via sdr_frame(t, w, h)")
 }

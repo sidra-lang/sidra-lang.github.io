@@ -1,8 +1,8 @@
 // Sidra Pure-Static Homepage & In-Browser Playground
 // Zero backend APIs:
-// - Prebuilt static .wasm & .ll assets for curated examples (including 60fps Canvas2D)
-// - PR #15 `sidra-playground.wasm` (`createSidraPlayground`) for live client-side check & JS execution of ANY edit
-// - In-browser `sidra_compiler.wasm` for live LLVM 20 wasm32 IR emission
+// - Prebuilt static ES Module (.mjs) & LLVM 20 IR (.ll) assets for curated examples (including 60fps Canvas2D)
+// - Self-hosted Sidra compiler compiled to ES Module (`sidra-compiler.mjs` via `sidra-playground.mjs`)
+//   for live client-side `sidra check`, JS execution, and LLVM 20 IR emission of any edit.
 
 import { createSidraPlayground } from "/prebuilt/sidra-playground.mjs";
 
@@ -25,7 +25,6 @@ const canvasToggleBtn = $("#canvas-toggle");
 const telCompileEl = $("#tel-compile");
 const telSizeEl = $("#tel-size");
 const telRunEl = $("#tel-run");
-const telHeapEl = $("#tel-heap");
 
 const btnRun = $("#btn-run");
 const btnCheck = $("#btn-check");
@@ -38,8 +37,6 @@ let examples = [];
 let activeExample = null;
 let errorLine = null;
 let activeTab = "console";
-let activeWorker = null;
-let workerTimer = null;
 
 // Prebuilt JS bundle cache
 const prebuiltJsCache = new Map();
@@ -49,7 +46,7 @@ let playgroundPromise = null;
 
 async function getPlaygroundEngine() {
   if (!playgroundPromise) {
-    playgroundPromise = createSidraPlayground("/prebuilt/sidra-compiler.mjs");
+    playgroundPromise = createSidraPlayground("/prebuilt/sidra-compiler.mjs?v=2");
   }
   return playgroundPromise;
 }
@@ -123,8 +120,10 @@ async function getBrowserCompiler() {
 
 // ---- Sidra Syntax Highlighter ----
 const KEYWORDS = new Set([
-  "pub", "def", "data", "type", "concept", "instance", "use", "open", "as",
-  "let", "in", "if", "else", "match", "while", "extern", "true", "false",
+  "pub", "opaque", "verified", "def", "data", "type", "concept", "instance",
+  "use", "as", "let", "in", "if", "else", "match", "while", "for", "break",
+  "continue", "cell", "extern", "requires", "ensures", "invariant",
+  "decreases", "forall", "exists", "assert", "assume", "old", "true", "false",
 ]);
 
 function escapeHtml(s) {
@@ -169,8 +168,18 @@ function highlightLine(line) {
       i = j;
       continue;
     }
-    if (line[i] === "-" && line[i + 1] === ">") {
-      out += `<span class="tok-op">-&gt;</span>`;
+    if (line.startsWith("<==>", i)) {
+      out += `<span class="tok-op">&lt;==&gt;</span>`;
+      i += 4;
+      continue;
+    }
+    if (line.startsWith("==>", i)) {
+      out += `<span class="tok-op">==&gt;</span>`;
+      i += 3;
+      continue;
+    }
+    if ((line[i] === "-" && line[i + 1] === ">") || (line[i] === "<" && line[i + 1] === "-") || (line[i] === "=" && line[i + 1] === ">")) {
+      out += `<span class="tok-op">${escapeHtml(line.slice(i, i + 2))}</span>`;
       i += 2;
       continue;
     }
@@ -276,7 +285,7 @@ function formatBytes(n) {
   return `${(n / 1024).toFixed(1)} KB`;
 }
 
-// ---- Canvas 60fps Wasm Runner ----
+// ---- Canvas 60fps Runner ----
 function stopCanvasLoop() {
   if (canvasRafId !== null) {
     cancelAnimationFrame(canvasRafId);
@@ -336,7 +345,7 @@ async function startCanvasJs(jsUrl) {
   };
 
   const t0 = performance.now();
-  const mod = await import(jsUrl);
+  const mod = await import(`${jsUrl}?v=2`);
   if (prevPrint === undefined) delete globalThis.__sidra_print;
   else globalThis.__sidra_print = prevPrint;
 
@@ -345,7 +354,6 @@ async function startCanvasJs(jsUrl) {
   consoleOutputEl.className = "console-pre";
   consoleOutputEl.textContent = logs.length ? logs.join("\n") : "Canvas module running.";
   telRunEl.textContent = `${initMs} ms`;
-  telHeapEl.textContent = "—";
 
   canvasStartTime = performance.now();
   canvasLastFpsMark = canvasStartTime;
@@ -391,49 +399,9 @@ canvasToggleBtn.addEventListener("click", () => {
   }
 });
 
-// ---- Web Worker Sandbox Execution ----
-function terminateWorker() {
-  if (activeWorker) {
-    activeWorker.terminate();
-    activeWorker = null;
-  }
-  if (workerTimer) {
-    clearTimeout(workerTimer);
-    workerTimer = null;
-  }
-}
-
-function executeInWasmWorker(wasmBytes) {
-  return new Promise((resolve) => {
-    terminateWorker();
-    const worker = new Worker("/wasm-worker.js");
-    activeWorker = worker;
-
-    workerTimer = setTimeout(() => {
-      terminateWorker();
-      resolve({
-        ok: false,
-        logs: [],
-        runMs: 5000,
-        error: "Execution timed out after 5.0s (terminated safely in Web Worker sandbox).",
-      });
-    }, 5000);
-
-    worker.onmessage = (ev) => {
-      terminateWorker();
-      resolve(ev.data);
-    };
-    worker.onerror = (ev) => {
-      terminateWorker();
-      resolve({ ok: false, logs: [], runMs: 0, error: ev.message || "Worker error" });
-    };
-    worker.postMessage({ bytes: wasmBytes });
-  });
-}
-
 async function fetchPrebuiltJs(ex) {
   if (prebuiltJsCache.has(ex.jsUrl)) return prebuiltJsCache.get(ex.jsUrl);
-  const resp = await fetch(ex.jsUrl);
+  const resp = await fetch(`${ex.jsUrl}?v=2`);
   if (!resp.ok) throw new Error(`Failed to fetch ${ex.jsUrl}`);
   const text = await resp.text();
   prebuiltJsCache.set(ex.jsUrl, text);
@@ -443,7 +411,7 @@ async function fetchPrebuiltJs(ex) {
 // ---- Actions (100% Pure Client-Side) ----
 async function runCheck() {
   const code = editorEl.value;
-  setStatus("busy", "Checking in Wasm…");
+  setStatus("busy", "Checking in browser…");
   btnCheck.disabled = true;
   try {
     const pg = await getPlaygroundEngine();
@@ -458,8 +426,8 @@ async function runCheck() {
       consoleOutputEl.className = "console-pre is-ok-note";
       consoleOutputEl.textContent =
         `✓ sidra check passed in-browser (${durationMs} ms)\n` +
-        `  Zero type, exhaustiveness, $Scoped, or Send errors (sidra-playground.wasm).`;
-      telCompileEl.textContent = `${durationMs} ms (wasm)`;
+        `  Zero type, exhaustiveness, $Scoped, Send, or contract errors (self-hosted JS compiler).`;
+      telCompileEl.textContent = `${durationMs} ms (browser)`;
     } else {
       const errText = (res.error || "Check failed").replaceAll("<input>", "playground.sdr");
       errorLine = parseErrorLine(errText);
@@ -468,7 +436,7 @@ async function runCheck() {
       setOutputTab("console");
       consoleOutputEl.className = "console-pre is-error";
       consoleOutputEl.textContent = errText;
-      telCompileEl.textContent = `${durationMs} ms (wasm)`;
+      telCompileEl.textContent = `${durationMs} ms (browser)`;
     }
   } catch (err) {
     setStatus("err", "Compiler load error");
@@ -521,7 +489,6 @@ async function runCurrentCode() {
         const runMs = Math.max(0.1, Number((performance.now() - tRun).toFixed(2)));
         setOutputTab("console");
         telRunEl.textContent = `${runMs} ms`;
-        telHeapEl.textContent = "—";
         if (!runErr) {
           setStatus("ok", "Exited 0");
           consoleOutputEl.className = "console-pre";
@@ -535,7 +502,7 @@ async function runCurrentCode() {
         }
       }
       if (activeTab === "ir") {
-        const irResp = await fetch(matched.irUrl);
+        const irResp = await fetch(`${matched.irUrl}?v=2`);
         if (irResp.ok) {
           const ir = await irResp.text();
           irOutputEl.textContent = `; LLVM 20 IR (${ir.split("\n").length} lines · prebuilt)\n\n${ir}`;
@@ -544,7 +511,7 @@ async function runCurrentCode() {
       return;
     }
 
-    // 2. Arbitrary edited code -> compile & execute 100% client-side via PR #15 sidra-playground.wasm!
+    // 2. Arbitrary edited code -> compile & execute 100% client-side via self-hosted JS compiler
     setStatus("busy", "Compiling in browser…");
     const pg = await getPlaygroundEngine();
     const t0 = performance.now();
@@ -564,7 +531,6 @@ async function runCurrentCode() {
       telCompileEl.textContent = `${totalMs} ms (browser)`;
       telSizeEl.textContent = res.js ? formatBytes(res.js.length) + " JS" : "—";
       telRunEl.textContent = "in-browser";
-      telHeapEl.textContent = "—";
     } else {
       const errText = (res.error || "Compilation failed").replaceAll("<input>", "playground.sdr");
       errorLine = parseErrorLine(errText);
@@ -576,7 +542,6 @@ async function runCurrentCode() {
       telCompileEl.textContent = `${totalMs} ms (browser)`;
       telSizeEl.textContent = "—";
       telRunEl.textContent = "—";
-      telHeapEl.textContent = "—";
     }
     if (activeTab === "ir") emitLlvmIrInBrowser();
   } catch (err) {
@@ -591,12 +556,25 @@ async function runCurrentCode() {
 
 async function emitLlvmIrInBrowser() {
   const code = editorEl.value;
-  irOutputEl.textContent = "; Emitting LLVM 20 wasm32 IR in-browser (sidra_compiler.wasm)…";
+  const matched = examples.find((ex) => ex.code.trim() === code.trim());
+  if (matched) {
+    irOutputEl.textContent = "; Loading prebuilt LLVM 20 IR…";
+    try {
+      const irResp = await fetch(`${matched.irUrl}?v=2`);
+      if (irResp.ok) {
+        const ir = await irResp.text();
+        irOutputEl.textContent = `; LLVM 20 IR (${ir.split("\n").length} lines · prebuilt)\n\n${ir}`;
+        return;
+      }
+    } catch {}
+  }
+
+  irOutputEl.textContent = "; Emitting LLVM 20 IR in-browser (self-hosted JS compiler)…";
   try {
     const compiler = await getBrowserCompiler();
     const res = compiler.emitIr(code);
     if (res.ok) {
-      irOutputEl.textContent = `; LLVM 20 wasm32 IR (${res.irLines} lines · ${res.durationMs} ms · in-browser Wasm)\n\n${res.ir}`;
+      irOutputEl.textContent = `; LLVM 20 IR (${res.irLines} lines · ${res.durationMs} ms · in-browser)\n\n${res.ir}`;
     } else {
       irOutputEl.textContent = `; IR emission error:\n${res.error}`;
     }
@@ -663,7 +641,7 @@ btnShare.addEventListener("click", async () => {
 });
 
 async function init() {
-  const res = await fetch("/prebuilt/examples.json");
+  const res = await fetch("/prebuilt/examples.json?v=2");
   const data = await res.json();
   examples = data.examples || [];
 

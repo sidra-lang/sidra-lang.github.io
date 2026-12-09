@@ -1,5 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
+import os from "node:os";
 import crypto from "node:crypto";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -19,15 +20,15 @@ const EXAMPLE_META = [
     title: "ADTs & Concepts",
     mode: "console",
     summary:
-      "Hindley-Milner type inference, open Concepts/Instances, ADTs, and Maranget exhaustive matching.",
+      "Hindley-Milner inference, Generic deriving, open Concepts/Instances, `for..in`, and exhaustive matching.",
   },
   {
     id: "scoped-arena",
     file: "02_scoped_arena.sdr",
-    title: "$Scoped Scratch",
+    title: "$Scoped",
     mode: "console",
     summary:
-      "Deterministic $Scoped stack scratchpad with compile-time lifetime enforcement preventing use-after-return.",
+      "Deterministic $Scoped stack scratchpad with RawPtr and compile-time lifetime enforcement preventing escape.",
   },
   {
     id: "send-concurrency",
@@ -43,7 +44,15 @@ const EXAMPLE_META = [
     title: "Result & ?",
     mode: "console",
     summary:
-      "Algebraic Result<a, e> paired with ? early-return propagation and exhaustive pattern matching.",
+      "Algebraic Result<a, e> with `?` early-return propagation and functional record update (`..base`).",
+  },
+  {
+    id: "verified-contracts",
+    file: "06_verified_contracts.sdr",
+    title: "Contracts",
+    mode: "console",
+    summary:
+      "In-place `verified def` with requires/ensures/invariant/decreases proved by Z3 (`sidra verify`) and checked live.",
   },
   {
     id: "wasm-canvas",
@@ -51,7 +60,7 @@ const EXAMPLE_META = [
     title: "Canvas 60fps",
     mode: "canvas",
     summary:
-      "Pure Sidra compiled to ES module / LLVM IR driving a live 60fps HTML5 Canvas2D rosette.",
+      "Pure Sidra compiled to zero-dependency ES Module / LLVM 20 IR driving a live 60fps HTML5 Canvas2D rosette.",
   },
 ];
 
@@ -63,7 +72,74 @@ function extractExports(code) {
   return out;
 }
 
+async function findCachedPkgSrc(cacheDir, prefix) {
+  const entries = await fs.readdir(cacheDir);
+  const matches = entries.filter((e) => e.startsWith(prefix)).sort();
+  if (matches.length === 0) {
+    throw new Error(`Cached package '${prefix}*' not found in ${cacheDir}`);
+  }
+  return path.join(cacheDir, matches[matches.length - 1], "src");
+}
+
+function patchSingleThreadedMvar(jsSource) {
+  // The self-hosted compiler uses std.conc.MVar for thread-safe diagnostic state on native
+  // multi-core builds; on single-threaded --target js, lower those MVar primitives to a plain box.
+  let src = jsSource;
+  src = src.replace(
+    /void \(([^;]+)\);\n(\s*)([^\n]*?)\(\(\) => \{ throw new Error\("Sidra JS target does not support blocking multicore primitive '__concMVarNew'"\); \}\)\(\);/g,
+    "$2$3{ v: $1 };"
+  );
+  src = src.replace(
+    /void \(([^;]+)\);\n(\s*)([^\n]*?)\(\(\) => \{ throw new Error\("Sidra JS target does not support blocking multicore primitive '__concMVar(?:Read|Take)'"\); \}\)\(\);/g,
+    "$2$3($1).v;"
+  );
+  src = src.replace(
+    /void \(([^;]+)\);\n\s*void \(([^;]+)\);\n(\s*)([^\n]*?)\(\(\) => \{ throw new Error\("Sidra JS target does not support blocking multicore primitive '__concMVarPut'"\); \}\)\(\);/g,
+    "$3$4(($1).v = ($2), undefined);"
+  );
+  return src;
+}
+
+async function buildBrowserCompiler() {
+  const sidraRepo = process.env.SIDRA_REPO || path.join(os.homedir(), "code", "sidra.sdr");
+  const cacheDir = path.join(os.homedir(), ".sidra", "cache", "p");
+  const parsecSrc = await findCachedPkgSrc(cacheDir, "parsec-0_4_0-");
+  const jsonSrc = await findCachedPkgSrc(cacheDir, "json-0_2_0-");
+  const tomlSrc = await findCachedPkgSrc(cacheDir, "toml-0_2_0-");
+  const outPath = path.join(PREBUILT_DIR, "sidra-compiler.mjs");
+
+  const args = [
+    "--target", "js",
+    "--dev",
+    "--no-dts",
+    "--src-root", path.join(sidraRepo, "src"),
+    "--pkg", `parsec=${parsecSrc}`,
+    "--pkg", `json=${jsonSrc}`,
+    "--pkg", `toml=${tomlSrc}`,
+    "--dep", "parsec=parsec",
+    "--dep", "json=json",
+    "--dep", "toml=toml",
+    "--dep", "json:parsec=parsec",
+    "--dep", "toml:parsec=parsec",
+    "--export", "sidraCheck",
+    "--export", "sidraCompileJs",
+    "--export", "sidraEmitIr",
+    "-o", outPath,
+    path.join(__dirname, "playground_compiler.sdr"),
+  ];
+  await execFileAsync(SIDRA_BIN, args, { maxBuffer: 64 * 1024 * 1024 });
+  const raw = await fs.readFile(outPath, "utf8");
+  const patched = patchSingleThreadedMvar(raw);
+  await fs.writeFile(outPath, patched, "utf8");
+  const stat = await fs.stat(outPath);
+  console.log(`Built sidra-compiler.mjs (${(stat.size / (1024 * 1024)).toFixed(1)} MB)`);
+}
+
 await fs.mkdir(PREBUILT_DIR, { recursive: true });
+
+if (process.argv.includes("--compiler")) {
+  await buildBrowserCompiler();
+}
 
 const manifest = [];
 for (const meta of EXAMPLE_META) {
@@ -75,7 +151,7 @@ for (const meta of EXAMPLE_META) {
   const jsOut = path.join(PREBUILT_DIR, jsFile);
   const irOut = path.join(PREBUILT_DIR, irFile);
 
-  const args = ["--target", "js", "--no-dts"];
+  const args = ["--target", "js", "--contracts=check", "--no-dts"];
   for (const exp of exports) args.push("--export", exp);
   args.push("-o", jsOut, srcPath);
 

@@ -23,7 +23,7 @@ pub def sidraCompileJs(src: String): String =
         Err(m) -> "ERR:" + m,
         Ok(raw) -> match inferProgram(raw) {
             Err(m) -> "ERR:" + m,
-            Ok(inf) -> match lowerToCoreOptMode(inf, true, true, "erase") {
+            Ok(inf) -> match lowerToCoreOptMode(inf, true, true, "check") {
                 Err(m) -> "ERR:" + m,
                 Ok(c) -> "OK:" + emitProgramJs(c, [], true),
             },

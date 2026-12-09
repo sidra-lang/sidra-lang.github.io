@@ -1,4 +1,4 @@
-// Sidra — Algebraic `Result`, `?` Operator & Structured Data
+// Sidra — Algebraic `Result`, `?` Propagation & Functional Record Update
 use std.result.{Result, Ok, Err}
 use std.str.{parseInt, intToStr}
 
@@ -23,8 +23,10 @@ def ratioPercent(b: BrewLot): Int = b.yieldGrams * 100 / b.doseGrams
 def main(): Void = {
     match parseBrewLot("Ecuador Bourbon Sidra", "2", "15", "240") {
         Ok(b) -> {
+            let richer = BrewLot { ..b, doseGrams: 16 };
             printLn("Varietal: " + b.varietal + " (Lot #" + intToStr(b.lot) + ")");
-            printLn("Pour-over ratio: " + intToStr(ratioPercent(b)) + "% (1:16)")
+            printLn("Standard pour-over: " + intToStr(ratioPercent(b)) + "% (15g -> 240g)");
+            printLn("Updated record (`..b`): " + intToStr(ratioPercent(richer)) + "% (16g -> 240g)")
         },
         Err(e) -> printLn("Error: " + e),
     };

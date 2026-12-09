@@ -719,6 +719,43 @@ a { color: inherit; text-decoration: none; }
   color: var(--muted);
 }
 
+.pkg-more {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--rule);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pkg-more-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.pkg-more-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+
+.pkg-more-links a {
+  font-size: 12.5px;
+  color: var(--ink-2);
+}
+
+.pkg-more-links a:hover {
+  color: var(--accent);
+}
+
+.pkg-more-links code {
+  font-size: 12.5px;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+}
+
 /* Footer */
 .footer {
   border-top: 1px solid var(--rule);

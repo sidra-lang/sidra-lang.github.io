@@ -4,12 +4,12 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Sidra — Clarity, all the way down.</title>
-  <meta name="description" content="Sidra (.sdr) is a self-hosting, statically typed functional-systems language with Hindley-Milner inference, $Scoped zero-copy memory, compile-time Send race freedom, and a Lean 4-verified core compiling via LLVM 20." />
+  <meta name="description" content="Sidra (.sdr) is a self-hosting, statically typed functional-systems language with Hindley-Milner inference, SMT contract verification (sidra verify), $Scoped zero-copy memory, compile-time Send race freedom, a pure-Sidra freestanding runtime, and a Lean 4-verified core compiling via LLVM 20, wasm-gc, and ES Module JS." />
   <link rel="icon" type="image/svg+xml" href="/assets/icon.svg" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=6" />
+  <link rel="stylesheet" href="/styles.css?v=7" />
 </head>
 <body>
   <header class="topbar">
@@ -42,32 +42,34 @@
       </h1>
       <p class="intro-desc">
         Sidra (<code>.sdr</code>) is a self-hosting functional-systems language with Hindley-Milner inference,
-        <code>$Scoped</code> zero-copy regions, compile-time <code>Send</code> race freedom, and a Lean 4–verified core—compiling
-        via LLVM 20 to <code>native</code>, <code>wasm32</code>, and <code>ios</code>.
+        SMT contract verification (<code>sidra verify</code>), <code>$Scoped</code> zero-copy regions, compile-time
+        <code>Send</code> race freedom, and a Lean 4–verified core—compiling via LLVM 20 to <code>native</code> and
+        <code>ios</code>, plus native <code>wasm-gc</code> and ES Module <code>js</code>.
       </p>
 
       <div class="install-row">
         <div class="install-cmd" aria-label="Install command">
           <span class="install-prompt">$</span>
-          <code id="install-text">git clone https://github.com/sidra-lang/sidra.sdr &amp;&amp; cd sidra.sdr &amp;&amp; make runtime wasm-runtime bootstrap &amp;&amp; make install</code>
+          <code id="install-text">git clone https://github.com/sidra-lang/sidra.sdr &amp;&amp; cd sidra.sdr &amp;&amp; make runtime bootstrap &amp;&amp; make install</code>
           <button id="btn-copy-install" class="copy-btn" type="button">Copy</button>
         </div>
         <div class="intro-links">
           <a href="https://github.com/sidra-lang/sidra.sdr/blob/main/docs/GETTING_STARTED.md" target="_blank" rel="noreferrer">Getting Started ↗</a>
           <a href="https://github.com/sidra-lang/sidra.sdr/blob/main/docs/SPEC.md" target="_blank" rel="noreferrer">Language Spec ↗</a>
           <a href="https://github.com/sidra-lang/sidra.sdr/blob/main/formal/SPEC.md" target="_blank" rel="noreferrer">Lean 4 Proofs ↗</a>
+          <a href="https://github.com/sidra-lang/sidra.sdr/releases" target="_blank" rel="noreferrer">Releases (v0.6.0) ↗</a>
         </div>
       </div>
     </section>
 
-    <!-- LIGHT-FIRST LIVE WASM PLAYGROUND -->
-    <section id="playground" class="pg-section" aria-label="Live WebAssembly Playground">
+    <!-- LIGHT-FIRST LIVE CLIENT-SIDE PLAYGROUND -->
+    <section id="playground" class="pg-section" aria-label="Live Sidra Playground">
       <div class="pg-shell">
         <div class="pg-bar">
           <div id="example-tabs" class="pg-examples" role="tablist" aria-label="Playground examples"></div>
           <div class="pg-actions">
             <button id="btn-check" class="btn btn-quiet" type="button" title="Fast frontend typecheck (⌘⇧↵)">Check</button>
-            <button id="btn-run" class="btn btn-run" type="button" title="Compile to wasm32 and run (⌘↵)">▶ Run</button>
+            <button id="btn-run" class="btn btn-run" type="button" title="Compile and run in browser (⌘↵)">▶ Run</button>
             <button id="btn-share" class="btn btn-quiet" type="button" title="Copy shareable URL">Share</button>
             <button id="btn-reset" class="btn btn-quiet" type="button" title="Reset example code">Reset</button>
           </div>
@@ -113,29 +115,28 @@
             </div>
 
             <div id="panel-console" class="out-panel active">
-              <pre id="console-output" class="console-pre">Click "Run" to compile to wasm32 and execute in your browser.</pre>
+              <pre id="console-output" class="console-pre">Click "Run" to compile and execute in your browser (100% client-side).</pre>
             </div>
 
             <div id="panel-canvas" class="out-panel">
               <div class="canvas-stage">
                 <canvas id="pg-canvas" width="560" height="400"></canvas>
                 <div class="canvas-controls">
-                  <span id="canvas-fps">60 fps · wasm32</span>
+                  <span id="canvas-fps">60 fps · Canvas2D</span>
                   <button id="canvas-toggle" class="btn btn-quiet btn-xs" type="button">Pause</button>
                 </div>
               </div>
             </div>
 
             <div id="panel-ir" class="out-panel">
-              <pre id="ir-output" class="console-pre ir-pre">Select this tab to inspect LLVM 20 wasm32 IR (.ll).</pre>
+              <pre id="ir-output" class="console-pre ir-pre">Select this tab to inspect LLVM 20 IR (.ll).</pre>
             </div>
 
             <div class="pane-foot telemetry-foot">
-              <span>wasm32</span>
+              <span>client-side js</span>
               <span>Compile <strong id="tel-compile">—</strong></span>
               <span>Size <strong id="tel-size">—</strong></span>
               <span>Run <strong id="tel-run">—</strong></span>
-              <span>Live <strong id="tel-heap">—</strong></span>
             </div>
           </div>
         </div>
@@ -148,23 +149,27 @@
       <dl class="spec-list">
         <div class="spec-row">
           <dt>Hindley-Milner &amp; Open Concepts</dt>
-          <dd>Principal type inference, ADTs, Maranget exhaustive matching, multi-parameter Concepts with functional dependencies, and zero-keyword <code>Generic</code> deriving.</dd>
+          <dd>Principal type inference, ADTs, <code>pub opaque data</code>, record update (<code>{ ..base, ... }</code>), <code>for..in</code>, <code>?</code> with automatic <code>From</code> conversion, Maranget exhaustive matching, multi-parameter Concepts with functional dependencies, and zero-keyword <code>Generic</code> deriving.</dd>
         </div>
         <div class="spec-row">
-          <dt><code>$Scoped</code> Zero-Copy Memory</dt>
-          <dd><code>ForeignPtr</code>, <code>ScopedPtr</code>, and <code>Arena</code> enforce deterministic scratch and FFI lifetimes at compile time, paired with escape analysis and a 256 KB TLAB bitmap GC.</dd>
+          <dt>SMT Contract Verification</dt>
+          <dd>In-place <code>verified def</code> with <code>requires</code>, <code>ensures</code>, <code>invariant</code>, <code>decreases</code>, and <code>assert</code> proved statically by Z3 via <code>sidra verify</code>, checked in <code>sidra test</code>, erased at zero cost in release builds, and driving <code>--verified-opt</code> bounds/div-zero elision + <code>@llvm.assume</code>.</dd>
         </div>
         <div class="spec-row">
-          <dt>Compile-Time Race Freedom</dt>
-          <dd>Coinductive <code>Send</code> checking with a 3-point capture lattice (<code>shared &lt;: local &lt;: scoped</code>) plus <code>Actor s</code> for isolated mutable state.</dd>
+          <dt>Pure-Sidra Runtime &amp; <code>$Scoped</code></dt>
+          <dd>16 acyclic <code>--freestanding</code> Sidra runtime modules over a minimal C Core PAL (<code>sdr_pal.c</code>), pairing <code>ForeignPtr</code>/<code>ScopedPtr</code> zero-copy lifetimes, 2-phase escape analysis, and FBIP in-place reuse with a generational parallel &amp; concurrent tri-color bitmap GC.</dd>
+        </div>
+        <div class="spec-row">
+          <dt>Race Freedom &amp; Hardware SIMD</dt>
+          <dd>Coinductive <code>Send</code> checking over a 3-point capture lattice (<code>shared &lt;: local &lt;: scoped</code>), <code>std.conc</code> (<code>Task</code>, <code>MVar</code>, <code>Chan</code>, <code>Actor s</code>, <code>parTabulate</code>) on a blocking-aware elastic thread pool, and portable <code>Simd n e</code> vectors via <code>std.simd</code>.</dd>
         </div>
         <div class="spec-row">
           <dt>Lean 4 Mechanized Core</dt>
-          <dd>Type safety, data-race freedom, exhaustiveness, <code>$Scoped</code> regions, and GC invariants proved in Lean 4 with zero <code>sorry</code>s (<code>formal/</code>).</dd>
+          <dd>21 zero-<code>sorry</code>, zero-axiom Lean 4 modules (<code>formal/CoreSidra/</code>) proving type safety, data-race freedom, exhaustiveness, escape &amp; <code>$Scoped</code> regions, generational GC, VCG &amp; <code>--verified-opt</code> soundness, Core IR optimization soundness, and freestanding layout—plus 38 in-place <code>verified def</code> compiler and runtime kernels.</dd>
         </div>
         <div class="spec-row">
-          <dt>LLVM 20 &amp; Zero-Server MVS</dt>
-          <dd>One <code>.sdr</code> codebase compiles to <code>native</code>, freestanding <code>wasm32</code>, <code>ios</code>, <code>ios-sim</code>, and standalone Apple <code>.app</code>/<code>.appex</code> bundles, with Git/MVS dependencies pinned in <code>sidra.lock</code>.</dd>
+          <dt>Targets, MVS &amp; Built-in Tooling</dt>
+          <dd>Compiles via LLVM 20 to <code>native</code> (Linux, macOS, Windows), <code>ios</code>, <code>ios-sim</code>, and standalone Apple <code>.app</code>/<code>.appex</code> bundles, plus native <code>wasm-gc</code> and zero-dependency ES Module <code>js</code> + <code>.d.ts</code>—with Git/MVS packages (<code>sidra.lock</code>) and built-in <code>check</code>, <code>verify</code>, <code>test</code>, <code>bench</code>, <code>doc</code>, <code>fmt</code>, <code>repl</code>, <code>eval</code>, <code>guide</code>, and <code>lsp</code>.</dd>
         </div>
       </dl>
     </section>
@@ -175,30 +180,63 @@
         <h2 class="block-heading">Ecosystem</h2>
         <ul class="plain-list">
           <li>
-            <a href="https://github.com/sidra-lang/crema" target="_blank" rel="noreferrer"><code>crema</code></a>
-            <span>Declarative TEA UI &amp; 2D stage for Wasm Canvas2D and macOS Quartz2D</span>
+            <a href="https://github.com/sidra-lang/carafe" target="_blank" rel="noreferrer"><code>carafe</code></a>
+            <span>Pure-Sidra cross-platform GPU UI framework (Signals, retained tree, Metal &amp; WebGL2)</span>
+          </li>
+          <li>
+            <a href="https://github.com/sidra-lang/web.sdr" target="_blank" rel="noreferrer"><code>web.sdr</code></a>
+            <span>Official web backend framework (zero-macro extractors, Radix Trie router, Z3-verified HTTP/1.1 kernels, Cloudflare Workers &amp; native server)</span>
           </li>
           <li>
             <a href="https://github.com/sidra-lang/tensor.sdr" target="_blank" rel="noreferrer"><code>tensor.sdr</code></a>
-            <span>Functional deep learning &amp; tensor algebra with native BLAS/CUDA targets</span>
+            <span>Functional deep learning (pure-Sidra CPU, Apple Metal/MPS, JIT fusion, CUDA &amp; Safetensors)</span>
           </li>
           <li>
             <a href="https://github.com/sidra-lang/tabular.sdr" target="_blank" rel="noreferrer"><code>tabular.sdr</code></a>
-            <span>Polars-style columnar data frames and lazy query pipelines</span>
+            <span>Polars-style unified <code>DataFrame</code>, <code>LazyFrame</code>, and columnar expression pipelines</span>
           </li>
           <li>
             <a href="https://github.com/sidra-lang/plot.sdr" target="_blank" rel="noreferrer"><code>plot.sdr</code></a>
-            <span>Zero-dependency Grammar of Graphics plotting library</span>
+            <span>Zero-dependency Grammar of Graphics visualization library (SVG &amp; cross-platform PNG)</span>
           </li>
           <li>
             <a href="https://github.com/sidra-lang/duckdb.sdr" target="_blank" rel="noreferrer"><code>duckdb.sdr</code></a>
-            <span>Native DuckDB 2.x bindings over Sidra's zero-overhead <code>extern</code> C ABI</span>
+            <span>Native DuckDB 2.x bindings and composable Query DSL over Sidra's <code>extern</code> C ABI</span>
           </li>
           <li>
             <a href="https://github.com/sidra-lang/net.sdr" target="_blank" rel="noreferrer"><code>net.sdr</code></a>
-            <span>Unified HTTP/TCP networking on Sidra's <code>Send</code> concurrency runtime</span>
+            <span>Unified networking stack (<code>ByteStream</code>, TLS 1.2/1.3, HTTP/HTTPS, WebSocket <code>ws</code>/<code>wss</code>)</span>
+          </li>
+          <li>
+            <a href="https://github.com/sidra-lang/crema" target="_blank" rel="noreferrer"><code>crema</code></a>
+            <span>Declarative UI &amp; 2D game stage framework for WebAssembly and native macOS</span>
+          </li>
+          <li>
+            <a href="https://github.com/sidra-lang/three.sdr" target="_blank" rel="noreferrer"><code>three.sdr</code></a>
+            <span>Lightweight WebGPU 3D rendering &amp; shader library (<code>wasm-gc</code> + WebGPU)</span>
           </li>
         </ul>
+        <div class="pkg-more">
+          <span class="pkg-more-label">Core libraries &amp; tooling</span>
+          <div class="pkg-more-links">
+            <a href="https://github.com/sidra-lang/parsec.sdr" target="_blank" rel="noreferrer"><code>parsec.sdr</code></a>
+            <a href="https://github.com/sidra-lang/regex.sdr" target="_blank" rel="noreferrer"><code>regex.sdr</code></a>
+            <a href="https://github.com/sidra-lang/markdown.sdr" target="_blank" rel="noreferrer"><code>markdown.sdr</code></a>
+            <a href="https://github.com/sidra-lang/json.sdr" target="_blank" rel="noreferrer"><code>json.sdr</code></a>
+            <a href="https://github.com/sidra-lang/toml.sdr" target="_blank" rel="noreferrer"><code>toml.sdr</code></a>
+            <a href="https://github.com/sidra-lang/yaml.sdr" target="_blank" rel="noreferrer"><code>yaml.sdr</code></a>
+            <a href="https://github.com/sidra-lang/crypto.sdr" target="_blank" rel="noreferrer"><code>crypto.sdr</code></a>
+            <a href="https://github.com/sidra-lang/compress.sdr" target="_blank" rel="noreferrer"><code>compress.sdr</code></a>
+            <a href="https://github.com/sidra-lang/datetime.sdr" target="_blank" rel="noreferrer"><code>datetime.sdr</code></a>
+            <a href="https://github.com/sidra-lang/sql.sdr" target="_blank" rel="noreferrer"><code>sql.sdr</code></a>
+            <a href="https://github.com/sidra-lang/sqlite.sdr" target="_blank" rel="noreferrer"><code>sqlite.sdr</code></a>
+            <a href="https://github.com/sidra-lang/num.sdr" target="_blank" rel="noreferrer"><code>num.sdr</code></a>
+            <a href="https://github.com/sidra-lang/kernel.sdr" target="_blank" rel="noreferrer"><code>kernel.sdr</code></a>
+            <a href="https://github.com/sidra-lang/objc.sdr" target="_blank" rel="noreferrer"><code>objc.sdr</code></a>
+            <a href="https://github.com/sidra-lang/starter.sdr" target="_blank" rel="noreferrer"><code>starter.sdr</code></a>
+            <a href="https://github.com/sidra-lang/sidra-vscode" target="_blank" rel="noreferrer"><code>sidra-vscode</code></a>
+          </div>
+        </div>
       </div>
 
       <div id="docs">
@@ -210,19 +248,27 @@
           </li>
           <li>
             <a href="https://github.com/sidra-lang/sidra.sdr/blob/main/docs/GETTING_STARTED.md" target="_blank" rel="noreferrer">Getting Started ↗</a>
-            <span>Installation, script mode (<code>sidra eval</code> / <code>run</code>), and project tour</span>
+            <span>Installation, REPL &amp; script mode (<code>sidra repl</code> / <code>eval</code> / <code>run</code>), and project tour</span>
           </li>
           <li>
             <a href="https://github.com/sidra-lang/sidra.sdr/blob/main/docs/PACKAGES_AND_TARGETS.md" target="_blank" rel="noreferrer">Packages &amp; Targets ↗</a>
-            <span>Git/MVS packages, <code>sidra.local.toml</code>, <code>wasm32</code>, <code>ios</code>, and app bundles</span>
+            <span>Git/MVS packages, <code>sidra.local.toml</code>, <code>wasm-gc</code>, <code>js</code>, <code>ios</code>, and Apple <code>.app</code>/<code>.appex</code> bundles</span>
+          </li>
+          <li>
+            <a href="https://github.com/sidra-lang/sidra.sdr/blob/main/docs/DEBUGGING.md" target="_blank" rel="noreferrer">Debugging Guide ↗</a>
+            <span>DWARF debug builds (<code>-g</code>), LLDB formatters (<code>sidra_lldb.py</code>), GDB, and CodeLLDB</span>
           </li>
           <li>
             <a href="https://github.com/sidra-lang/sidra.sdr/blob/main/AGENT_GUIDE.md" target="_blank" rel="noreferrer">Agent Quick Reference ↗</a>
-            <span>Built into <code>sidra guide</code> — compact syntax, pitfalls, and stdlib index</span>
+            <span>Built into <code>sidra guide</code> — compact syntax, pitfalls, <code>check</code>/<code>verify</code>/<code>doc</code>, and stdlib index</span>
           </li>
           <li>
             <a href="https://github.com/sidra-lang/sidra.sdr/blob/main/formal/SPEC.md" target="_blank" rel="noreferrer">Formal Semantics ↗</a>
-            <span>Lean 4 proofs of Core Sidra &amp; <code>--dump-core</code> translation validation</span>
+            <span>21 zero-<code>sorry</code> Lean 4 proof modules &amp; <code>--dump-core</code> translation validation</span>
+          </li>
+          <li>
+            <a href="/perf/">Performance Tracker</a>
+            <span>Continuous compiler build speed, peak RSS, artifact footprint, and runtime GC history</span>
           </li>
         </ul>
       </div>
@@ -236,6 +282,6 @@
     </div>
   </footer>
 
-  <script type="module" src="/app.js?v=6"></script>
+  <script type="module" src="/app.js?v=7"></script>
 </body>
 </html>

@@ -1,0 +1,36 @@
+// Sidra — In-Place Contracts & SMT Static Verification (`sidra verify`)
+// Locally: `sidra verify` proves every VC statically with Z3;
+// in tests & this playground, contracts also execute live (`--contracts=check`).
+use std.str.intToStr
+
+verified def clamp(x: Int, lo: Int, hi: Int): Int
+    requires lo <= hi
+    ensures res -> res >= lo && res <= hi
+= if (x < lo) lo else if (x > hi) hi else x
+
+verified def sumUpTo(n: Int): Int
+    requires n >= 0 && n <= 10000
+    ensures res -> res * 2 == n * (n + 1)
+= {
+    let i = cell 0;
+    let acc = cell 0;
+    while (@i < n)
+        invariant @i >= 0 && @i <= n && @acc * 2 == @i * (@i + 1)
+        decreases n - @i
+    {
+        i <- @i + 1;
+        acc <- @acc + @i
+    };
+    @acc
+}
+
+def main(): Void = {
+    let c = clamp(42, 0, 10);
+    let s = sumUpTo(100);
+    assert(c == 10 && s == 5050);
+    printLn("clamp(42, 0, 10)  = " + intToStr(c));
+    printLn("sumUpTo(100)      = " + intToStr(s));
+    printLn("-----------------------------------------");
+    printLn("All contracts checked (run `sidra verify` locally for static Z3 proof).");
+    printLn("Tip: change clamp(42, 0, 10) to clamp(42, 20, 10) and click Run.")
+}

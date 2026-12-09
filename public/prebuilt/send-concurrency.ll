@@ -6,27 +6,185 @@ source_filename = "sidra_module"
 @__sdr_gc_stw_requested = external global i32
 @__sdr_tls_thread = external thread_local global ptr
 declare i64 @llvm.cttz.i64(i64, i1 immarg) nounwind willreturn memory(none)
-define internal noalias nonnull ptr @__sdr_tlab_alloc_atomic(i64 %totalBytes, i64 %hdrConst, i64 %byteSz) nounwind {
+declare i32 @memcmp(ptr, ptr, i64) nounwind willreturn memory(argmem: read)
+define internal i1 @__sdr_str_eq_len(ptr %a, ptr %b) nounwind willreturn memory(argmem: read) {
 entry:
-  %sres = tail call ptr @gc_alloc_atomic_uninit(i64 %byteSz)
+  %same = icmp eq ptr %a, %b
+  br i1 %same, label %ret_true, label %chk_null
+chk_null:
+  %anull = icmp eq ptr %a, null
+  %bnull = icmp eq ptr %b, null
+  %anynull = or i1 %anull, %bnull
+  br i1 %anynull, label %ret_false, label %chk_len
+chk_len:
+  %la0 = load i64, ptr %a, align 8, !invariant.group !0, !tbaa !4, !range !9
+  %lb0 = load i64, ptr %b, align 8, !invariant.group !0, !tbaa !4, !range !9
+  %la_neg = icmp slt i64 %la0, 0
+  %la = select i1 %la_neg, i64 0, i64 %la0
+  %lb_neg = icmp slt i64 %lb0, 0
+  %lb = select i1 %lb_neg, i64 0, i64 %lb0
+  %leq = icmp eq i64 %la, %lb
+  br i1 %leq, label %chk_empty, label %ret_false
+chk_empty:
+  %empty = icmp eq i64 %la, 0
+  br i1 %empty, label %ret_true, label %cmp_bytes
+cmp_bytes:
+  %pa = getelementptr inbounds i8, ptr %a, i64 8
+  %pb = getelementptr inbounds i8, ptr %b, i64 8
+  %r = call i32 @memcmp(ptr %pa, ptr %pb, i64 %la) nounwind willreturn memory(argmem: read)
+  %eq = icmp eq i32 %r, 0
+  ret i1 %eq
+ret_true:
+  ret i1 true
+ret_false:
+  ret i1 false
+}
+define internal i64 @__sdr_str_hash_len(ptr %s) nounwind {
+entry:
+  %isnull = icmp eq ptr %s, null
+  br i1 %isnull, label %finish, label %load_len
+load_len:
+  %len = load i64, ptr %s, align 8, !invariant.group !0, !tbaa !4, !range !9
+  %pos = icmp sgt i64 %len, 0
+  br i1 %pos, label %chunk_head, label %finish
+chunk_head:
+  %ci = phi i64 [ 0, %load_len ], [ %ci_next, %chunk_sp ], [ %ci_next, %chunk_sp_slow ]
+  %ch = phi i64 [ -2128831035, %load_len ], [ %h_after_rem, %chunk_sp ], [ %h_after_rem, %chunk_sp_slow ]
+  %rem = sub i64 %len, %ci
+  %is_big = icmp sgt i64 %rem, 4096
+  %cstep = select i1 %is_big, i64 4096, i64 %rem
+  %cend = add i64 %ci, %cstep
+  %c4end = sub i64 %cend, 3
+  %has4 = icmp slt i64 %ci, %c4end
+  br i1 %has4, label %loop4, label %rem_check
+loop4:
+  %i4 = phi i64 [ %ci, %chunk_head ], [ %i4_next, %loop4 ]
+  %h4 = phi i64 [ %ch, %chunk_head ], [ %h4_3, %loop4 ]
+  %off0 = add i64 %i4, 8
+  %p0 = getelementptr inbounds i8, ptr %s, i64 %off0
+  %b0 = load i8, ptr %p0, align 1, !tbaa !6
+  %z0 = zext i8 %b0 to i64
+  %x0 = xor i64 %h4, %z0
+  %h4_0 = mul i64 %x0, 16777619
+  %p1 = getelementptr inbounds i8, ptr %p0, i64 1
+  %b1 = load i8, ptr %p1, align 1, !tbaa !6
+  %z1 = zext i8 %b1 to i64
+  %x1 = xor i64 %h4_0, %z1
+  %h4_1 = mul i64 %x1, 16777619
+  %p2 = getelementptr inbounds i8, ptr %p0, i64 2
+  %b2 = load i8, ptr %p2, align 1, !tbaa !6
+  %z2 = zext i8 %b2 to i64
+  %x2 = xor i64 %h4_1, %z2
+  %h4_2 = mul i64 %x2, 16777619
+  %p3 = getelementptr inbounds i8, ptr %p0, i64 3
+  %b3 = load i8, ptr %p3, align 1, !tbaa !6
+  %z3 = zext i8 %b3 to i64
+  %x3 = xor i64 %h4_2, %z3
+  %h4_3 = mul i64 %x3, 16777619
+  %i4_next = add i64 %i4, 4
+  %more4 = icmp slt i64 %i4_next, %c4end
+  br i1 %more4, label %loop4, label %rem_check
+rem_check:
+  %ir0 = phi i64 [ %ci, %chunk_head ], [ %i4_next, %loop4 ]
+  %hr0 = phi i64 [ %ch, %chunk_head ], [ %h4_3, %loop4 ]
+  %has1 = icmp slt i64 %ir0, %cend
+  br i1 %has1, label %loop1, label %chunk_tail
+loop1:
+  %i1 = phi i64 [ %ir0, %rem_check ], [ %i1_next, %loop1 ]
+  %h1 = phi i64 [ %hr0, %rem_check ], [ %h1_next, %loop1 ]
+  %off1 = add i64 %i1, 8
+  %pr = getelementptr inbounds i8, ptr %s, i64 %off1
+  %br = load i8, ptr %pr, align 1, !tbaa !6
+  %zr = zext i8 %br to i64
+  %xr = xor i64 %h1, %zr
+  %h1_next = mul i64 %xr, 16777619
+  %i1_next = add i64 %i1, 1
+  %more1 = icmp slt i64 %i1_next, %cend
+  br i1 %more1, label %loop1, label %chunk_tail
+chunk_tail:
+  %ci_next = phi i64 [ %ir0, %rem_check ], [ %i1_next, %loop1 ]
+  %h_after_rem = phi i64 [ %hr0, %rem_check ], [ %h1_next, %loop1 ]
+  %more_chunks = icmp slt i64 %ci_next, %len
+  br i1 %more_chunks, label %chunk_sp, label %finish
+chunk_sp:
+  %stw = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4, !tbaa !8
+  %need_sp = icmp ne i32 %stw, 0
+  br i1 %need_sp, label %chunk_sp_slow, label %chunk_head, !prof !10
+chunk_sp_slow:
+  call void @gc_safepoint_slow()
+  br label %chunk_head
+finish:
+  %hf = phi i64 [ -2128831035, %entry ], [ -2128831035, %load_len ], [ %h_after_rem, %chunk_tail ]
+  %s1 = lshr i64 %hf, 16
+  %x1m = xor i64 %hf, %s1
+  %m1 = mul i64 %x1m, 73244475
+  %s2 = lshr i64 %m1, 16
+  %x2m = xor i64 %m1, %s2
+  %m2 = mul i64 %x2m, 73244475
+  %s3 = lshr i64 %m2, 16
+  %m3 = xor i64 %m2, %s3
+  %res = and i64 %m3, 2147483647
+  ret i64 %res
+}
+define internal noalias nonnull ptr @__sdr_tlab_alloc_atomic(i64 %bucketOff, i64 %slotSz, i64 %hdrConst, i64 %byteSz) nounwind {
+entry:
+  %self = load ptr, ptr @__sdr_tls_thread, align 8
+  %has_thr = icmp ne ptr %self, null
+  br i1 %has_thr, label %thr, label %slow, !prof !11
+thr:
+  %page_pp = getelementptr inbounds i8, ptr %self, i64 %bucketOff
+  %page = load ptr, ptr %page_pp, align 8
+  %has_page = icmp ne ptr %page, null
+  br i1 %has_page, label %page_ok, label %slow, !prof !11
+page_ok:
+  %fc_p = getelementptr inbounds i8, ptr %page, i64 16
+  %fc = load i64, ptr %fc_p, align 8
+  %has_slot = icmp ne i64 %fc, 0
+  br i1 %has_slot, label %fast, label %slow, !prof !11
+fast:
+  %bit = call i64 @llvm.cttz.i64(i64 %fc, i1 true)
+  %fc_m1 = sub i64 %fc, 1
+  %fc_next = and i64 %fc, %fc_m1
+  store i64 %fc_next, ptr %fc_p, align 8
+  %w_p = getelementptr inbounds i8, ptr %page, i64 40
+  %w16 = load i16, ptr %w_p, align 2
+  %w = zext i16 %w16 to i64
+  %ab_base = getelementptr inbounds i8, ptr %page, i64 48
+  %ab_p = getelementptr inbounds i64, ptr %ab_base, i64 %w
+  %ab_old = load i64, ptr %ab_p, align 8
+  %abit = shl i64 1, %bit
+  %ab_new = or i64 %ab_old, %abit
+  store i64 %ab_new, ptr %ab_p, align 8
+  %w_sh = shl i64 %w, 6
+  %slot_idx = add i64 %w_sh, %bit
+  %byte_off = mul i64 %slot_idx, %slotSz
+  %base_p = getelementptr inbounds i8, ptr %page, i64 24
+  %base = load ptr, ptr %base_p, align 8
+  %hdr_p = getelementptr inbounds i8, ptr %base, i64 %byte_off
+  store i64 %hdrConst, ptr %hdr_p, align 8
+  %res = getelementptr inbounds i8, ptr %hdr_p, i64 8
+  %res_l = call ptr @llvm.launder.invariant.group.p0(ptr %res)
+  ret ptr %res_l
+slow:
+  %sres = tail call ptr @gc_alloc_atomic_uninit_slab_v1(i64 %byteSz) cold
   ret ptr %sres
 }
 define internal noalias nonnull ptr @__sdr_tlab_alloc_masked(i64 %totalBytes, i64 %hdrConst, i64 %byteSz, i64 %ptrMask) nounwind {
 entry:
   %self = load ptr, ptr @__sdr_tls_thread, align 8
   %has_thr = icmp ne ptr %self, null
-  br i1 %has_thr, label %thr, label %slow
+  br i1 %has_thr, label %thr, label %slow, !prof !11
 thr:
   %nurs = load ptr, ptr %self, align 8
   %has_nurs = icmp ne ptr %nurs, null
-  br i1 %has_nurs, label %nurs_ok, label %slow
+  br i1 %has_nurs, label %nurs_ok, label %slow, !prof !11
 nurs_ok:
   %cur = load ptr, ptr %nurs, align 8
   %end_p = getelementptr inbounds i8, ptr %nurs, i64 8
   %end = load ptr, ptr %end_p, align 8
   %next = getelementptr inbounds i8, ptr %cur, i64 %totalBytes
   %fits = icmp ule ptr %next, %end
-  br i1 %fits, label %fast, label %slow
+  br i1 %fits, label %fast, label %slow, !prof !11
 fast:
   store ptr %next, ptr %nurs, align 8
   %cur_i = ptrtoint ptr %cur to i64
@@ -42,21 +200,10 @@ fast:
   store i64 %new_w, ptr %bmap_p, align 8
   store i64 %hdrConst, ptr %cur, align 8
   %res = getelementptr inbounds i8, ptr %cur, i64 8
-  %m0 = icmp ne i64 %ptrMask, 0
-  br i1 %m0, label %zloop, label %zdone
-zloop:
-  %m = phi i64 [ %ptrMask, %fast ], [ %mnext, %zloop ]
-  %tz = call i64 @llvm.cttz.i64(i64 %m, i1 true)
-  %zp = getelementptr inbounds i64, ptr %res, i64 %tz
-  store i64 0, ptr %zp, align 8
-  %m1 = sub i64 %m, 1
-  %mnext = and i64 %m, %m1
-  %more = icmp ne i64 %mnext, 0
-  br i1 %more, label %zloop, label %zdone
-zdone:
-  ret ptr %res
+  %res_l = call ptr @llvm.launder.invariant.group.p0(ptr %res)
+  ret ptr %res_l
 slow:
-  %sres = tail call ptr @gc_alloc_masked(i64 %byteSz, i64 %ptrMask) cold
+  %sres = tail call ptr @gc_alloc_masked_uninit(i64 %byteSz, i64 %ptrMask) cold
   ret ptr %sres
 }
 
@@ -93,6 +240,7 @@ declare void @llvm.memset.p0.i64(ptr writeonly, i8, i64, i1 immarg) nounwind
 declare i64 @llvm.ctpop.i64(i64) nounwind willreturn memory(none)
 declare ptr @llvm.stacksave.p0() nounwind
 declare void @llvm.stackrestore.p0(ptr) nounwind
+declare ptr @llvm.launder.invariant.group.p0(ptr)
 declare double @tanh(double) nounwind willreturn memory(none)
 declare float @tanhf(float) nounwind willreturn memory(none)
 declare double @acos(double) nounwind willreturn memory(none)
@@ -135,10 +283,14 @@ declare float @llvm.ceil.f32(float) nounwind willreturn memory(none)
 declare float @llvm.fma.f32(float, float, float) nounwind willreturn memory(none)
 declare void @sdr_sys_normalize_args(ptr, ptr) nounwind
 declare void @gc_enable_generational() nounwind
+declare void @gc_enable_generational_atomic() nounwind
 declare void @gc_run_globals_init_once(ptr, ptr) nounwind
 declare i64 @gc_host_enter(ptr) nounwind
+declare i64 @gc_host_enter_atomic(ptr) nounwind
 declare void @gc_host_leave(i64) nounwind
+declare noalias nonnull ptr @gc_alloc_atomic_uninit_slab_v1(i64) nounwind
 declare noalias nonnull ptr @gc_alloc_masked(i64, i64) nounwind
+declare noalias nonnull ptr @gc_alloc_masked_uninit(i64, i64) nounwind
 declare noalias nonnull ptr @gc_alloc_typed(i64, ptr) nounwind
 declare noalias nonnull ptr @gc_alloc_typed_array(i64, ptr) nounwind
 declare void @gc_write_barrier(ptr) cold nounwind
@@ -147,6 +299,10 @@ declare void @gc_safepoint_slow() cold nounwind
 declare void @gc_enter_blocking_capture() nounwind
 declare void @gc_leave_blocking() nounwind
 declare i64 @strlen(ptr) nounwind willreturn memory(argmem: read)
+declare double @strtod(ptr, ptr) nounwind
+declare i32 @sdr_fmt_f64(double, ptr, i32) nounwind
+declare i64 @sdr_sys_rand_seed() nounwind
+declare ptr @sdr_sys_host_os() nounwind
 declare void @sdr_scoped_ptr_free(ptr) nounwind
 declare noalias nonnull ptr @sdr_region_alloc(ptr, i64) nounwind
 declare void @sdr_region_release(ptr) nounwind
@@ -180,58 +336,58 @@ declare ptr @sdr_actor_call(ptr, ptr, ptr)
 declare void @sdr_actor_send(ptr, ptr, ptr)
 declare void @sdr_actor_stop(ptr)
 
-declare i32 @sdr_fmt_f64(double, ptr, i32)
-declare double @strtod(ptr, ptr)
 
-@.cls.0 = private unnamed_addr constant { ptr, {} } { ptr @main.inner.closure..tmp12, {} zeroinitializer }, align 8
+%st.0 = type { { i64, ptr }, { i64, i64 }, { i64, i64 } }
+
 @.str.0 = private unnamed_addr constant { i64, [11 x i8] } { i64 10, [11 x i8] c"  bucket [\00" }, align 8
-@.str.1 = private unnamed_addr constant { i64, [2 x i8] } { i64 1, [2 x i8] c"0\00" }, align 8
-@.str.2 = private unnamed_addr constant { i64, [3 x i8] } { i64 2, [3 x i8] c"..\00" }, align 8
-@.str.3 = private unnamed_addr constant { i64, [6 x i8] } { i64 5, [6 x i8] c"] -> \00" }, align 8
-@.str.4 = private unnamed_addr constant { i64, [8 x i8] } { i64 7, [8 x i8] c" primes\00" }, align 8
-@.str.5 = private unnamed_addr constant { i64, [42 x i8] } { i64 41, [42 x i8] c"-----------------------------------------\00" }, align 8
-@.str.6 = private unnamed_addr constant { i64, [21 x i8] } { i64 20, [21 x i8] c"Total primes in [0..\00" }, align 8
-@.str.7 = private unnamed_addr constant { i64, [4 x i8] } { i64 3, [4 x i8] c"]: \00" }, align 8
-@.str.8 = private unnamed_addr constant { i64, [30 x i8] } { i64 29, [30 x i8] c"StringBuf index out of bounds\00" }, align 8
-@.str.9 = private unnamed_addr constant { i64, [36 x i8] } { i64 35, [36 x i8] c"StringBuf bytes slice out of bounds\00" }, align 8
-@.str.10 = private unnamed_addr constant { i64, [21 x i8] } { i64 20, [21 x i8] c"-9223372036854775808\00" }, align 8
-@.str.11 = private unnamed_addr constant { i64, [28 x i8] } { i64 27, [28 x i8] c"StringBuf capacity overflow\00" }, align 8
-@.str.12 = private unnamed_addr constant { i64, [25 x i8] } { i64 24, [25 x i8] c"Bytes copy out of bounds\00" }, align 8
-@.str.13 = private unnamed_addr constant { i64, [26 x i8] } { i64 25, [26 x i8] c"Bytes index out of bounds\00" }, align 8
-@.str.14 = private unnamed_addr constant { i64, [22 x i8] } { i64 21, [22 x i8] c"Bytes negative length\00" }, align 8
-@.str.15 = private unnamed_addr constant { i64, [26 x i8] } { i64 25, [26 x i8] c"Bytes slice out of bounds\00" }, align 8
-@.str.16 = private unnamed_addr constant { i64, [1 x i8] } { i64 0, [1 x i8] c"\00" }, align 8
-@.adt.tag.0 = private unnamed_addr constant { i32 } { i32 0 }, align 4
-@.str.17 = private unnamed_addr constant { i64, [5 x i8] } { i64 4, [5 x i8] c"true\00" }, align 8
-@.str.18 = private unnamed_addr constant { i64, [6 x i8] } { i64 5, [6 x i8] c"false\00" }, align 8
-@.str.19 = private unnamed_addr constant { i64, [3 x i8] } { i64 2, [3 x i8] c"0x\00" }, align 8
-@.str.20 = private unnamed_addr constant { i64, [19 x i8] } { i64 18, [19 x i8] c"empty float string\00" }, align 8
-@.str.21 = private unnamed_addr constant { i64, [16 x i8] } { i64 15, [16 x i8] c"invalid float: \00" }, align 8
-@.str.22 = private unnamed_addr constant { i64, [21 x i8] } { i64 20, [21 x i8] c"empty integer string\00" }, align 8
-@.str.23 = private unnamed_addr constant { i64, [18 x i8] } { i64 17, [18 x i8] c"invalid integer: \00" }, align 8
-@.str.24 = private unnamed_addr constant { i64, [19 x i8] } { i64 18, [19 x i8] c"integer overflow: \00" }, align 8
+@.str.1 = private unnamed_addr constant { i64, [3 x i8] } { i64 2, [3 x i8] c"..\00" }, align 8
+@.str.2 = private unnamed_addr constant { i64, [6 x i8] } { i64 5, [6 x i8] c"] -> \00" }, align 8
+@.str.3 = private unnamed_addr constant { i64, [8 x i8] } { i64 7, [8 x i8] c" primes\00" }, align 8
+@.str.4 = private unnamed_addr constant { i64, [42 x i8] } { i64 41, [42 x i8] c"-----------------------------------------\00" }, align 8
+@.str.5 = private unnamed_addr constant { i64, [28 x i8] } { i64 27, [28 x i8] c"Total primes in [0..1999]: \00" }, align 8
+@.str.6 = private unnamed_addr constant { i64, [25 x i8] } { i64 24, [25 x i8] c"Bytes copy out of bounds\00" }, align 8
+@.str.7 = private unnamed_addr constant { i64, [26 x i8] } { i64 25, [26 x i8] c"Bytes index out of bounds\00" }, align 8
+@.str.8 = private unnamed_addr constant { i64, [21 x i8] } { i64 20, [21 x i8] c"-9223372036854775808\00" }, align 8
+@.str.9 = private unnamed_addr constant { i64, [26 x i8] } { i64 25, [26 x i8] c"Bytes slice out of bounds\00" }, align 8
+@.str.10 = private unnamed_addr constant { i64, [1 x i8] } { i64 0, [1 x i8] c"\00" }, align 8
+@.str.11 = private unnamed_addr constant { i64, [22 x i8] } { i64 21, [22 x i8] c"Bytes negative length\00" }, align 8
+@.str.12 = private unnamed_addr constant { i64, [24 x i8] } { i64 23, [24 x i8] c"Bytes capacity overflow\00" }, align 8
+@.str.13 = private unnamed_addr constant { i64, [5 x i8] } { i64 4, [5 x i8] c"true\00" }, align 8
+@.str.14 = private unnamed_addr constant { i64, [6 x i8] } { i64 5, [6 x i8] c"false\00" }, align 8
+@.str.15 = private unnamed_addr constant { i64, [3 x i8] } { i64 2, [3 x i8] c"0x\00" }, align 8
+@.str.16 = private unnamed_addr constant { i64, [19 x i8] } { i64 18, [19 x i8] c"empty float string\00" }, align 8
+@.str.17 = private unnamed_addr constant { i64, [16 x i8] } { i64 15, [16 x i8] c"invalid float: \00" }, align 8
+@.str.18 = private unnamed_addr constant { i64, [21 x i8] } { i64 20, [21 x i8] c"empty integer string\00" }, align 8
+@.str.19 = private unnamed_addr constant { i64, [18 x i8] } { i64 17, [18 x i8] c"invalid integer: \00" }, align 8
+@.str.20 = private unnamed_addr constant { i64, [19 x i8] } { i64 18, [19 x i8] c"integer overflow: \00" }, align 8
+@.cls.0 = private unnamed_addr constant { ptr, {} } { ptr @"main.inner.closure..tmp12$cls", {} zeroinitializer }, align 8
+
+define internal i64 @"main.inner.closure..tmp12$cls"(i64 %arg0, ptr readnone %fvs) nounwind {
+entry:
+  %r1 = tail call fastcc i64 @main.inner.closure..tmp12(i64 %arg0)
+  ret i64 %r1
+}
 
 define internal void @__sdr_tabulate_runner__Int(ptr %arr_ptr, i64 %lo, i64 %hi, ptr %cls_ptr) nounwind {
 entry:
-  %r5 = alloca i64
+  %r4 = alloca i64
   %r1 = getelementptr inbounds { ptr, ptr }, ptr %cls_ptr, i32 0, i32 1
-  %r2 = getelementptr inbounds { ptr, ptr }, ptr %cls_ptr, i32 0, i32 0
-  %r3 = load ptr, ptr %r2
-  %r4 = getelementptr i8, ptr %arr_ptr, i64 8
-  store i64 %lo, ptr %r5
+  %r2 = load ptr, ptr %cls_ptr, !tbaa !15
+  %r3 = getelementptr i8, ptr %arr_ptr, i64 8
+  store i64 %lo, ptr %r4
   br label %tab.cond.1
 
 tab.cond.1:
-  %r6 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4
-  %r7 = icmp ne i32 %r6, 0
-  br i1 %r7, label %gc.sp.slow.4, label %gc.sp.cont.5
+  %r5 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4, !tbaa !8
+  %r6 = icmp ne i32 %r5, 0
+  br i1 %r6, label %gc.sp.slow.4, label %gc.sp.cont.5, !prof !10
 
 tab.body.2:
-  %r10 = call i64 %r3(i64 %r8, ptr %r1)
-  %r11 = getelementptr i64, ptr %r4, i64 %r8
-  store i64 %r10, ptr %r11
-  %r12 = add i64 %r8, 1
-  store i64 %r12, ptr %r5
+  %r9 = call i64 %r2(i64 %r7, ptr %r1)
+  %r10 = getelementptr i64, ptr %r3, i64 %r7
+  store i64 %r9, ptr %r10, !tbaa !17
+  %r11 = add i64 %r7, 1
+  store i64 %r11, ptr %r4
   br label %tab.cond.1
 
 tab.done.3:
@@ -242,578 +398,190 @@ gc.sp.slow.4:
   br label %gc.sp.cont.5
 
 gc.sp.cont.5:
-  %r8 = load i64, ptr %r5
-  %r9 = icmp slt i64 %r8, %hi
-  br i1 %r9, label %tab.body.2, label %tab.done.3
+  %r7 = load i64, ptr %r4
+  %r8 = icmp slt i64 %r7, %hi
+  br i1 %r8, label %tab.body.2, label %tab.done.3
+}
+
+define internal fastcc i64 @__sdr_fmt_i64_tail(i64 noundef %val, ptr noundef nocapture %endPtr) nounwind willreturn memory(argmem: write) {
+entry:
+  %is_neg = icmp slt i64 %val, 0
+  %neg_val = sub i64 0, %val
+  %abs_u = select i1 %is_neg, i64 %neg_val, i64 %val
+  br label %loop
+
+loop:
+  %cur = phi i64 [ %abs_u, %entry ], [ %q, %loop ]
+  %p = phi ptr [ %endPtr, %entry ], [ %p_next, %loop ]
+  %dlen = phi i64 [ 0, %entry ], [ %dlen_next, %loop ]
+  %q = udiv i64 %cur, 10
+  %r = urem i64 %cur, 10
+  %r8 = trunc i64 %r to i8
+  %ch = add i8 %r8, 48
+  %p_next = getelementptr inbounds i8, ptr %p, i64 -1
+  store i8 %ch, ptr %p_next, align 1
+  %dlen_next = add nuw nsw i64 %dlen, 1
+  %more = icmp ne i64 %q, 0
+  br i1 %more, label %loop, label %after_digits
+
+after_digits:
+  br i1 %is_neg, label %write_sign, label %done
+
+write_sign:
+  %p_sign = getelementptr inbounds i8, ptr %p_next, i64 -1
+  store i8 45, ptr %p_sign, align 1
+  %len_neg = add nuw nsw i64 %dlen_next, 1
+  br label %done
+
+done:
+  %len = phi i64 [ %dlen_next, %after_digits ], [ %len_neg, %write_sign ]
+  ret i64 %len
 }
 
 define internal void @__sidra_main() noinline nounwind {
 entry:
-  %r1 = alloca i64
-  %r2 = alloca i64
-  %r3 = alloca ptr
-  %r10 = alloca ptr
-  %r11 = alloca i64
-  %r12 = alloca ptr
-  %r13 = alloca i64
-  %r14 = alloca ptr
-  %r23 = alloca i64
-  %r31 = alloca i64
-  %r35 = alloca i64
-  %r38 = alloca i64
-  %r43 = alloca i64
-  %r47 = alloca ptr
-  %r49 = alloca ptr
-  %r52 = alloca ptr
-  %r59 = alloca { ptr, ptr, ptr }
-  %r96 = alloca i64
-  %r99 = alloca i64
-  %r104 = alloca i64
-  %r108 = alloca ptr
-  %r110 = alloca ptr
-  %r113 = alloca ptr
-  %r120 = alloca { ptr, ptr, ptr }
-  %r154 = alloca i64
-  %r159 = alloca i64
-  %r163 = alloca ptr
-  %r165 = alloca ptr
-  %r168 = alloca ptr
-  %r175 = alloca { ptr, ptr, ptr }
-  %r219 = alloca i64
-  %r222 = alloca i64
-  %r227 = alloca i64
-  %r231 = alloca ptr
-  %r233 = alloca ptr
-  %r236 = alloca ptr
-  %r243 = alloca { ptr, ptr, ptr }
-  %r277 = alloca i64
-  %r280 = alloca i64
-  %r285 = alloca i64
-  %r289 = alloca ptr
-  %r291 = alloca ptr
-  %r294 = alloca ptr
-  %r301 = alloca { ptr, ptr, ptr }
-  store i64 8, ptr %r1
-  store i64 250, ptr %r2
-  store ptr @.cls.0, ptr %r3
-  %r4 = load i64, ptr %r1
-  %r5 = load ptr, ptr %r3
-  %r6 = icmp slt i64 %r4, 0
-  br i1 %r6, label %ptab.bad_len.1, label %ptab.alloc.2
+  %r5 = alloca i64, align 8
+  %r6 = alloca i64, align 8
+  %r17 = alloca [32 x i64]
+  %r19 = alloca [24 x i8], align 1
+  %r37 = alloca [24 x i8], align 1
+  %r40 = alloca [24 x i8], align 1
+  %r63 = alloca [24 x i8], align 1
+  %r1 = icmp slt i64 8, 0
+  br i1 %r1, label %ptab.bad_len.1, label %ptab.alloc.2, !prof !10
 
 ptab.bad_len.1:
-  call void @sdr_bounds_fail64(i64 %r4, i64 0)
+  call void @sdr_bounds_fail64(i64 8, i64 0)
   unreachable
 
 ptab.alloc.2:
-  %r7 = mul i64 %r4, 8
-  %r8 = add i64 8, %r7
-  %r9 = call ptr @gc_alloc_atomic_uninit(i64 %r8)
-  store i64 %r4, ptr %r9
-  call void @sdr_conc_par_tabulate64(ptr %r9, i64 %r4, ptr @__sdr_tabulate_runner__Int, ptr %r5)
-  store ptr %r9, ptr %r10
-  store i64 0, ptr %r11
-  store ptr %r11, ptr %r12
-  store i64 0, ptr %r13
-  store ptr %r13, ptr %r14
+  %r2 = mul i64 8, 8
+  %r3 = add i64 8, %r2
+  %r4 = call ptr @gc_alloc_atomic_uninit(i64 %r3)
+  store i64 8, ptr %r4, !invariant.group !0, !tbaa !13
+  call void @sdr_conc_par_tabulate64(ptr %r4, i64 8, ptr @__sdr_tabulate_runner__Int, ptr @.cls.0)
+  store i64 0, ptr %r5, !tbaa !19
+  store i64 0, ptr %r6, !tbaa !19
   br label %while.cond.3
 
 while.cond.3:
-  %r15 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4
-  %r16 = icmp ne i32 %r15, 0
-  br i1 %r16, label %gc.sp.slow.6, label %gc.sp.cont.7
+  %r7 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4, !tbaa !8
+  %r8 = icmp ne i32 %r7, 0
+  br i1 %r8, label %gc.sp.slow.6, label %gc.sp.cont.7, !prof !10
 
 while.body.4:
-  %r21 = load ptr, ptr %r14
-  %r22 = load i64, ptr %r21
-  store i64 %r22, ptr %r23
-  %r24 = load ptr, ptr %r10
-  %r25 = load i64, ptr %r23
-  %r26 = load i64, ptr %r24
-  %r27 = icmp uge i64 %r25, %r26
-  br i1 %r27, label %arr.oob_trap.8, label %arr.get_ok.9
+  %r11 = load i64, ptr %r6, !tbaa !19
+  %r12 = load i64, ptr %r4, !invariant.group !0, !tbaa !13, !range !9
+  %r13 = icmp uge i64 %r11, %r12
+  br i1 %r13, label %arr.oob_trap.8, label %arr.get_ok.9, !prof !10
 
 while.end.5:
-  call void @sdr_print_ln(ptr @.str.5, ptr null)
-  %r215 = load i64, ptr %r1
-  %r216 = load i64, ptr %r2
-  %r217 = mul i64 %r215, %r216
-  %r218 = sub i64 %r217, 1
-  store i64 %r218, ptr %r219
-  %r220 = load i64, ptr %r219
-  %r221 = icmp eq i64 %r220, 0
-  br i1 %r221, label %if.then.28, label %if.else.29
+  call void @sdr_print_ln(ptr @.str.4, ptr null)
+  %r62 = load i64, ptr %r5, !tbaa !19
+  %r64 = getelementptr inbounds [24 x i8], ptr %r63, i64 0, i64 24
+  %r65 = call fastcc i64 @__sdr_fmt_i64_tail(i64 %r62, ptr %r64), !range !20
+  %r66 = add i64 %r65, 27
+  %r67 = add i64 %r66, 9
+  %r68 = call ptr @gc_alloc_atomic_uninit(i64 %r67)
+  store i64 %r66, ptr %r68, !invariant.group !0, !tbaa !4
+  %r69 = getelementptr i8, ptr %r68, i64 8
+  call void @llvm.memcpy.p0.p0.i64(ptr %r69, ptr getelementptr inbounds (i8, ptr @.str.5, i64 8), i64 27, i1 false)
+  %r70 = getelementptr i8, ptr %r68, i64 35
+  %r71 = sub i64 0, %r65
+  %r72 = getelementptr inbounds i8, ptr %r64, i64 %r71
+  call void @llvm.memcpy.p0.p0.i64(ptr %r70, ptr %r72, i64 %r65, i1 false)
+  %r73 = getelementptr i8, ptr %r70, i64 %r65
+  store i8 0, ptr %r73, !tbaa !6
+  call void @sdr_print_ln(ptr %r68, ptr null)
+  ret void
 
 gc.sp.slow.6:
   call void @gc_safepoint_slow()
   br label %gc.sp.cont.7
 
 gc.sp.cont.7:
-  %r17 = load ptr, ptr %r14
-  %r18 = load i64, ptr %r17
-  %r19 = load i64, ptr %r1
-  %r20 = icmp slt i64 %r18, %r19
-  br i1 %r20, label %while.body.4, label %while.end.5
+  %r9 = load i64, ptr %r6, !tbaa !19
+  %r10 = icmp slt i64 %r9, 8
+  br i1 %r10, label %while.body.4, label %while.end.5
 
 arr.oob_trap.8:
-  call void @sdr_bounds_fail64(i64 %r25, i64 %r26)
+  call void @sdr_bounds_fail64(i64 %r11, i64 %r12)
   unreachable
 
 arr.get_ok.9:
-  %r28 = getelementptr i8, ptr %r24, i64 8
-  %r29 = getelementptr i64, ptr %r28, i64 %r25
-  %r30 = load i64, ptr %r29
-  store i64 %r30, ptr %r31
-  %r32 = load i64, ptr %r23
-  %r33 = load i64, ptr %r2
-  %r34 = mul i64 %r32, %r33
-  store i64 %r34, ptr %r35
-  %r36 = load i64, ptr %r35
-  %r37 = icmp eq i64 %r36, 0
-  br i1 %r37, label %if.then.10, label %if.else.11
+  %r14 = getelementptr i8, ptr %r4, i64 8
+  %r15 = getelementptr i64, ptr %r14, i64 %r11
+  %r16 = load i64, ptr %r15, !tbaa !17
+  %r18 = mul i64 %r11, 250
+  %r20 = getelementptr inbounds [24 x i8], ptr %r19, i64 0, i64 24
+  %r21 = call fastcc i64 @__sdr_fmt_i64_tail(i64 %r18, ptr %r20), !range !20
+  %r22 = add i64 %r21, 12
+  %r23 = add i64 %r22, 9
+  %r24 = icmp ugt i64 %r23, 256
+  %r25 = call ptr @llvm.launder.invariant.group.p0(ptr %r17)
+  br i1 %r24, label %scope.alloc.10, label %scope.ready.11
 
-if.then.10:
-  br label %if.cont.12
+scope.alloc.10:
+  %r26 = call ptr @sdr_scoped_alloc(i64 %r23)
+  br label %scope.ready.11
 
-if.else.11:
-  store i64 32, ptr %r38
-  %r39 = load i64, ptr %r38
-  %r40 = icmp slt i64 %r39, 32
-  br i1 %r40, label %if.then.13, label %if.else.14
+scope.ready.11:
+  %r27 = phi ptr [ %r25, %arr.get_ok.9 ], [ %r26, %scope.alloc.10 ]
+  store i64 %r22, ptr %r27, !invariant.group !0, !tbaa !4
+  %r28 = getelementptr i8, ptr %r27, i64 8
+  call void @llvm.memcpy.p0.p0.i64(ptr %r28, ptr getelementptr inbounds (i8, ptr @.str.0, i64 8), i64 10, i1 false)
+  %r29 = getelementptr i8, ptr %r27, i64 18
+  %r30 = sub i64 0, %r21
+  %r31 = getelementptr inbounds i8, ptr %r20, i64 %r30
+  call void @llvm.memcpy.p0.p0.i64(ptr %r29, ptr %r31, i64 %r21, i1 false)
+  %r32 = getelementptr i8, ptr %r29, i64 %r21
+  call void @llvm.memcpy.p0.p0.i64(ptr %r32, ptr getelementptr inbounds (i8, ptr @.str.1, i64 8), i64 2, i1 false)
+  %r33 = getelementptr i8, ptr %r32, i64 2
+  store i8 0, ptr %r33, !tbaa !6
+  %r34 = add i64 %r11, 1
+  %r35 = mul i64 %r34, 250
+  %r36 = sub i64 %r35, 1
+  %r38 = getelementptr inbounds [24 x i8], ptr %r37, i64 0, i64 24
+  %r39 = call fastcc i64 @__sdr_fmt_i64_tail(i64 %r36, ptr %r38), !range !20
+  %r41 = getelementptr inbounds [24 x i8], ptr %r40, i64 0, i64 24
+  %r42 = call fastcc i64 @__sdr_fmt_i64_tail(i64 %r16, ptr %r41), !range !20
+  %r43 = load i64, ptr %r27, !invariant.group !0, !tbaa !4, !range !9
+  %r44 = add i64 %r43, %r39
+  %r45 = add i64 %r44, %r42
+  %r46 = add i64 %r45, 12
+  %r47 = add i64 %r46, 9
+  %r48 = call ptr @gc_alloc_atomic_uninit(i64 %r47)
+  store i64 %r46, ptr %r48, !invariant.group !0, !tbaa !4
+  %r49 = getelementptr i8, ptr %r48, i64 8
+  %r50 = getelementptr i8, ptr %r27, i64 8
+  call void @llvm.memcpy.p0.p0.i64(ptr %r49, ptr %r50, i64 %r43, i1 false)
+  %r51 = getelementptr i8, ptr %r49, i64 %r43
+  %r52 = sub i64 0, %r39
+  %r53 = getelementptr inbounds i8, ptr %r38, i64 %r52
+  call void @llvm.memcpy.p0.p0.i64(ptr %r51, ptr %r53, i64 %r39, i1 false)
+  %r54 = getelementptr i8, ptr %r51, i64 %r39
+  call void @llvm.memcpy.p0.p0.i64(ptr %r54, ptr getelementptr inbounds (i8, ptr @.str.2, i64 8), i64 5, i1 false)
+  %r55 = getelementptr i8, ptr %r54, i64 5
+  %r56 = sub i64 0, %r42
+  %r57 = getelementptr inbounds i8, ptr %r41, i64 %r56
+  call void @llvm.memcpy.p0.p0.i64(ptr %r55, ptr %r57, i64 %r42, i1 false)
+  %r58 = getelementptr i8, ptr %r55, i64 %r42
+  call void @llvm.memcpy.p0.p0.i64(ptr %r58, ptr getelementptr inbounds (i8, ptr @.str.3, i64 8), i64 7, i1 false)
+  %r59 = getelementptr i8, ptr %r58, i64 7
+  store i8 0, ptr %r59, !tbaa !6
+  call void @sdr_print_ln(ptr %r48, ptr null)
+  %r60 = load i64, ptr %r5, !tbaa !19
+  %r61 = add i64 %r60, %r16
+  store i64 %r61, ptr %r5, !tbaa !19
+  store i64 %r34, ptr %r6, !tbaa !19
+  br i1 %r24, label %scope.free.12, label %scope.done.13
 
-if.cont.12:
-  %r70 = phi ptr [ @.str.1, %if.then.10 ], [ %r67, %if.cont.15 ]
-  %r71 = load i64, ptr @.str.0
-  %r72 = load i64, ptr %r70
-  %r73 = add i64 %r71, %r72
-  %r74 = add i64 %r73, 9
-  %r75 = call ptr @gc_alloc_atomic_uninit(i64 %r74)
-  store i64 %r73, ptr %r75
-  %r76 = getelementptr i8, ptr %r75, i64 8
-  %r77 = getelementptr i8, ptr @.str.0, i64 8
-  %r78 = getelementptr i8, ptr %r70, i64 8
-  call void @llvm.memcpy.p0.p0.i64(ptr %r76, ptr %r77, i64 %r71, i1 false)
-  %r79 = getelementptr i8, ptr %r76, i64 %r71
-  call void @llvm.memcpy.p0.p0.i64(ptr %r79, ptr %r78, i64 %r72, i1 false)
-  %r80 = getelementptr i8, ptr %r76, i64 %r73
-  store i8 0, ptr %r80
-  %r81 = load i64, ptr %r75
-  %r82 = load i64, ptr @.str.2
-  %r83 = add i64 %r81, %r82
-  %r84 = add i64 %r83, 9
-  %r85 = call ptr @gc_alloc_atomic_uninit(i64 %r84)
-  store i64 %r83, ptr %r85
-  %r86 = getelementptr i8, ptr %r85, i64 8
-  %r87 = getelementptr i8, ptr %r75, i64 8
-  %r88 = getelementptr i8, ptr @.str.2, i64 8
-  call void @llvm.memcpy.p0.p0.i64(ptr %r86, ptr %r87, i64 %r81, i1 false)
-  %r89 = getelementptr i8, ptr %r86, i64 %r81
-  call void @llvm.memcpy.p0.p0.i64(ptr %r89, ptr %r88, i64 %r82, i1 false)
-  %r90 = getelementptr i8, ptr %r86, i64 %r83
-  store i8 0, ptr %r90
-  %r91 = load i64, ptr %r23
-  %r92 = add i64 %r91, 1
-  %r93 = load i64, ptr %r2
-  %r94 = mul i64 %r92, %r93
-  %r95 = sub i64 %r94, 1
-  store i64 %r95, ptr %r96
-  %r97 = load i64, ptr %r96
-  %r98 = icmp eq i64 %r97, 0
-  br i1 %r98, label %if.then.16, label %if.else.17
+scope.free.12:
+  call void @sdr_scoped_free(ptr %r27)
+  br label %scope.done.13
 
-if.then.13:
-  br label %if.cont.15
-
-if.else.14:
-  %r41 = load i64, ptr %r38
-  br label %if.cont.15
-
-if.cont.15:
-  %r42 = phi i64 [ 32, %if.then.13 ], [ %r41, %if.else.14 ]
-  store i64 %r42, ptr %r43
-  %r44 = load i64, ptr %r43
-  %r45 = call ptr @gc_alloc_atomic_uninit(i64 %r44)
-  %r46 = call ptr @__sdr_tlab_alloc_masked(i64 16, i64 16777228, i64 8, i64 1)
-  store ptr %r45, ptr %r46
-  store ptr %r46, ptr %r47
-  %r48 = call ptr @__sdr_tlab_alloc_atomic(i64 16, i64 9, i64 8)
-  store i64 0, ptr %r48
-  store ptr %r48, ptr %r49
-  %r50 = load i64, ptr %r43
-  %r51 = call ptr @__sdr_tlab_alloc_atomic(i64 16, i64 9, i64 8)
-  store i64 %r50, ptr %r51
-  store ptr %r51, ptr %r52
-  %r53 = load ptr, ptr %r47
-  %r54 = load ptr, ptr %r49
-  %r55 = load ptr, ptr %r52
-  %r56 = insertvalue { ptr, ptr, ptr } undef, ptr %r53, 0
-  %r57 = insertvalue { ptr, ptr, ptr } %r56, ptr %r54, 1
-  %r58 = insertvalue { ptr, ptr, ptr } %r57, ptr %r55, 2
-  store { ptr, ptr, ptr } %r58, ptr %r59
-  %r60 = load { ptr, ptr, ptr }, ptr %r59
-  %r61 = load i64, ptr %r35
-  call void @std.buf.bufPushInt({ ptr, ptr, ptr } %r60, i64 %r61, ptr null)
-  %r62 = load ptr, ptr %r47
-  %r63 = load ptr, ptr %r62
-  %r64 = load ptr, ptr %r49
-  %r65 = load i64, ptr %r64
-  %r66 = add i64 %r65, 9
-  %r67 = call ptr @gc_alloc_atomic_uninit(i64 %r66)
-  store i64 %r65, ptr %r67
-  %r68 = getelementptr i8, ptr %r67, i64 8
-  call void @llvm.memcpy.p0.p0.i64(ptr %r68, ptr %r63, i64 %r65, i1 false)
-  %r69 = getelementptr i8, ptr %r68, i64 %r65
-  store i8 0, ptr %r69
-  br label %if.cont.12
-
-if.then.16:
-  br label %if.cont.18
-
-if.else.17:
-  store i64 32, ptr %r99
-  %r100 = load i64, ptr %r99
-  %r101 = icmp slt i64 %r100, 32
-  br i1 %r101, label %if.then.19, label %if.else.20
-
-if.cont.18:
-  %r131 = phi ptr [ @.str.1, %if.then.16 ], [ %r128, %if.cont.21 ]
-  %r132 = load i64, ptr %r85
-  %r133 = load i64, ptr %r131
-  %r134 = add i64 %r132, %r133
-  %r135 = add i64 %r134, 9
-  %r136 = call ptr @gc_alloc_atomic_uninit(i64 %r135)
-  store i64 %r134, ptr %r136
-  %r137 = getelementptr i8, ptr %r136, i64 8
-  %r138 = getelementptr i8, ptr %r85, i64 8
-  %r139 = getelementptr i8, ptr %r131, i64 8
-  call void @llvm.memcpy.p0.p0.i64(ptr %r137, ptr %r138, i64 %r132, i1 false)
-  %r140 = getelementptr i8, ptr %r137, i64 %r132
-  call void @llvm.memcpy.p0.p0.i64(ptr %r140, ptr %r139, i64 %r133, i1 false)
-  %r141 = getelementptr i8, ptr %r137, i64 %r134
-  store i8 0, ptr %r141
-  %r142 = load i64, ptr %r136
-  %r143 = load i64, ptr @.str.3
-  %r144 = add i64 %r142, %r143
-  %r145 = add i64 %r144, 9
-  %r146 = call ptr @gc_alloc_atomic_uninit(i64 %r145)
-  store i64 %r144, ptr %r146
-  %r147 = getelementptr i8, ptr %r146, i64 8
-  %r148 = getelementptr i8, ptr %r136, i64 8
-  %r149 = getelementptr i8, ptr @.str.3, i64 8
-  call void @llvm.memcpy.p0.p0.i64(ptr %r147, ptr %r148, i64 %r142, i1 false)
-  %r150 = getelementptr i8, ptr %r147, i64 %r142
-  call void @llvm.memcpy.p0.p0.i64(ptr %r150, ptr %r149, i64 %r143, i1 false)
-  %r151 = getelementptr i8, ptr %r147, i64 %r144
-  store i8 0, ptr %r151
-  %r152 = load i64, ptr %r31
-  %r153 = icmp eq i64 %r152, 0
-  br i1 %r153, label %if.then.22, label %if.else.23
-
-if.then.19:
-  br label %if.cont.21
-
-if.else.20:
-  %r102 = load i64, ptr %r99
-  br label %if.cont.21
-
-if.cont.21:
-  %r103 = phi i64 [ 32, %if.then.19 ], [ %r102, %if.else.20 ]
-  store i64 %r103, ptr %r104
-  %r105 = load i64, ptr %r104
-  %r106 = call ptr @gc_alloc_atomic_uninit(i64 %r105)
-  %r107 = call ptr @__sdr_tlab_alloc_masked(i64 16, i64 16777228, i64 8, i64 1)
-  store ptr %r106, ptr %r107
-  store ptr %r107, ptr %r108
-  %r109 = call ptr @__sdr_tlab_alloc_atomic(i64 16, i64 9, i64 8)
-  store i64 0, ptr %r109
-  store ptr %r109, ptr %r110
-  %r111 = load i64, ptr %r104
-  %r112 = call ptr @__sdr_tlab_alloc_atomic(i64 16, i64 9, i64 8)
-  store i64 %r111, ptr %r112
-  store ptr %r112, ptr %r113
-  %r114 = load ptr, ptr %r108
-  %r115 = load ptr, ptr %r110
-  %r116 = load ptr, ptr %r113
-  %r117 = insertvalue { ptr, ptr, ptr } undef, ptr %r114, 0
-  %r118 = insertvalue { ptr, ptr, ptr } %r117, ptr %r115, 1
-  %r119 = insertvalue { ptr, ptr, ptr } %r118, ptr %r116, 2
-  store { ptr, ptr, ptr } %r119, ptr %r120
-  %r121 = load { ptr, ptr, ptr }, ptr %r120
-  %r122 = load i64, ptr %r96
-  call void @std.buf.bufPushInt({ ptr, ptr, ptr } %r121, i64 %r122, ptr null)
-  %r123 = load ptr, ptr %r108
-  %r124 = load ptr, ptr %r123
-  %r125 = load ptr, ptr %r110
-  %r126 = load i64, ptr %r125
-  %r127 = add i64 %r126, 9
-  %r128 = call ptr @gc_alloc_atomic_uninit(i64 %r127)
-  store i64 %r126, ptr %r128
-  %r129 = getelementptr i8, ptr %r128, i64 8
-  call void @llvm.memcpy.p0.p0.i64(ptr %r129, ptr %r124, i64 %r126, i1 false)
-  %r130 = getelementptr i8, ptr %r129, i64 %r126
-  store i8 0, ptr %r130
-  br label %if.cont.18
-
-if.then.22:
-  br label %if.cont.24
-
-if.else.23:
-  store i64 32, ptr %r154
-  %r155 = load i64, ptr %r154
-  %r156 = icmp slt i64 %r155, 32
-  br i1 %r156, label %if.then.25, label %if.else.26
-
-if.cont.24:
-  %r186 = phi ptr [ @.str.1, %if.then.22 ], [ %r183, %if.cont.27 ]
-  %r187 = load i64, ptr %r146
-  %r188 = load i64, ptr %r186
-  %r189 = add i64 %r187, %r188
-  %r190 = add i64 %r189, 9
-  %r191 = call ptr @gc_alloc_atomic_uninit(i64 %r190)
-  store i64 %r189, ptr %r191
-  %r192 = getelementptr i8, ptr %r191, i64 8
-  %r193 = getelementptr i8, ptr %r146, i64 8
-  %r194 = getelementptr i8, ptr %r186, i64 8
-  call void @llvm.memcpy.p0.p0.i64(ptr %r192, ptr %r193, i64 %r187, i1 false)
-  %r195 = getelementptr i8, ptr %r192, i64 %r187
-  call void @llvm.memcpy.p0.p0.i64(ptr %r195, ptr %r194, i64 %r188, i1 false)
-  %r196 = getelementptr i8, ptr %r192, i64 %r189
-  store i8 0, ptr %r196
-  %r197 = load i64, ptr %r191
-  %r198 = load i64, ptr @.str.4
-  %r199 = add i64 %r197, %r198
-  %r200 = add i64 %r199, 9
-  %r201 = call ptr @gc_alloc_atomic_uninit(i64 %r200)
-  store i64 %r199, ptr %r201
-  %r202 = getelementptr i8, ptr %r201, i64 8
-  %r203 = getelementptr i8, ptr %r191, i64 8
-  %r204 = getelementptr i8, ptr @.str.4, i64 8
-  call void @llvm.memcpy.p0.p0.i64(ptr %r202, ptr %r203, i64 %r197, i1 false)
-  %r205 = getelementptr i8, ptr %r202, i64 %r197
-  call void @llvm.memcpy.p0.p0.i64(ptr %r205, ptr %r204, i64 %r198, i1 false)
-  %r206 = getelementptr i8, ptr %r202, i64 %r199
-  store i8 0, ptr %r206
-  call void @sdr_print_ln(ptr %r201, ptr null)
-  %r207 = load ptr, ptr %r12
-  %r208 = load ptr, ptr %r12
-  %r209 = load i64, ptr %r208
-  %r210 = load i64, ptr %r31
-  %r211 = add i64 %r209, %r210
-  store i64 %r211, ptr %r207
-  %r212 = load ptr, ptr %r14
-  %r213 = load i64, ptr %r23
-  %r214 = add i64 %r213, 1
-  store i64 %r214, ptr %r212
+scope.done.13:
   br label %while.cond.3
-
-if.then.25:
-  br label %if.cont.27
-
-if.else.26:
-  %r157 = load i64, ptr %r154
-  br label %if.cont.27
-
-if.cont.27:
-  %r158 = phi i64 [ 32, %if.then.25 ], [ %r157, %if.else.26 ]
-  store i64 %r158, ptr %r159
-  %r160 = load i64, ptr %r159
-  %r161 = call ptr @gc_alloc_atomic_uninit(i64 %r160)
-  %r162 = call ptr @__sdr_tlab_alloc_masked(i64 16, i64 16777228, i64 8, i64 1)
-  store ptr %r161, ptr %r162
-  store ptr %r162, ptr %r163
-  %r164 = call ptr @__sdr_tlab_alloc_atomic(i64 16, i64 9, i64 8)
-  store i64 0, ptr %r164
-  store ptr %r164, ptr %r165
-  %r166 = load i64, ptr %r159
-  %r167 = call ptr @__sdr_tlab_alloc_atomic(i64 16, i64 9, i64 8)
-  store i64 %r166, ptr %r167
-  store ptr %r167, ptr %r168
-  %r169 = load ptr, ptr %r163
-  %r170 = load ptr, ptr %r165
-  %r171 = load ptr, ptr %r168
-  %r172 = insertvalue { ptr, ptr, ptr } undef, ptr %r169, 0
-  %r173 = insertvalue { ptr, ptr, ptr } %r172, ptr %r170, 1
-  %r174 = insertvalue { ptr, ptr, ptr } %r173, ptr %r171, 2
-  store { ptr, ptr, ptr } %r174, ptr %r175
-  %r176 = load { ptr, ptr, ptr }, ptr %r175
-  %r177 = load i64, ptr %r31
-  call void @std.buf.bufPushInt({ ptr, ptr, ptr } %r176, i64 %r177, ptr null)
-  %r178 = load ptr, ptr %r163
-  %r179 = load ptr, ptr %r178
-  %r180 = load ptr, ptr %r165
-  %r181 = load i64, ptr %r180
-  %r182 = add i64 %r181, 9
-  %r183 = call ptr @gc_alloc_atomic_uninit(i64 %r182)
-  store i64 %r181, ptr %r183
-  %r184 = getelementptr i8, ptr %r183, i64 8
-  call void @llvm.memcpy.p0.p0.i64(ptr %r184, ptr %r179, i64 %r181, i1 false)
-  %r185 = getelementptr i8, ptr %r184, i64 %r181
-  store i8 0, ptr %r185
-  br label %if.cont.24
-
-if.then.28:
-  br label %if.cont.30
-
-if.else.29:
-  store i64 32, ptr %r222
-  %r223 = load i64, ptr %r222
-  %r224 = icmp slt i64 %r223, 32
-  br i1 %r224, label %if.then.31, label %if.else.32
-
-if.cont.30:
-  %r254 = phi ptr [ @.str.1, %if.then.28 ], [ %r251, %if.cont.33 ]
-  %r255 = load i64, ptr @.str.6
-  %r256 = load i64, ptr %r254
-  %r257 = add i64 %r255, %r256
-  %r258 = add i64 %r257, 9
-  %r259 = call ptr @gc_alloc_atomic_uninit(i64 %r258)
-  store i64 %r257, ptr %r259
-  %r260 = getelementptr i8, ptr %r259, i64 8
-  %r261 = getelementptr i8, ptr @.str.6, i64 8
-  %r262 = getelementptr i8, ptr %r254, i64 8
-  call void @llvm.memcpy.p0.p0.i64(ptr %r260, ptr %r261, i64 %r255, i1 false)
-  %r263 = getelementptr i8, ptr %r260, i64 %r255
-  call void @llvm.memcpy.p0.p0.i64(ptr %r263, ptr %r262, i64 %r256, i1 false)
-  %r264 = getelementptr i8, ptr %r260, i64 %r257
-  store i8 0, ptr %r264
-  %r265 = load i64, ptr %r259
-  %r266 = load i64, ptr @.str.7
-  %r267 = add i64 %r265, %r266
-  %r268 = add i64 %r267, 9
-  %r269 = call ptr @gc_alloc_atomic_uninit(i64 %r268)
-  store i64 %r267, ptr %r269
-  %r270 = getelementptr i8, ptr %r269, i64 8
-  %r271 = getelementptr i8, ptr %r259, i64 8
-  %r272 = getelementptr i8, ptr @.str.7, i64 8
-  call void @llvm.memcpy.p0.p0.i64(ptr %r270, ptr %r271, i64 %r265, i1 false)
-  %r273 = getelementptr i8, ptr %r270, i64 %r265
-  call void @llvm.memcpy.p0.p0.i64(ptr %r273, ptr %r272, i64 %r266, i1 false)
-  %r274 = getelementptr i8, ptr %r270, i64 %r267
-  store i8 0, ptr %r274
-  %r275 = load ptr, ptr %r12
-  %r276 = load i64, ptr %r275
-  store i64 %r276, ptr %r277
-  %r278 = load i64, ptr %r277
-  %r279 = icmp eq i64 %r278, 0
-  br i1 %r279, label %if.then.34, label %if.else.35
-
-if.then.31:
-  br label %if.cont.33
-
-if.else.32:
-  %r225 = load i64, ptr %r222
-  br label %if.cont.33
-
-if.cont.33:
-  %r226 = phi i64 [ 32, %if.then.31 ], [ %r225, %if.else.32 ]
-  store i64 %r226, ptr %r227
-  %r228 = load i64, ptr %r227
-  %r229 = call ptr @gc_alloc_atomic_uninit(i64 %r228)
-  %r230 = call ptr @__sdr_tlab_alloc_masked(i64 16, i64 16777228, i64 8, i64 1)
-  store ptr %r229, ptr %r230
-  store ptr %r230, ptr %r231
-  %r232 = call ptr @__sdr_tlab_alloc_atomic(i64 16, i64 9, i64 8)
-  store i64 0, ptr %r232
-  store ptr %r232, ptr %r233
-  %r234 = load i64, ptr %r227
-  %r235 = call ptr @__sdr_tlab_alloc_atomic(i64 16, i64 9, i64 8)
-  store i64 %r234, ptr %r235
-  store ptr %r235, ptr %r236
-  %r237 = load ptr, ptr %r231
-  %r238 = load ptr, ptr %r233
-  %r239 = load ptr, ptr %r236
-  %r240 = insertvalue { ptr, ptr, ptr } undef, ptr %r237, 0
-  %r241 = insertvalue { ptr, ptr, ptr } %r240, ptr %r238, 1
-  %r242 = insertvalue { ptr, ptr, ptr } %r241, ptr %r239, 2
-  store { ptr, ptr, ptr } %r242, ptr %r243
-  %r244 = load { ptr, ptr, ptr }, ptr %r243
-  %r245 = load i64, ptr %r219
-  call void @std.buf.bufPushInt({ ptr, ptr, ptr } %r244, i64 %r245, ptr null)
-  %r246 = load ptr, ptr %r231
-  %r247 = load ptr, ptr %r246
-  %r248 = load ptr, ptr %r233
-  %r249 = load i64, ptr %r248
-  %r250 = add i64 %r249, 9
-  %r251 = call ptr @gc_alloc_atomic_uninit(i64 %r250)
-  store i64 %r249, ptr %r251
-  %r252 = getelementptr i8, ptr %r251, i64 8
-  call void @llvm.memcpy.p0.p0.i64(ptr %r252, ptr %r247, i64 %r249, i1 false)
-  %r253 = getelementptr i8, ptr %r252, i64 %r249
-  store i8 0, ptr %r253
-  br label %if.cont.30
-
-if.then.34:
-  br label %if.cont.36
-
-if.else.35:
-  store i64 32, ptr %r280
-  %r281 = load i64, ptr %r280
-  %r282 = icmp slt i64 %r281, 32
-  br i1 %r282, label %if.then.37, label %if.else.38
-
-if.cont.36:
-  %r312 = phi ptr [ @.str.1, %if.then.34 ], [ %r309, %if.cont.39 ]
-  %r313 = load i64, ptr %r269
-  %r314 = load i64, ptr %r312
-  %r315 = add i64 %r313, %r314
-  %r316 = add i64 %r315, 9
-  %r317 = call ptr @gc_alloc_atomic_uninit(i64 %r316)
-  store i64 %r315, ptr %r317
-  %r318 = getelementptr i8, ptr %r317, i64 8
-  %r319 = getelementptr i8, ptr %r269, i64 8
-  %r320 = getelementptr i8, ptr %r312, i64 8
-  call void @llvm.memcpy.p0.p0.i64(ptr %r318, ptr %r319, i64 %r313, i1 false)
-  %r321 = getelementptr i8, ptr %r318, i64 %r313
-  call void @llvm.memcpy.p0.p0.i64(ptr %r321, ptr %r320, i64 %r314, i1 false)
-  %r322 = getelementptr i8, ptr %r318, i64 %r315
-  store i8 0, ptr %r322
-  call void @sdr_print_ln(ptr %r317, ptr null)
-  ret void
-
-if.then.37:
-  br label %if.cont.39
-
-if.else.38:
-  %r283 = load i64, ptr %r280
-  br label %if.cont.39
-
-if.cont.39:
-  %r284 = phi i64 [ 32, %if.then.37 ], [ %r283, %if.else.38 ]
-  store i64 %r284, ptr %r285
-  %r286 = load i64, ptr %r285
-  %r287 = call ptr @gc_alloc_atomic_uninit(i64 %r286)
-  %r288 = call ptr @__sdr_tlab_alloc_masked(i64 16, i64 16777228, i64 8, i64 1)
-  store ptr %r287, ptr %r288
-  store ptr %r288, ptr %r289
-  %r290 = call ptr @__sdr_tlab_alloc_atomic(i64 16, i64 9, i64 8)
-  store i64 0, ptr %r290
-  store ptr %r290, ptr %r291
-  %r292 = load i64, ptr %r285
-  %r293 = call ptr @__sdr_tlab_alloc_atomic(i64 16, i64 9, i64 8)
-  store i64 %r292, ptr %r293
-  store ptr %r293, ptr %r294
-  %r295 = load ptr, ptr %r289
-  %r296 = load ptr, ptr %r291
-  %r297 = load ptr, ptr %r294
-  %r298 = insertvalue { ptr, ptr, ptr } undef, ptr %r295, 0
-  %r299 = insertvalue { ptr, ptr, ptr } %r298, ptr %r296, 1
-  %r300 = insertvalue { ptr, ptr, ptr } %r299, ptr %r297, 2
-  store { ptr, ptr, ptr } %r300, ptr %r301
-  %r302 = load { ptr, ptr, ptr }, ptr %r301
-  %r303 = load i64, ptr %r277
-  call void @std.buf.bufPushInt({ ptr, ptr, ptr } %r302, i64 %r303, ptr null)
-  %r304 = load ptr, ptr %r289
-  %r305 = load ptr, ptr %r304
-  %r306 = load ptr, ptr %r291
-  %r307 = load i64, ptr %r306
-  %r308 = add i64 %r307, 9
-  %r309 = call ptr @gc_alloc_atomic_uninit(i64 %r308)
-  store i64 %r307, ptr %r309
-  %r310 = getelementptr i8, ptr %r309, i64 8
-  call void @llvm.memcpy.p0.p0.i64(ptr %r310, ptr %r305, i64 %r307, i1 false)
-  %r311 = getelementptr i8, ptr %r310, i64 %r307
-  store i8 0, ptr %r311
-  br label %if.cont.36
 }
 
 define i32 @main(i32 %argc, ptr %argv) nounwind {
@@ -824,6081 +592,3630 @@ entry:
   %anchor = alloca i64, align 8
   store i64 0, ptr %anchor, align 8
   call void @gc_init_with_stack(i64 131072, ptr %anchor)
-  call void @gc_enable_generational()
+  call void @gc_enable_generational_atomic()
   call void @__sidra_main()
   ret i32 0
 }
 
-define internal i64 @countPrimesInBucket(i64 %arg0, i64 %arg1, ptr %fvs) nounwind {
+define internal fastcc noundef i1 @"__inst_Eq_$Q15_7374642e62797465732e4279746573$_$op$eq_eq"(ptr noundef nonnull dereferenceable(24) align 8 %arg0, ptr noundef nonnull dereferenceable(24) align 8 %arg1) nounwind {
 entry:
-  %r1 = alloca i64
-  %r2 = alloca i64
-  %r5 = alloca i64
-  %r6 = alloca ptr
-  %r7 = alloca i64
-  %r8 = alloca ptr
-  store i64 %arg0, ptr %r1
-  store i64 %arg1, ptr %r2
-  %r3 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4
-  %r4 = icmp ne i32 %r3, 0
-  br i1 %r4, label %gc.sp.slow.1, label %gc.sp.cont.2
+  %r10 = alloca i64, align 8
+  %r11 = alloca i1, align 8
+  %r1 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4, !tbaa !8
+  %r2 = icmp ne i32 %r1, 0
+  br i1 %r2, label %gc.sp.slow.1, label %gc.sp.cont.2, !prof !10
 
 gc.sp.slow.1:
   call void @gc_safepoint_slow()
   br label %gc.sp.cont.2
 
 gc.sp.cont.2:
-  store i64 0, ptr %r5
-  store ptr %r5, ptr %r6
-  store i64 0, ptr %r7
-  store ptr %r7, ptr %r8
-  br label %while.cond.3
-
-while.cond.3:
-  %r9 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4
-  %r10 = icmp ne i32 %r9, 0
-  br i1 %r10, label %gc.sp.slow.6, label %gc.sp.cont.7
-
-while.body.4:
-  %r15 = load i64, ptr %r1
-  %r16 = load ptr, ptr %r8
-  %r17 = load i64, ptr %r16
-  %r18 = add i64 %r15, %r17
-  %r19 = call i1 @isPrime(i64 %r18, ptr null)
-  br i1 %r19, label %if.then.8, label %if.else.9
-
-while.end.5:
-  %r29 = load ptr, ptr %r6
-  %r30 = load i64, ptr %r29
-  ret i64 %r30
-
-gc.sp.slow.6:
-  call void @gc_safepoint_slow()
-  br label %gc.sp.cont.7
-
-gc.sp.cont.7:
-  %r11 = load ptr, ptr %r8
-  %r12 = load i64, ptr %r11
-  %r13 = load i64, ptr %r2
-  %r14 = icmp slt i64 %r12, %r13
-  br i1 %r14, label %while.body.4, label %while.end.5
-
-if.then.8:
-  %r20 = load ptr, ptr %r6
-  %r21 = load ptr, ptr %r6
-  %r22 = load i64, ptr %r21
-  %r23 = add i64 %r22, 1
-  store i64 %r23, ptr %r20
-  br label %if.cont.10
-
-if.else.9:
-  br label %if.cont.10
-
-if.cont.10:
-  %r24 = phi i8 [ 0, %if.then.8 ], [ 0, %if.else.9 ]
-  %r25 = load ptr, ptr %r8
-  %r26 = load ptr, ptr %r8
-  %r27 = load i64, ptr %r26
-  %r28 = add i64 %r27, 1
-  store i64 %r28, ptr %r25
-  br label %while.cond.3
-}
-
-define internal i1 @isPrime(i64 %arg0, ptr %fvs) nounwind {
-entry:
-  %r1 = alloca i64
-  %r4 = alloca i64
-  %r5 = alloca ptr
-  %r6 = alloca i1
-  %r7 = alloca ptr
-  store i64 %arg0, ptr %r1
-  %r2 = load i64, ptr %r1
-  %r3 = icmp slt i64 %r2, 2
-  br i1 %r3, label %if.then.1, label %if.else.2
-
-if.then.1:
-  br label %if.cont.3
-
-if.else.2:
-  store i64 2, ptr %r4
-  store ptr %r4, ptr %r5
-  store i1 true, ptr %r6
-  store ptr %r6, ptr %r7
-  br label %while.cond.4
-
-if.cont.3:
-  %r36 = phi i1 [ false, %if.then.1 ], [ %r35, %while.end.6 ]
-  ret i1 %r36
-
-while.cond.4:
-  %r8 = load ptr, ptr %r5
-  %r9 = load i64, ptr %r8
-  %r10 = load ptr, ptr %r5
-  %r11 = load i64, ptr %r10
-  %r12 = mul i64 %r9, %r11
-  %r13 = load i64, ptr %r1
-  %r14 = icmp sle i64 %r12, %r13
-  br i1 %r14, label %and.rhs.7, label %and.end.8
-
-while.body.5:
-  %r18 = load i64, ptr %r1
-  %r19 = load ptr, ptr %r5
-  %r20 = load i64, ptr %r19
-  %r21 = icmp eq i64 %r20, 0
-  br i1 %r21, label %rem.zero.9, label %rem.nonzero.10
-
-while.end.6:
-  %r34 = load ptr, ptr %r7
-  %r35 = load i1, ptr %r34
-  br label %if.cont.3
-
-and.rhs.7:
-  %r15 = load ptr, ptr %r7
-  %r16 = load i1, ptr %r15
-  br label %and.end.8
-
-and.end.8:
-  %r17 = phi i1 [ false, %while.cond.4 ], [ %r16, %and.rhs.7 ]
-  br i1 %r17, label %while.body.5, label %while.end.6
-
-rem.zero.9:
-  call void @sdr_div_zero_fail()
-  unreachable
-
-rem.nonzero.10:
-  %r22 = icmp eq i64 %r18, -9223372036854775808
-  %r23 = icmp eq i64 %r20, -1
-  %r24 = and i1 %r22, %r23
-  br i1 %r24, label %rem.ov.11, label %rem.normal.12
-
-rem.ov.11:
-  br label %rem.done.13
-
-rem.normal.12:
-  %r25 = srem i64 %r18, %r20
-  br label %rem.done.13
-
-rem.done.13:
-  %r26 = phi i64 [ 0, %rem.ov.11 ], [ %r25, %rem.normal.12 ]
-  %r27 = icmp eq i64 %r26, 0
-  br i1 %r27, label %if.then.14, label %if.else.15
-
-if.then.14:
-  %r28 = load ptr, ptr %r7
-  store i1 false, ptr %r28
-  br label %if.cont.16
-
-if.else.15:
-  br label %if.cont.16
-
-if.cont.16:
-  %r29 = phi i8 [ 0, %if.then.14 ], [ 0, %if.else.15 ]
-  %r30 = load ptr, ptr %r5
-  %r31 = load ptr, ptr %r5
-  %r32 = load i64, ptr %r31
-  %r33 = add i64 %r32, 1
-  store i64 %r33, ptr %r30
-  br label %while.cond.4
-}
-
-define internal i64 @main.inner.closure..tmp12(i64 %arg0, ptr %fvs) nounwind {
-entry:
-  %r1 = alloca i64
-  store i64 %arg0, ptr %r1
-  %r2 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4
-  %r3 = icmp ne i32 %r2, 0
-  br i1 %r3, label %gc.sp.slow.1, label %gc.sp.cont.2
-
-gc.sp.slow.1:
-  call void @gc_safepoint_slow()
-  br label %gc.sp.cont.2
-
-gc.sp.cont.2:
-  %r4 = load i64, ptr %r1
-  %r5 = mul i64 %r4, 250
-  %r6 = tail call i64 @countPrimesInBucket(i64 %r5, i64 250, ptr null)
-  ret i64 %r6
-}
-
-define internal i64 @std.buf.bufByteAt({ ptr, ptr, ptr } %arg0, i64 %arg1, ptr %fvs) nounwind {
-entry:
-  %r1 = alloca { ptr, ptr, ptr }
-  %r2 = alloca i64
-  %r7 = alloca ptr
-  %r9 = alloca ptr
-  %r12 = alloca i64
-  store { ptr, ptr, ptr } %arg0, ptr %r1
-  store i64 %arg1, ptr %r2
-  %r3 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4
-  %r4 = icmp ne i32 %r3, 0
-  br i1 %r4, label %gc.sp.slow.1, label %gc.sp.cont.2
-
-gc.sp.slow.1:
-  call void @gc_safepoint_slow()
-  br label %gc.sp.cont.2
-
-gc.sp.cont.2:
-  %r5 = load { ptr, ptr, ptr }, ptr %r1
-  br label %match.test.5
-
-match.cont.3:
-  %r27 = phi i64 [ %r26, %if.cont.10 ]
-  ret i64 %r27
-
-match.fail.4:
-  call void @sdr_match_fail()
-  unreachable
-
-match.test.5:
-  %r6 = extractvalue { ptr, ptr, ptr } %r5, 0
-  store ptr %r6, ptr %r7
-  %r8 = extractvalue { ptr, ptr, ptr } %r5, 1
-  store ptr %r8, ptr %r9
-  %r10 = load ptr, ptr %r9
-  %r11 = load i64, ptr %r10
-  store i64 %r11, ptr %r12
-  %r13 = load i64, ptr %r2
-  %r14 = icmp slt i64 %r13, 0
-  br i1 %r14, label %or.end.7, label %or.rhs.6
-
-or.rhs.6:
-  %r15 = load i64, ptr %r2
-  %r16 = load i64, ptr %r12
-  %r17 = icmp sge i64 %r15, %r16
-  br label %or.end.7
-
-or.end.7:
-  %r18 = phi i1 [ true, %match.test.5 ], [ %r17, %or.rhs.6 ]
-  br i1 %r18, label %if.then.8, label %if.else.9
-
-if.then.8:
-  call void @sdr_panic_len(ptr @.str.8)
-  unreachable
-
-if.else.9:
-  %r19 = load ptr, ptr %r7
-  %r20 = load ptr, ptr %r19
-  %r21 = load i64, ptr %r2
-  %r22 = getelementptr i8, ptr %r20, i64 %r21
-  %r23 = load i8, ptr %r22
-  %r24 = zext i8 %r23 to i64
-  %r25 = and i64 %r24, 255
-  br label %if.cont.10
-
-if.cont.10:
-  %r26 = phi i64 [ 0, %panic.after.11 ], [ %r25, %if.else.9 ]
-  br label %match.cont.3
-
-panic.after.11:
-  br label %if.cont.10
-}
-
-define internal void @std.buf.bufClear({ ptr, ptr, ptr } %arg0, ptr %fvs) nounwind {
-entry:
-  %r1 = alloca { ptr, ptr, ptr }
-  %r4 = alloca ptr
-  store { ptr, ptr, ptr } %arg0, ptr %r1
-  %r2 = load { ptr, ptr, ptr }, ptr %r1
-  br label %match.test.3
-
-match.cont.1:
-  %r6 = phi i8 [ 0, %match.test.3 ]
-  ret void
-
-match.fail.2:
-  call void @sdr_match_fail()
-  unreachable
-
-match.test.3:
-  %r3 = extractvalue { ptr, ptr, ptr } %r2, 1
-  store ptr %r3, ptr %r4
-  %r5 = load ptr, ptr %r4
-  store i64 0, ptr %r5
-  br label %match.cont.1
-}
-
-define internal i64 @std.buf.bufLen({ ptr, ptr, ptr } %arg0, ptr %fvs) nounwind {
-entry:
-  %r1 = alloca { ptr, ptr, ptr }
-  %r4 = alloca ptr
-  store { ptr, ptr, ptr } %arg0, ptr %r1
-  %r2 = load { ptr, ptr, ptr }, ptr %r1
-  br label %match.test.3
-
-match.cont.1:
-  %r7 = phi i64 [ %r6, %match.test.3 ]
-  ret i64 %r7
-
-match.fail.2:
-  call void @sdr_match_fail()
-  unreachable
-
-match.test.3:
-  %r3 = extractvalue { ptr, ptr, ptr } %r2, 1
-  store ptr %r3, ptr %r4
-  %r5 = load ptr, ptr %r4
-  %r6 = load i64, ptr %r5
-  br label %match.cont.1
-}
-
-define internal { ptr, ptr, ptr } @std.buf.bufNew(ptr %fvs) nounwind {
-entry:
-  %r1 = alloca i64
-  %r6 = alloca i64
-  %r10 = alloca ptr
-  %r12 = alloca ptr
-  %r15 = alloca ptr
-  store i64 32, ptr %r1
-  %r2 = load i64, ptr %r1
-  %r3 = icmp slt i64 %r2, 32
-  br i1 %r3, label %if.then.1, label %if.else.2
-
-if.then.1:
-  br label %if.cont.3
-
-if.else.2:
-  %r4 = load i64, ptr %r1
-  br label %if.cont.3
-
-if.cont.3:
-  %r5 = phi i64 [ 32, %if.then.1 ], [ %r4, %if.else.2 ]
-  store i64 %r5, ptr %r6
-  %r7 = load i64, ptr %r6
-  %r8 = call ptr @gc_alloc_atomic_uninit(i64 %r7)
-  %r9 = call ptr @__sdr_tlab_alloc_masked(i64 16, i64 16777228, i64 8, i64 1)
-  store ptr %r8, ptr %r9
-  store ptr %r9, ptr %r10
-  %r11 = call ptr @__sdr_tlab_alloc_atomic(i64 16, i64 9, i64 8)
-  store i64 0, ptr %r11
-  store ptr %r11, ptr %r12
-  %r13 = load i64, ptr %r6
-  %r14 = call ptr @__sdr_tlab_alloc_atomic(i64 16, i64 9, i64 8)
-  store i64 %r13, ptr %r14
-  store ptr %r14, ptr %r15
-  %r16 = load ptr, ptr %r10
-  %r17 = load ptr, ptr %r12
-  %r18 = load ptr, ptr %r15
-  %r19 = insertvalue { ptr, ptr, ptr } undef, ptr %r16, 0
-  %r20 = insertvalue { ptr, ptr, ptr } %r19, ptr %r17, 1
-  %r21 = insertvalue { ptr, ptr, ptr } %r20, ptr %r18, 2
-  ret { ptr, ptr, ptr } %r21
-}
-
-define internal void @std.buf.bufPushBuf({ ptr, ptr, ptr } %arg0, { ptr, ptr, ptr } %arg1, ptr %fvs) nounwind {
-entry:
-  %r1 = alloca { ptr, ptr, ptr }
-  %r2 = alloca { ptr, ptr, ptr }
-  %r7 = alloca ptr
-  %r9 = alloca ptr
-  store { ptr, ptr, ptr } %arg0, ptr %r1
-  store { ptr, ptr, ptr } %arg1, ptr %r2
-  %r3 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4
-  %r4 = icmp ne i32 %r3, 0
-  br i1 %r4, label %gc.sp.slow.1, label %gc.sp.cont.2
-
-gc.sp.slow.1:
-  call void @gc_safepoint_slow()
-  br label %gc.sp.cont.2
-
-gc.sp.cont.2:
-  %r5 = load { ptr, ptr, ptr }, ptr %r2
-  br label %match.test.5
-
-match.cont.3:
-  %r15 = phi i8 [ 0, %match.test.5 ]
-  ret void
-
-match.fail.4:
-  call void @sdr_match_fail()
-  unreachable
-
-match.test.5:
-  %r6 = extractvalue { ptr, ptr, ptr } %r5, 0
-  store ptr %r6, ptr %r7
-  %r8 = extractvalue { ptr, ptr, ptr } %r5, 1
-  store ptr %r8, ptr %r9
-  %r10 = load { ptr, ptr, ptr }, ptr %r1
-  %r11 = load ptr, ptr %r7
-  %r12 = load ptr, ptr %r11
-  %r13 = load ptr, ptr %r9
-  %r14 = load i64, ptr %r13
-  tail call void @std.buf.bufPushPtr({ ptr, ptr, ptr } %r10, ptr %r12, i64 %r14, ptr null)
-  br label %match.cont.3
-}
-
-define internal void @std.buf.bufPushByte({ ptr, ptr, ptr } %arg0, i64 %arg1, ptr %fvs) nounwind {
-entry:
-  %r1 = alloca { ptr, ptr, ptr }
-  %r2 = alloca i64
-  %r8 = alloca ptr
-  %r10 = alloca ptr
-  %r13 = alloca i64
-  store { ptr, ptr, ptr } %arg0, ptr %r1
-  store i64 %arg1, ptr %r2
-  %r3 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4
-  %r4 = icmp ne i32 %r3, 0
-  br i1 %r4, label %gc.sp.slow.1, label %gc.sp.cont.2
-
-gc.sp.slow.1:
-  call void @gc_safepoint_slow()
-  br label %gc.sp.cont.2
-
-gc.sp.cont.2:
-  %r5 = load { ptr, ptr, ptr }, ptr %r1
-  call void @std.buf.ensureExtra({ ptr, ptr, ptr } %r5, i64 1, ptr null)
-  %r6 = load { ptr, ptr, ptr }, ptr %r1
-  br label %match.test.5
-
-match.cont.3:
-  %r23 = phi i8 [ 0, %match.test.5 ]
-  ret void
-
-match.fail.4:
-  call void @sdr_match_fail()
-  unreachable
-
-match.test.5:
-  %r7 = extractvalue { ptr, ptr, ptr } %r6, 0
-  store ptr %r7, ptr %r8
-  %r9 = extractvalue { ptr, ptr, ptr } %r6, 1
-  store ptr %r9, ptr %r10
-  %r11 = load ptr, ptr %r10
-  %r12 = load i64, ptr %r11
-  store i64 %r12, ptr %r13
-  %r14 = load ptr, ptr %r8
-  %r15 = load ptr, ptr %r14
-  %r16 = load i64, ptr %r13
-  %r17 = load i64, ptr %r2
-  %r18 = trunc i64 %r17 to i8
-  %r19 = getelementptr i8, ptr %r15, i64 %r16
-  store i8 %r18, ptr %r19
-  %r20 = load ptr, ptr %r10
-  %r21 = load i64, ptr %r13
-  %r22 = add i64 %r21, 1
-  store i64 %r22, ptr %r20
-  br label %match.cont.3
-}
-
-define internal void @std.buf.bufPushBytes({ ptr, ptr, ptr } %arg0, { ptr, i64 } %arg1, ptr %fvs) nounwind {
-entry:
-  %r1 = alloca { ptr, ptr, ptr }
-  %r2 = alloca { ptr, i64 }
-  %r9 = alloca i64
-  store { ptr, ptr, ptr } %arg0, ptr %r1
-  store { ptr, i64 } %arg1, ptr %r2
-  %r3 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4
-  %r4 = icmp ne i32 %r3, 0
-  br i1 %r4, label %gc.sp.slow.1, label %gc.sp.cont.2
-
-gc.sp.slow.1:
-  call void @gc_safepoint_slow()
-  br label %gc.sp.cont.2
-
-gc.sp.cont.2:
-  %r5 = load { ptr, ptr, ptr }, ptr %r1
-  %r6 = load { ptr, i64 }, ptr %r2
-  %r7 = load { ptr, i64 }, ptr %r2
-  br label %match.test.5
-
-match.cont.3:
-  %r11 = phi i64 [ %r10, %match.test.5 ]
-  tail call void @std.buf.bufPushBytesSlice({ ptr, ptr, ptr } %r5, { ptr, i64 } %r6, i64 0, i64 %r11, ptr null)
-  ret void
-
-match.fail.4:
-  call void @sdr_match_fail()
-  unreachable
-
-match.test.5:
-  %r8 = extractvalue { ptr, i64 } %r7, 1
-  store i64 %r8, ptr %r9
-  %r10 = load i64, ptr %r9
-  br label %match.cont.3
-}
-
-define internal void @std.buf.bufPushBytesSlice({ ptr, ptr, ptr } %arg0, { ptr, i64 } %arg1, i64 %arg2, i64 %arg3, ptr %fvs) nounwind {
-entry:
-  %r1 = alloca { ptr, ptr, ptr }
-  %r2 = alloca { ptr, i64 }
-  %r3 = alloca i64
-  %r4 = alloca i64
-  %r9 = alloca i64
-  %r12 = alloca i64
-  %r30 = alloca ptr
-  %r32 = alloca ptr
-  %r35 = alloca i64
-  %r38 = alloca ptr
-  %r39 = alloca ptr
-  %r40 = alloca { ptr, { i64, ptr, i64, i64 } }
-  store { ptr, ptr, ptr } %arg0, ptr %r1
-  store { ptr, i64 } %arg1, ptr %r2
-  store i64 %arg2, ptr %r3
-  store i64 %arg3, ptr %r4
-  %r5 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4
-  %r6 = icmp ne i32 %r5, 0
-  br i1 %r6, label %gc.sp.slow.1, label %gc.sp.cont.2
-
-gc.sp.slow.1:
-  call void @gc_safepoint_slow()
-  br label %gc.sp.cont.2
-
-gc.sp.cont.2:
-  %r7 = load { ptr, i64 }, ptr %r2
-  br label %match.test.5
-
-match.cont.3:
-  %r11 = phi i64 [ %r10, %match.test.5 ]
-  store i64 %r11, ptr %r12
-  %r13 = load i64, ptr %r3
-  %r14 = icmp slt i64 %r13, 0
-  br i1 %r14, label %or.end.7, label %or.rhs.6
-
-match.fail.4:
-  call void @sdr_match_fail()
-  unreachable
-
-match.test.5:
-  %r8 = extractvalue { ptr, i64 } %r7, 1
-  store i64 %r8, ptr %r9
-  %r10 = load i64, ptr %r9
-  br label %match.cont.3
-
-or.rhs.6:
-  %r15 = load i64, ptr %r4
-  %r16 = icmp slt i64 %r15, 0
-  br label %or.end.7
-
-or.end.7:
-  %r17 = phi i1 [ true, %match.cont.3 ], [ %r16, %or.rhs.6 ]
-  br i1 %r17, label %or.end.9, label %or.rhs.8
-
-or.rhs.8:
-  %r18 = load i64, ptr %r3
-  %r19 = load i64, ptr %r12
-  %r20 = load i64, ptr %r4
-  %r21 = sub i64 %r19, %r20
-  %r22 = icmp sgt i64 %r18, %r21
-  br label %or.end.9
-
-or.end.9:
-  %r23 = phi i1 [ true, %or.end.7 ], [ %r22, %or.rhs.8 ]
-  br i1 %r23, label %if.then.10, label %if.else.11
-
-if.then.10:
-  call void @sdr_panic_len(ptr @.str.9)
-  unreachable
-
-if.else.11:
-  %r24 = load i64, ptr %r4
-  %r25 = icmp sgt i64 %r24, 0
-  br i1 %r25, label %if.then.14, label %if.else.15
-
-if.cont.12:
-  %r59 = phi i8 [ 0, %panic.after.13 ], [ %r58, %if.cont.16 ]
-  ret void
-
-panic.after.13:
-  br label %if.cont.12
-
-if.then.14:
-  %r26 = load { ptr, ptr, ptr }, ptr %r1
-  %r27 = load i64, ptr %r4
-  call void @std.buf.ensureExtra({ ptr, ptr, ptr } %r26, i64 %r27, ptr null)
-  %r28 = load { ptr, ptr, ptr }, ptr %r1
-  br label %match.test.19
-
-if.else.15:
-  br label %if.cont.16
-
-if.cont.16:
-  %r58 = phi i8 [ %r57, %match.cont.17 ], [ 0, %if.else.15 ]
-  br label %if.cont.12
-
-match.cont.17:
-  %r57 = phi i8 [ 0, %match.test.19 ]
-  br label %if.cont.16
-
-match.fail.18:
-  call void @sdr_match_fail()
-  unreachable
-
-match.test.19:
-  %r29 = extractvalue { ptr, ptr, ptr } %r28, 0
-  store ptr %r29, ptr %r30
-  %r31 = extractvalue { ptr, ptr, ptr } %r28, 1
-  store ptr %r31, ptr %r32
-  %r33 = load ptr, ptr %r32
-  %r34 = load i64, ptr %r33
-  store i64 %r34, ptr %r35
-  %r36 = load ptr, ptr %r30
-  %r37 = load ptr, ptr %r36
-  store ptr %r37, ptr %r38
-  store ptr %r40, ptr %r39
-  %r41 = getelementptr inbounds { ptr, { i64, ptr, i64, i64 } }, ptr %r40, i32 0, i32 0
-  store ptr @std.buf.bufPushBytesSlice.inner.closure..tmp12, ptr %r41
-  %r42 = getelementptr inbounds { ptr, { i64, ptr, i64, i64 } }, ptr %r40, i32 0, i32 1
-  %r43 = load i64, ptr %r35
-  %r44 = getelementptr inbounds { i64, ptr, i64, i64 }, ptr %r42, i32 0, i32 0
-  store i64 %r43, ptr %r44
-  %r45 = load ptr, ptr %r38
-  %r46 = getelementptr inbounds { i64, ptr, i64, i64 }, ptr %r42, i32 0, i32 1
-  store ptr %r45, ptr %r46
-  %r47 = load i64, ptr %r4
-  %r48 = getelementptr inbounds { i64, ptr, i64, i64 }, ptr %r42, i32 0, i32 2
-  store i64 %r47, ptr %r48
-  %r49 = load i64, ptr %r3
-  %r50 = getelementptr inbounds { i64, ptr, i64, i64 }, ptr %r42, i32 0, i32 3
-  store i64 %r49, ptr %r50
-  %r51 = load { ptr, i64 }, ptr %r2
-  %r52 = load ptr, ptr %r39
-  call void @"std.bytes.bytesWithPtr_$V$"({ ptr, i64 } %r51, ptr %r52, ptr null)
-  %r53 = load ptr, ptr %r32
-  %r54 = load i64, ptr %r35
-  %r55 = load i64, ptr %r4
-  %r56 = add i64 %r54, %r55
-  store i64 %r56, ptr %r53
-  br label %match.cont.17
-}
-
-define internal void @std.buf.bufPushBytesSlice.inner.closure..tmp12(ptr %arg0, i64 %arg1, ptr %fvs) nounwind {
-entry:
-  %r1 = alloca ptr
-  %r2 = alloca i64
-  %r3 = alloca i64
-  %r6 = alloca ptr
-  %r9 = alloca i64
-  %r12 = alloca i64
-  store ptr %arg0, ptr %r1
-  store i64 %arg1, ptr %r2
-  %r4 = getelementptr inbounds { i64, ptr, i64, i64 }, ptr %fvs, i32 0, i32 0
-  %r5 = load i64, ptr %r4
-  store i64 %r5, ptr %r3
-  %r7 = getelementptr inbounds { i64, ptr, i64, i64 }, ptr %fvs, i32 0, i32 1
-  %r8 = load ptr, ptr %r7
-  store ptr %r8, ptr %r6
-  %r10 = getelementptr inbounds { i64, ptr, i64, i64 }, ptr %fvs, i32 0, i32 2
-  %r11 = load i64, ptr %r10
-  store i64 %r11, ptr %r9
-  %r13 = getelementptr inbounds { i64, ptr, i64, i64 }, ptr %fvs, i32 0, i32 3
-  %r14 = load i64, ptr %r13
-  store i64 %r14, ptr %r12
-  %r15 = load ptr, ptr %r6
-  %r16 = load i64, ptr %r3
-  %r17 = load ptr, ptr %r1
-  %r18 = load i64, ptr %r12
-  %r19 = load i64, ptr %r9
-  %r20 = getelementptr i8, ptr %r15, i64 %r16
-  %r21 = getelementptr i8, ptr %r17, i64 %r18
-  call void @llvm.memmove.p0.p0.i64(ptr %r20, ptr %r21, i64 %r19, i1 false)
-  ret void
-}
-
-define internal void @std.buf.bufPushChar({ ptr, ptr, ptr } %arg0, i8 %arg1, ptr %fvs) nounwind {
-entry:
-  %r1 = alloca { ptr, ptr, ptr }
-  %r2 = alloca i8
-  %r7 = alloca i64
-  %r11 = alloca ptr
-  %r13 = alloca ptr
-  %r16 = alloca i64
-  store { ptr, ptr, ptr } %arg0, ptr %r1
-  store i8 %arg1, ptr %r2
-  %r3 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4
-  %r4 = icmp ne i32 %r3, 0
-  br i1 %r4, label %gc.sp.slow.1, label %gc.sp.cont.2
-
-gc.sp.slow.1:
-  call void @gc_safepoint_slow()
-  br label %gc.sp.cont.2
-
-gc.sp.cont.2:
-  %r5 = load i8, ptr %r2
-  %r6 = zext i8 %r5 to i64
-  store i64 %r6, ptr %r7
-  %r8 = load { ptr, ptr, ptr }, ptr %r1
-  call void @std.buf.ensureExtra({ ptr, ptr, ptr } %r8, i64 1, ptr null)
-  %r9 = load { ptr, ptr, ptr }, ptr %r1
-  br label %match.test.5
-
-match.cont.3:
-  %r26 = phi i8 [ 0, %match.test.5 ]
-  ret void
-
-match.fail.4:
-  call void @sdr_match_fail()
-  unreachable
-
-match.test.5:
-  %r10 = extractvalue { ptr, ptr, ptr } %r9, 0
-  store ptr %r10, ptr %r11
-  %r12 = extractvalue { ptr, ptr, ptr } %r9, 1
-  store ptr %r12, ptr %r13
-  %r14 = load ptr, ptr %r13
-  %r15 = load i64, ptr %r14
-  store i64 %r15, ptr %r16
-  %r17 = load ptr, ptr %r11
-  %r18 = load ptr, ptr %r17
-  %r19 = load i64, ptr %r16
-  %r20 = load i64, ptr %r7
-  %r21 = trunc i64 %r20 to i8
-  %r22 = getelementptr i8, ptr %r18, i64 %r19
-  store i8 %r21, ptr %r22
-  %r23 = load ptr, ptr %r13
-  %r24 = load i64, ptr %r16
-  %r25 = add i64 %r24, 1
-  store i64 %r25, ptr %r23
-  br label %match.cont.3
-}
-
-define internal void @std.buf.bufPushI64({ ptr, ptr, ptr } %arg0, i64 %arg1, ptr %fvs) nounwind {
-entry:
-  %r1 = alloca { ptr, ptr, ptr }
-  %r2 = alloca i64
-  store { ptr, ptr, ptr } %arg0, ptr %r1
-  store i64 %arg1, ptr %r2
-  %r3 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4
-  %r4 = icmp ne i32 %r3, 0
-  br i1 %r4, label %gc.sp.slow.1, label %gc.sp.cont.2
-
-gc.sp.slow.1:
-  call void @gc_safepoint_slow()
-  br label %gc.sp.cont.2
-
-gc.sp.cont.2:
-  %r5 = load { ptr, ptr, ptr }, ptr %r1
-  %r6 = load i64, ptr %r2
-  tail call void @std.buf.bufPushInt({ ptr, ptr, ptr } %r5, i64 %r6, ptr null)
-  ret void
-}
-
-define internal void @std.buf.bufPushInt({ ptr, ptr, ptr } %arg0, i64 %arg1, ptr %fvs) nounwind {
-entry:
-  %r1 = alloca { ptr, ptr, ptr }
-  %r2 = alloca i64
-  %r7 = alloca i64
-  %r10 = alloca i64
-  %r14 = alloca ptr
-  %r16 = alloca ptr
-  %r19 = alloca i64
-  %r36 = alloca i64
-  %r40 = alloca ptr
-  %r42 = alloca ptr
-  %r45 = alloca i64
-  %r60 = alloca i64
-  %r61 = alloca ptr
-  %r62 = alloca [3 x i64]
-  %r63 = alloca ptr
-  %r64 = alloca i64
-  %r65 = alloca ptr
-  %r75 = alloca i64
-  %r78 = alloca i64
-  %r104 = alloca i64
-  %r109 = alloca ptr
-  %r111 = alloca ptr
-  %r114 = alloca ptr
-  %r118 = alloca ptr
-  %r121 = alloca i64
-  %r122 = alloca ptr
-  %r128 = alloca i64
-  %r131 = alloca i64
-  store { ptr, ptr, ptr } %arg0, ptr %r1
-  store i64 %arg1, ptr %r2
-  %r3 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4
-  %r4 = icmp ne i32 %r3, 0
-  br i1 %r4, label %gc.sp.slow.1, label %gc.sp.cont.2
-
-gc.sp.slow.1:
-  call void @gc_safepoint_slow()
-  br label %gc.sp.cont.2
-
-gc.sp.cont.2:
-  %r5 = and i64 63, 63
-  %r6 = shl i64 1, %r5
-  store i64 %r6, ptr %r7
-  %r8 = load i64, ptr %r2
-  %r9 = icmp eq i64 %r8, 0
-  br i1 %r9, label %if.then.3, label %if.else.4
-
-if.then.3:
-  store i64 48, ptr %r10
-  %r11 = load { ptr, ptr, ptr }, ptr %r1
-  call void @std.buf.ensureExtra({ ptr, ptr, ptr } %r11, i64 1, ptr null)
-  %r12 = load { ptr, ptr, ptr }, ptr %r1
-  br label %match.test.8
+  %r3 = getelementptr inbounds { i32, [3 x i64] }, ptr %arg0, i32 0, i32 1
+  %r4 = getelementptr inbounds { ptr, i64, i64 }, ptr %r3, i32 0, i32 1
+  %r5 = load i64, ptr %r4, !tbaa !19
+  %r6 = getelementptr inbounds { i32, [3 x i64] }, ptr %arg1, i32 0, i32 1
+  %r7 = getelementptr inbounds { ptr, i64, i64 }, ptr %r6, i32 0, i32 1
+  %r8 = load i64, ptr %r7, !tbaa !19
+  %r9 = icmp ne i64 %r5, %r8
+  br i1 %r9, label %if.cont.15, label %if.else.4
 
 if.else.4:
-  %r30 = load i64, ptr %r2
-  %r31 = load i64, ptr %r7
-  %r32 = icmp eq i64 %r30, %r31
-  br i1 %r32, label %if.then.9, label %if.else.10
+  store i64 0, ptr %r10, !tbaa !19
+  store i1 true, ptr %r11, !tbaa !19
+  br label %while.cond.5
 
-if.cont.5:
-  %r152 = phi i8 [ %r29, %match.cont.6 ], [ %r151, %if.cont.11 ]
-  ret void
+while.cond.5:
+  %r12 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4, !tbaa !8
+  %r13 = icmp ne i32 %r12, 0
+  br i1 %r13, label %gc.sp.slow.8, label %gc.sp.cont.9, !prof !10
 
-match.cont.6:
-  %r29 = phi i8 [ 0, %match.test.8 ]
-  br label %if.cont.5
+while.body.6:
+  %r18 = load i64, ptr %r10, !tbaa !19
+  %r19 = call fastcc i64 @std.bytes.bytesGet(ptr %arg0, i64 %r18)
+  %r20 = call fastcc i64 @std.bytes.bytesGet(ptr %arg1, i64 %r18)
+  %r21 = icmp ne i64 %r19, %r20
+  br i1 %r21, label %if.then.12, label %if.cont.14
 
-match.fail.7:
-  call void @sdr_match_fail()
-  unreachable
+while.end.7:
+  %r24 = load i1, ptr %r11, !tbaa !19
+  br label %if.cont.15
 
-match.test.8:
-  %r13 = extractvalue { ptr, ptr, ptr } %r12, 0
-  store ptr %r13, ptr %r14
-  %r15 = extractvalue { ptr, ptr, ptr } %r12, 1
-  store ptr %r15, ptr %r16
-  %r17 = load ptr, ptr %r16
-  %r18 = load i64, ptr %r17
-  store i64 %r18, ptr %r19
-  %r20 = load ptr, ptr %r14
-  %r21 = load ptr, ptr %r20
-  %r22 = load i64, ptr %r19
-  %r23 = load i64, ptr %r10
-  %r24 = trunc i64 %r23 to i8
-  %r25 = getelementptr i8, ptr %r21, i64 %r22
-  store i8 %r24, ptr %r25
-  %r26 = load ptr, ptr %r16
-  %r27 = load i64, ptr %r19
-  %r28 = add i64 %r27, 1
-  store i64 %r28, ptr %r26
-  br label %match.cont.6
+gc.sp.slow.8:
+  call void @gc_safepoint_slow()
+  br label %gc.sp.cont.9
 
-if.then.9:
-  %r33 = load { ptr, ptr, ptr }, ptr %r1
-  call void @std.buf.bufPushStr({ ptr, ptr, ptr } %r33, ptr @.str.10, ptr null)
-  br label %if.cont.11
+gc.sp.cont.9:
+  %r14 = load i1, ptr %r11, !tbaa !19
+  br i1 %r14, label %and.rhs.10, label %and.end.11
 
-if.else.10:
-  %r34 = load i64, ptr %r2
-  %r35 = icmp slt i64 %r34, 0
-  br i1 %r35, label %if.then.12, label %if.else.13
+and.rhs.10:
+  %r15 = load i64, ptr %r10, !tbaa !19
+  %r16 = icmp slt i64 %r15, %r5
+  br label %and.end.11
 
-if.cont.11:
-  %r151 = phi i8 [ 0, %if.then.9 ], [ %r150, %match.cont.33 ]
-  br label %if.cont.5
+and.end.11:
+  %r17 = phi i1 [ false, %gc.sp.cont.9 ], [ %r16, %and.rhs.10 ]
+  br i1 %r17, label %while.body.6, label %while.end.7
 
 if.then.12:
-  store i64 45, ptr %r36
-  %r37 = load { ptr, ptr, ptr }, ptr %r1
-  call void @std.buf.ensureExtra({ ptr, ptr, ptr } %r37, i64 1, ptr null)
-  %r38 = load { ptr, ptr, ptr }, ptr %r1
-  br label %match.test.17
-
-if.else.13:
-  %r58 = load i64, ptr %r2
+  store i1 false, ptr %r11, !tbaa !19
   br label %if.cont.14
 
 if.cont.14:
-  %r59 = phi i64 [ %r57, %match.cont.15 ], [ %r58, %if.else.13 ]
-  store i64 %r59, ptr %r60
-  store ptr %r60, ptr %r61
-  store ptr %r62, ptr %r63
-  store i64 0, ptr %r64
-  store ptr %r64, ptr %r65
-  br label %while.cond.18
-
-match.cont.15:
-  %r55 = phi i8 [ 0, %match.test.17 ]
-  %r56 = load i64, ptr %r2
-  %r57 = sub i64 0, %r56
-  br label %if.cont.14
-
-match.fail.16:
-  call void @sdr_match_fail()
-  unreachable
-
-match.test.17:
-  %r39 = extractvalue { ptr, ptr, ptr } %r38, 0
-  store ptr %r39, ptr %r40
-  %r41 = extractvalue { ptr, ptr, ptr } %r38, 1
-  store ptr %r41, ptr %r42
-  %r43 = load ptr, ptr %r42
-  %r44 = load i64, ptr %r43
-  store i64 %r44, ptr %r45
-  %r46 = load ptr, ptr %r40
-  %r47 = load ptr, ptr %r46
-  %r48 = load i64, ptr %r45
-  %r49 = load i64, ptr %r36
-  %r50 = trunc i64 %r49 to i8
-  %r51 = getelementptr i8, ptr %r47, i64 %r48
-  store i8 %r50, ptr %r51
-  %r52 = load ptr, ptr %r42
-  %r53 = load i64, ptr %r45
-  %r54 = add i64 %r53, 1
-  store i64 %r54, ptr %r52
-  br label %match.cont.15
-
-while.cond.18:
-  %r66 = load ptr, ptr %r61
-  %r67 = load i64, ptr %r66
-  %r68 = icmp sgt i64 %r67, 0
-  br i1 %r68, label %and.rhs.21, label %and.end.22
-
-while.body.19:
-  %r73 = load ptr, ptr %r61
-  %r74 = load i64, ptr %r73
-  store i64 %r74, ptr %r75
-  %r76 = load ptr, ptr %r65
-  %r77 = load i64, ptr %r76
-  store i64 %r77, ptr %r78
-  %r79 = load ptr, ptr %r63
-  %r80 = load i64, ptr %r78
-  %r81 = load i64, ptr %r75
-  %r82 = icmp eq i64 10, 0
-  br i1 %r82, label %rem.zero.23, label %rem.nonzero.24
-
-while.end.20:
-  %r102 = load ptr, ptr %r65
-  %r103 = load i64, ptr %r102
-  store i64 %r103, ptr %r104
-  %r105 = load { ptr, ptr, ptr }, ptr %r1
-  %r106 = load i64, ptr %r104
-  call void @std.buf.ensureExtra({ ptr, ptr, ptr } %r105, i64 %r106, ptr null)
-  %r107 = load { ptr, ptr, ptr }, ptr %r1
-  br label %match.test.35
-
-and.rhs.21:
-  %r69 = load ptr, ptr %r65
-  %r70 = load i64, ptr %r69
-  %r71 = icmp slt i64 %r70, 24
-  br label %and.end.22
-
-and.end.22:
-  %r72 = phi i1 [ false, %while.cond.18 ], [ %r71, %and.rhs.21 ]
-  br i1 %r72, label %while.body.19, label %while.end.20
-
-rem.zero.23:
-  call void @sdr_div_zero_fail()
-  unreachable
-
-rem.nonzero.24:
-  %r83 = icmp eq i64 %r81, -9223372036854775808
-  %r84 = icmp eq i64 10, -1
-  %r85 = and i1 %r83, %r84
-  br i1 %r85, label %rem.ov.25, label %rem.normal.26
-
-rem.ov.25:
-  br label %rem.done.27
-
-rem.normal.26:
-  %r86 = srem i64 %r81, 10
-  br label %rem.done.27
-
-rem.done.27:
-  %r87 = phi i64 [ 0, %rem.ov.25 ], [ %r86, %rem.normal.26 ]
-  %r88 = add i64 48, %r87
-  %r89 = trunc i64 %r88 to i8
-  %r90 = getelementptr i8, ptr %r79, i64 %r80
-  store i8 %r89, ptr %r90
-  %r91 = load ptr, ptr %r65
-  %r92 = load i64, ptr %r78
-  %r93 = add i64 %r92, 1
-  store i64 %r93, ptr %r91
-  %r94 = load ptr, ptr %r61
-  %r95 = load i64, ptr %r75
-  %r96 = icmp eq i64 10, 0
-  br i1 %r96, label %div.zero.28, label %div.nonzero.29
-
-div.zero.28:
-  call void @sdr_div_zero_fail()
-  unreachable
-
-div.nonzero.29:
-  %r97 = icmp eq i64 %r95, -9223372036854775808
-  %r98 = icmp eq i64 10, -1
-  %r99 = and i1 %r97, %r98
-  br i1 %r99, label %div.ov.30, label %div.normal.31
-
-div.ov.30:
-  br label %div.done.32
-
-div.normal.31:
-  %r100 = sdiv i64 %r95, 10
-  br label %div.done.32
-
-div.done.32:
-  %r101 = phi i64 [ -9223372036854775808, %div.ov.30 ], [ %r100, %div.normal.31 ]
-  store i64 %r101, ptr %r94
-  br label %while.cond.18
-
-match.cont.33:
-  %r150 = phi i8 [ 0, %while.end.38 ]
-  br label %if.cont.11
-
-match.fail.34:
-  call void @sdr_match_fail()
-  unreachable
-
-match.test.35:
-  %r108 = extractvalue { ptr, ptr, ptr } %r107, 0
-  store ptr %r108, ptr %r109
-  %r110 = extractvalue { ptr, ptr, ptr } %r107, 1
-  store ptr %r110, ptr %r111
-  %r112 = load ptr, ptr %r109
-  %r113 = load ptr, ptr %r112
-  store ptr %r113, ptr %r114
-  %r115 = load ptr, ptr %r111
-  %r116 = load i64, ptr %r115
-  %r117 = call ptr @__sdr_tlab_alloc_atomic(i64 16, i64 9, i64 8)
-  store i64 %r116, ptr %r117
-  store ptr %r117, ptr %r118
-  %r119 = load i64, ptr %r104
-  %r120 = sub i64 %r119, 1
-  store i64 %r120, ptr %r121
-  store ptr %r121, ptr %r122
-  br label %while.cond.36
-
-while.cond.36:
-  %r123 = load ptr, ptr %r122
-  %r124 = load i64, ptr %r123
-  %r125 = icmp sge i64 %r124, 0
-  br i1 %r125, label %while.body.37, label %while.end.38
-
-while.body.37:
-  %r126 = load ptr, ptr %r122
-  %r127 = load i64, ptr %r126
-  store i64 %r127, ptr %r128
-  %r129 = load ptr, ptr %r118
-  %r130 = load i64, ptr %r129
-  store i64 %r130, ptr %r131
-  %r132 = load ptr, ptr %r114
-  %r133 = load i64, ptr %r131
-  %r134 = load ptr, ptr %r63
-  %r135 = load i64, ptr %r128
-  %r136 = getelementptr i8, ptr %r134, i64 %r135
-  %r137 = load i8, ptr %r136
-  %r138 = zext i8 %r137 to i64
-  %r139 = trunc i64 %r138 to i8
-  %r140 = getelementptr i8, ptr %r132, i64 %r133
-  store i8 %r139, ptr %r140
-  %r141 = load ptr, ptr %r118
-  %r142 = load i64, ptr %r131
-  %r143 = add i64 %r142, 1
-  store i64 %r143, ptr %r141
-  %r144 = load ptr, ptr %r122
-  %r145 = load i64, ptr %r128
-  %r146 = sub i64 %r145, 1
-  store i64 %r146, ptr %r144
-  br label %while.cond.36
-
-while.end.38:
-  %r147 = load ptr, ptr %r111
-  %r148 = load ptr, ptr %r118
-  %r149 = load i64, ptr %r148
-  store i64 %r149, ptr %r147
-  br label %match.cont.33
-}
-
-define internal void @std.buf.bufPushLine({ ptr, ptr, ptr } %arg0, ptr %arg1, ptr %fvs) nounwind {
-entry:
-  %r1 = alloca { ptr, ptr, ptr }
-  %r2 = alloca ptr
-  %r7 = alloca i64
-  %r11 = alloca ptr
-  %r13 = alloca ptr
-  %r16 = alloca i64
-  store { ptr, ptr, ptr } %arg0, ptr %r1
-  store ptr %arg1, ptr %r2
-  %r3 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4
-  %r4 = icmp ne i32 %r3, 0
-  br i1 %r4, label %gc.sp.slow.1, label %gc.sp.cont.2
-
-gc.sp.slow.1:
-  call void @gc_safepoint_slow()
-  br label %gc.sp.cont.2
-
-gc.sp.cont.2:
-  %r5 = load { ptr, ptr, ptr }, ptr %r1
-  %r6 = load ptr, ptr %r2
-  call void @std.buf.bufPushStr({ ptr, ptr, ptr } %r5, ptr %r6, ptr null)
-  store i64 10, ptr %r7
-  %r8 = load { ptr, ptr, ptr }, ptr %r1
-  call void @std.buf.ensureExtra({ ptr, ptr, ptr } %r8, i64 1, ptr null)
-  %r9 = load { ptr, ptr, ptr }, ptr %r1
-  br label %match.test.5
-
-match.cont.3:
-  %r26 = phi i8 [ 0, %match.test.5 ]
-  ret void
-
-match.fail.4:
-  call void @sdr_match_fail()
-  unreachable
-
-match.test.5:
-  %r10 = extractvalue { ptr, ptr, ptr } %r9, 0
-  store ptr %r10, ptr %r11
-  %r12 = extractvalue { ptr, ptr, ptr } %r9, 1
-  store ptr %r12, ptr %r13
-  %r14 = load ptr, ptr %r13
-  %r15 = load i64, ptr %r14
-  store i64 %r15, ptr %r16
-  %r17 = load ptr, ptr %r11
-  %r18 = load ptr, ptr %r17
-  %r19 = load i64, ptr %r16
-  %r20 = load i64, ptr %r7
-  %r21 = trunc i64 %r20 to i8
-  %r22 = getelementptr i8, ptr %r18, i64 %r19
-  store i8 %r21, ptr %r22
-  %r23 = load ptr, ptr %r13
-  %r24 = load i64, ptr %r16
-  %r25 = add i64 %r24, 1
-  store i64 %r25, ptr %r23
-  br label %match.cont.3
-}
-
-define internal void @std.buf.bufPushPtr({ ptr, ptr, ptr } %arg0, ptr %arg1, i64 %arg2, ptr %fvs) nounwind {
-entry:
-  %r1 = alloca { ptr, ptr, ptr }
-  %r2 = alloca ptr
-  %r3 = alloca i64
-  %r12 = alloca ptr
-  %r14 = alloca ptr
-  %r17 = alloca i64
-  store { ptr, ptr, ptr } %arg0, ptr %r1
-  store ptr %arg1, ptr %r2
-  store i64 %arg2, ptr %r3
-  %r4 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4
-  %r5 = icmp ne i32 %r4, 0
-  br i1 %r5, label %gc.sp.slow.1, label %gc.sp.cont.2
-
-gc.sp.slow.1:
-  call void @gc_safepoint_slow()
-  br label %gc.sp.cont.2
-
-gc.sp.cont.2:
-  %r6 = load i64, ptr %r3
-  %r7 = icmp sgt i64 %r6, 0
-  br i1 %r7, label %if.then.3, label %if.else.4
-
-if.then.3:
-  %r8 = load { ptr, ptr, ptr }, ptr %r1
-  %r9 = load i64, ptr %r3
-  call void @std.buf.ensureExtra({ ptr, ptr, ptr } %r8, i64 %r9, ptr null)
-  %r10 = load { ptr, ptr, ptr }, ptr %r1
-  br label %match.test.8
-
-if.else.4:
-  br label %if.cont.5
-
-if.cont.5:
-  %r30 = phi i8 [ %r29, %match.cont.6 ], [ 0, %if.else.4 ]
-  ret void
-
-match.cont.6:
-  %r29 = phi i8 [ 0, %match.test.8 ]
-  br label %if.cont.5
-
-match.fail.7:
-  call void @sdr_match_fail()
-  unreachable
-
-match.test.8:
-  %r11 = extractvalue { ptr, ptr, ptr } %r10, 0
-  store ptr %r11, ptr %r12
-  %r13 = extractvalue { ptr, ptr, ptr } %r10, 1
-  store ptr %r13, ptr %r14
-  %r15 = load ptr, ptr %r14
-  %r16 = load i64, ptr %r15
-  store i64 %r16, ptr %r17
-  %r18 = load ptr, ptr %r12
-  %r19 = load ptr, ptr %r18
-  %r20 = load i64, ptr %r17
-  %r21 = load ptr, ptr %r2
-  %r22 = load i64, ptr %r3
-  %r23 = getelementptr i8, ptr %r19, i64 %r20
-  %r24 = getelementptr i8, ptr %r21, i64 0
-  call void @llvm.memmove.p0.p0.i64(ptr %r23, ptr %r24, i64 %r22, i1 false)
-  %r25 = load ptr, ptr %r14
-  %r26 = load i64, ptr %r17
-  %r27 = load i64, ptr %r3
-  %r28 = add i64 %r26, %r27
-  store i64 %r28, ptr %r25
-  br label %match.cont.6
-}
-
-define internal void @std.buf.bufPushStr({ ptr, ptr, ptr } %arg0, ptr %arg1, ptr %fvs) nounwind {
-entry:
-  %r1 = alloca { ptr, ptr, ptr }
-  %r2 = alloca ptr
-  %r7 = alloca i64
-  %r14 = alloca ptr
-  %r16 = alloca ptr
-  %r19 = alloca i64
-  store { ptr, ptr, ptr } %arg0, ptr %r1
-  store ptr %arg1, ptr %r2
-  %r3 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4
-  %r4 = icmp ne i32 %r3, 0
-  br i1 %r4, label %gc.sp.slow.1, label %gc.sp.cont.2
-
-gc.sp.slow.1:
-  call void @gc_safepoint_slow()
-  br label %gc.sp.cont.2
-
-gc.sp.cont.2:
-  %r5 = load ptr, ptr %r2
-  %r6 = load i64, ptr %r5
-  store i64 %r6, ptr %r7
-  %r8 = load i64, ptr %r7
-  %r9 = icmp sgt i64 %r8, 0
-  br i1 %r9, label %if.then.3, label %if.else.4
-
-if.then.3:
-  %r10 = load { ptr, ptr, ptr }, ptr %r1
-  %r11 = load i64, ptr %r7
-  call void @std.buf.ensureExtra({ ptr, ptr, ptr } %r10, i64 %r11, ptr null)
-  %r12 = load { ptr, ptr, ptr }, ptr %r1
-  br label %match.test.8
-
-if.else.4:
-  br label %if.cont.5
-
-if.cont.5:
-  %r32 = phi i8 [ %r31, %match.cont.6 ], [ 0, %if.else.4 ]
-  ret void
-
-match.cont.6:
-  %r31 = phi i8 [ 0, %match.test.8 ]
-  br label %if.cont.5
-
-match.fail.7:
-  call void @sdr_match_fail()
-  unreachable
-
-match.test.8:
-  %r13 = extractvalue { ptr, ptr, ptr } %r12, 0
-  store ptr %r13, ptr %r14
-  %r15 = extractvalue { ptr, ptr, ptr } %r12, 1
-  store ptr %r15, ptr %r16
-  %r17 = load ptr, ptr %r16
-  %r18 = load i64, ptr %r17
-  store i64 %r18, ptr %r19
-  %r20 = load ptr, ptr %r14
-  %r21 = load ptr, ptr %r20
-  %r22 = load i64, ptr %r19
-  %r23 = load ptr, ptr %r2
-  %r24 = load i64, ptr %r7
-  %r25 = getelementptr i8, ptr %r23, i64 8
-  %r26 = getelementptr i8, ptr %r21, i64 %r22
-  call void @llvm.memcpy.p0.p0.i64(ptr %r26, ptr %r25, i64 %r24, i1 false)
-  %r27 = load ptr, ptr %r16
-  %r28 = load i64, ptr %r19
-  %r29 = load i64, ptr %r7
-  %r30 = add i64 %r28, %r29
-  store i64 %r30, ptr %r27
-  br label %match.cont.6
-}
-
-define internal { ptr, i64 } @std.buf.bufToBytes({ ptr, ptr, ptr } %arg0, ptr %fvs) nounwind {
-entry:
-  %r1 = alloca { ptr, ptr, ptr }
-  %r6 = alloca ptr
-  %r8 = alloca ptr
-  %r11 = alloca i64
-  %r14 = alloca { ptr, i64 }
-  %r19 = alloca ptr
-  %r20 = alloca ptr
-  %r21 = alloca { ptr, { i64, ptr } }
-  store { ptr, ptr, ptr } %arg0, ptr %r1
-  %r2 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4
-  %r3 = icmp ne i32 %r2, 0
-  br i1 %r3, label %gc.sp.slow.1, label %gc.sp.cont.2
-
-gc.sp.slow.1:
-  call void @gc_safepoint_slow()
-  br label %gc.sp.cont.2
-
-gc.sp.cont.2:
-  %r4 = load { ptr, ptr, ptr }, ptr %r1
-  br label %match.test.5
-
-match.cont.3:
-  %r32 = phi { ptr, i64 } [ %r31, %if.cont.8 ]
-  ret { ptr, i64 } %r32
-
-match.fail.4:
-  call void @sdr_match_fail()
-  unreachable
-
-match.test.5:
-  %r5 = extractvalue { ptr, ptr, ptr } %r4, 0
-  store ptr %r5, ptr %r6
-  %r7 = extractvalue { ptr, ptr, ptr } %r4, 1
-  store ptr %r7, ptr %r8
-  %r9 = load ptr, ptr %r8
-  %r10 = load i64, ptr %r9
-  store i64 %r10, ptr %r11
-  %r12 = load i64, ptr %r11
-  %r13 = call { ptr, i64 } @std.bytes.bytesNew(i64 %r12, ptr null)
-  store { ptr, i64 } %r13, ptr %r14
-  %r15 = load i64, ptr %r11
-  %r16 = icmp sgt i64 %r15, 0
-  br i1 %r16, label %if.then.6, label %if.else.7
-
-if.then.6:
-  %r17 = load ptr, ptr %r6
-  %r18 = load ptr, ptr %r17
-  store ptr %r18, ptr %r19
-  store ptr %r21, ptr %r20
-  %r22 = getelementptr inbounds { ptr, { i64, ptr } }, ptr %r21, i32 0, i32 0
-  store ptr @std.buf.bufToBytes.inner.closure..tmp12, ptr %r22
-  %r23 = getelementptr inbounds { ptr, { i64, ptr } }, ptr %r21, i32 0, i32 1
-  %r24 = load i64, ptr %r11
-  %r25 = getelementptr inbounds { i64, ptr }, ptr %r23, i32 0, i32 0
-  store i64 %r24, ptr %r25
-  %r26 = load ptr, ptr %r19
-  %r27 = getelementptr inbounds { i64, ptr }, ptr %r23, i32 0, i32 1
-  store ptr %r26, ptr %r27
-  %r28 = load { ptr, i64 }, ptr %r14
-  %r29 = load ptr, ptr %r20
-  call void @"std.bytes.bytesWithPtr_$V$"({ ptr, i64 } %r28, ptr %r29, ptr null)
-  br label %if.cont.8
-
-if.else.7:
-  br label %if.cont.8
-
-if.cont.8:
-  %r30 = phi i8 [ 0, %if.then.6 ], [ 0, %if.else.7 ]
-  %r31 = load { ptr, i64 }, ptr %r14
-  br label %match.cont.3
-}
-
-define internal void @std.buf.bufToBytes.inner.closure..tmp12(ptr %arg0, i64 %arg1, ptr %fvs) nounwind {
-entry:
-  %r1 = alloca ptr
-  %r2 = alloca i64
-  %r3 = alloca i64
-  %r6 = alloca ptr
-  store ptr %arg0, ptr %r1
-  store i64 %arg1, ptr %r2
-  %r4 = getelementptr inbounds { i64, ptr }, ptr %fvs, i32 0, i32 0
-  %r5 = load i64, ptr %r4
-  store i64 %r5, ptr %r3
-  %r7 = getelementptr inbounds { i64, ptr }, ptr %fvs, i32 0, i32 1
-  %r8 = load ptr, ptr %r7
-  store ptr %r8, ptr %r6
-  %r9 = load ptr, ptr %r1
-  %r10 = load ptr, ptr %r6
-  %r11 = load i64, ptr %r3
-  %r12 = getelementptr i8, ptr %r9, i64 0
-  %r13 = getelementptr i8, ptr %r10, i64 0
-  call void @llvm.memmove.p0.p0.i64(ptr %r12, ptr %r13, i64 %r11, i1 false)
-  ret void
-}
-
-define internal ptr @std.buf.bufToString({ ptr, ptr, ptr } %arg0, ptr %fvs) nounwind {
-entry:
-  %r1 = alloca { ptr, ptr, ptr }
-  %r4 = alloca ptr
-  %r6 = alloca ptr
-  store { ptr, ptr, ptr } %arg0, ptr %r1
-  %r2 = load { ptr, ptr, ptr }, ptr %r1
-  br label %match.test.3
-
-match.cont.1:
-  %r15 = phi ptr [ %r12, %match.test.3 ]
-  ret ptr %r15
-
-match.fail.2:
-  call void @sdr_match_fail()
-  unreachable
-
-match.test.3:
-  %r3 = extractvalue { ptr, ptr, ptr } %r2, 0
-  store ptr %r3, ptr %r4
-  %r5 = extractvalue { ptr, ptr, ptr } %r2, 1
-  store ptr %r5, ptr %r6
-  %r7 = load ptr, ptr %r4
-  %r8 = load ptr, ptr %r7
-  %r9 = load ptr, ptr %r6
-  %r10 = load i64, ptr %r9
-  %r11 = add i64 %r10, 9
-  %r12 = call ptr @gc_alloc_atomic_uninit(i64 %r11)
-  store i64 %r10, ptr %r12
-  %r13 = getelementptr i8, ptr %r12, i64 8
-  call void @llvm.memcpy.p0.p0.i64(ptr %r13, ptr %r8, i64 %r10, i1 false)
-  %r14 = getelementptr i8, ptr %r13, i64 %r10
-  store i8 0, ptr %r14
-  br label %match.cont.1
-}
-
-define internal { ptr, ptr, ptr } @std.buf.bufWithCap(i64 %arg0, ptr %fvs) nounwind {
-entry:
-  %r1 = alloca i64
-  %r6 = alloca i64
-  %r10 = alloca ptr
-  %r12 = alloca ptr
-  %r15 = alloca ptr
-  store i64 %arg0, ptr %r1
-  %r2 = load i64, ptr %r1
-  %r3 = icmp slt i64 %r2, 32
-  br i1 %r3, label %if.then.1, label %if.else.2
-
-if.then.1:
-  br label %if.cont.3
-
-if.else.2:
-  %r4 = load i64, ptr %r1
-  br label %if.cont.3
-
-if.cont.3:
-  %r5 = phi i64 [ 32, %if.then.1 ], [ %r4, %if.else.2 ]
-  store i64 %r5, ptr %r6
-  %r7 = load i64, ptr %r6
-  %r8 = call ptr @gc_alloc_atomic_uninit(i64 %r7)
-  %r9 = call ptr @__sdr_tlab_alloc_masked(i64 16, i64 16777228, i64 8, i64 1)
-  store ptr %r8, ptr %r9
-  store ptr %r9, ptr %r10
-  %r11 = call ptr @__sdr_tlab_alloc_atomic(i64 16, i64 9, i64 8)
-  store i64 0, ptr %r11
-  store ptr %r11, ptr %r12
-  %r13 = load i64, ptr %r6
-  %r14 = call ptr @__sdr_tlab_alloc_atomic(i64 16, i64 9, i64 8)
-  store i64 %r13, ptr %r14
-  store ptr %r14, ptr %r15
-  %r16 = load ptr, ptr %r10
-  %r17 = load ptr, ptr %r12
-  %r18 = load ptr, ptr %r15
-  %r19 = insertvalue { ptr, ptr, ptr } undef, ptr %r16, 0
-  %r20 = insertvalue { ptr, ptr, ptr } %r19, ptr %r17, 1
-  %r21 = insertvalue { ptr, ptr, ptr } %r20, ptr %r18, 2
-  ret { ptr, ptr, ptr } %r21
-}
-
-define internal void @std.buf.ensureExtra({ ptr, ptr, ptr } %arg0, i64 %arg1, ptr %fvs) nounwind {
-entry:
-  %r1 = alloca { ptr, ptr, ptr }
-  %r2 = alloca i64
-  %r7 = alloca ptr
-  %r9 = alloca ptr
-  %r11 = alloca ptr
-  %r14 = alloca i64
-  %r17 = alloca i64
-  %r21 = alloca i64
-  %r29 = alloca i64
-  %r46 = alloca i64
-  %r57 = alloca i64
-  %r59 = alloca i64
-  %r60 = alloca ptr
-  %r67 = alloca i64
-  %r78 = alloca i64
-  %r81 = alloca ptr
-  store { ptr, ptr, ptr } %arg0, ptr %r1
-  store i64 %arg1, ptr %r2
-  %r3 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4
-  %r4 = icmp ne i32 %r3, 0
-  br i1 %r4, label %gc.sp.slow.1, label %gc.sp.cont.2
-
-gc.sp.slow.1:
-  call void @gc_safepoint_slow()
-  br label %gc.sp.cont.2
-
-gc.sp.cont.2:
-  %r5 = load { ptr, ptr, ptr }, ptr %r1
-  br label %match.test.5
-
-match.cont.3:
-  %r101 = phi i8 [ %r100, %if.cont.15 ]
-  ret void
-
-match.fail.4:
-  call void @sdr_match_fail()
-  unreachable
-
-match.test.5:
-  %r6 = extractvalue { ptr, ptr, ptr } %r5, 0
-  store ptr %r6, ptr %r7
-  %r8 = extractvalue { ptr, ptr, ptr } %r5, 1
-  store ptr %r8, ptr %r9
-  %r10 = extractvalue { ptr, ptr, ptr } %r5, 2
-  store ptr %r10, ptr %r11
-  %r12 = load ptr, ptr %r9
-  %r13 = load i64, ptr %r12
-  store i64 %r13, ptr %r14
-  %r15 = load ptr, ptr %r11
-  %r16 = load i64, ptr %r15
-  store i64 %r16, ptr %r17
-  %r18 = and i64 62, 63
-  %r19 = shl i64 1, %r18
-  %r20 = sub i64 %r19, 1
-  store i64 %r20, ptr %r21
-  %r22 = load i64, ptr %r21
-  %r23 = icmp eq i64 2, 0
-  br i1 %r23, label %div.zero.6, label %div.nonzero.7
-
-div.zero.6:
-  call void @sdr_div_zero_fail()
-  unreachable
-
-div.nonzero.7:
-  %r24 = icmp eq i64 %r22, -9223372036854775808
-  %r25 = icmp eq i64 2, -1
-  %r26 = and i1 %r24, %r25
-  br i1 %r26, label %div.ov.8, label %div.normal.9
-
-div.ov.8:
-  br label %div.done.10
-
-div.normal.9:
-  %r27 = sdiv i64 %r22, 2
-  br label %div.done.10
-
-div.done.10:
-  %r28 = phi i64 [ -9223372036854775808, %div.ov.8 ], [ %r27, %div.normal.9 ]
-  store i64 %r28, ptr %r29
-  %r30 = load i64, ptr %r2
-  %r31 = icmp slt i64 %r30, 0
-  br i1 %r31, label %or.end.12, label %or.rhs.11
-
-or.rhs.11:
-  %r32 = load i64, ptr %r2
-  %r33 = load i64, ptr %r21
-  %r34 = load i64, ptr %r14
-  %r35 = sub i64 %r33, %r34
-  %r36 = icmp sgt i64 %r32, %r35
-  br label %or.end.12
-
-or.end.12:
-  %r37 = phi i1 [ true, %div.done.10 ], [ %r36, %or.rhs.11 ]
-  br i1 %r37, label %if.then.13, label %if.else.14
-
-if.then.13:
-  call void @sdr_panic_len(ptr @.str.11)
-  unreachable
-
-if.else.14:
-  %r38 = load i64, ptr %r14
-  %r39 = load i64, ptr %r2
-  %r40 = add i64 %r38, %r39
-  %r41 = load i64, ptr %r17
-  %r42 = icmp sgt i64 %r40, %r41
-  br i1 %r42, label %if.then.17, label %if.else.18
+  %r22 = phi i8 [ 0, %if.then.12 ], [ 0, %while.body.6 ]
+  %r23 = add i64 %r18, 1
+  store i64 %r23, ptr %r10, !tbaa !19
+  br label %while.cond.5
 
 if.cont.15:
-  %r100 = phi i8 [ 0, %panic.after.16 ], [ %r99, %if.cont.19 ]
-  br label %match.cont.3
-
-panic.after.16:
-  br label %if.cont.15
-
-if.then.17:
-  %r43 = load i64, ptr %r14
-  %r44 = load i64, ptr %r2
-  %r45 = add i64 %r43, %r44
-  store i64 %r45, ptr %r46
-  %r47 = load i64, ptr %r17
-  %r48 = icmp slt i64 %r47, 32
-  br i1 %r48, label %if.then.20, label %if.else.21
-
-if.else.18:
-  br label %if.cont.19
-
-if.cont.19:
-  %r99 = phi i8 [ 0, %wb.done.36 ], [ 0, %if.else.18 ]
-  br label %if.cont.15
-
-if.then.20:
-  br label %if.cont.22
-
-if.else.21:
-  %r49 = load i64, ptr %r17
-  %r50 = load i64, ptr %r29
-  %r51 = icmp sge i64 %r49, %r50
-  br i1 %r51, label %if.then.23, label %if.else.24
-
-if.cont.22:
-  %r56 = phi i64 [ 32, %if.then.20 ], [ %r55, %if.cont.25 ]
-  store i64 %r56, ptr %r57
-  %r58 = load i64, ptr %r57
-  store i64 %r58, ptr %r59
-  store ptr %r59, ptr %r60
-  br label %while.cond.26
-
-if.then.23:
-  %r52 = load i64, ptr %r21
-  br label %if.cont.25
-
-if.else.24:
-  %r53 = load i64, ptr %r17
-  %r54 = mul i64 %r53, 2
-  br label %if.cont.25
-
-if.cont.25:
-  %r55 = phi i64 [ %r52, %if.then.23 ], [ %r54, %if.else.24 ]
-  br label %if.cont.22
-
-while.cond.26:
-  %r61 = load ptr, ptr %r60
-  %r62 = load i64, ptr %r61
-  %r63 = load i64, ptr %r46
-  %r64 = icmp slt i64 %r62, %r63
-  br i1 %r64, label %while.body.27, label %while.end.28
-
-while.body.27:
-  %r65 = load ptr, ptr %r60
-  %r66 = load i64, ptr %r65
-  store i64 %r66, ptr %r67
-  %r68 = load ptr, ptr %r60
-  %r69 = load i64, ptr %r67
-  %r70 = load i64, ptr %r29
-  %r71 = icmp sge i64 %r69, %r70
-  br i1 %r71, label %if.then.29, label %if.else.30
-
-while.end.28:
-  %r76 = load ptr, ptr %r60
-  %r77 = load i64, ptr %r76
-  store i64 %r77, ptr %r78
-  %r79 = load i64, ptr %r78
-  %r80 = call ptr @gc_alloc_atomic_uninit(i64 %r79)
-  store ptr %r80, ptr %r81
-  %r82 = load i64, ptr %r14
-  %r83 = icmp sgt i64 %r82, 0
-  br i1 %r83, label %if.then.32, label %if.else.33
-
-if.then.29:
-  %r72 = load i64, ptr %r21
-  br label %if.cont.31
-
-if.else.30:
-  %r73 = load i64, ptr %r67
-  %r74 = mul i64 %r73, 2
-  br label %if.cont.31
-
-if.cont.31:
-  %r75 = phi i64 [ %r72, %if.then.29 ], [ %r74, %if.else.30 ]
-  store i64 %r75, ptr %r68
-  br label %while.cond.26
-
-if.then.32:
-  %r84 = load ptr, ptr %r81
-  %r85 = load ptr, ptr %r7
-  %r86 = load ptr, ptr %r85
-  %r87 = load i64, ptr %r14
-  %r88 = getelementptr i8, ptr %r84, i64 0
-  %r89 = getelementptr i8, ptr %r86, i64 0
-  call void @llvm.memmove.p0.p0.i64(ptr %r88, ptr %r89, i64 %r87, i1 false)
-  br label %if.cont.34
-
-if.else.33:
-  br label %if.cont.34
-
-if.cont.34:
-  %r90 = phi i8 [ 0, %if.then.32 ], [ 0, %if.else.33 ]
-  %r91 = load ptr, ptr %r7
-  %r92 = load ptr, ptr %r81
-  store ptr %r92, ptr %r91
-  %r93 = getelementptr i8, ptr %r91, i64 -8
-  %r94 = load atomic i64, ptr %r93 monotonic, align 8
-  %r95 = and i64 %r94, 8388610
-  %r96 = icmp eq i64 %r95, 8388608
-  br i1 %r96, label %wb.slow.35, label %wb.done.36
-
-wb.slow.35:
-  call void @gc_write_barrier(ptr %r91)
-  br label %wb.done.36
-
-wb.done.36:
-  %r97 = load ptr, ptr %r11
-  %r98 = load i64, ptr %r78
-  store i64 %r98, ptr %r97
-  br label %if.cont.19
+  %r25 = phi i1 [ false, %gc.sp.cont.2 ], [ %r24, %while.end.7 ]
+  ret i1 %r25
 }
 
-define internal void @std.bytes.bytesCopy({ ptr, i64 } %arg0, i64 %arg1, { ptr, i64 } %arg2, i64 %arg3, i64 %arg4, ptr %fvs) nounwind {
+define internal fastcc noundef i64 @countPrimesInBucket(i64 noundef %arg0, i64 noundef %arg1) nounwind {
 entry:
-  %r1 = alloca { ptr, i64 }
-  %r2 = alloca i64
-  %r3 = alloca { ptr, i64 }
-  %r4 = alloca i64
-  %r5 = alloca i64
-  %r14 = alloca ptr
-  %r16 = alloca i64
-  %r19 = alloca ptr
-  %r21 = alloca i64
-  store { ptr, i64 } %arg0, ptr %r1
-  store i64 %arg1, ptr %r2
-  store { ptr, i64 } %arg2, ptr %r3
-  store i64 %arg3, ptr %r4
-  store i64 %arg4, ptr %r5
-  %r6 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4
-  %r7 = icmp ne i32 %r6, 0
-  br i1 %r7, label %gc.sp.slow.1, label %gc.sp.cont.2
+  %r3 = alloca i64, align 8
+  %r4 = alloca i64, align 8
+  %r1 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4, !tbaa !8
+  %r2 = icmp ne i32 %r1, 0
+  br i1 %r2, label %gc.sp.slow.1, label %gc.sp.cont.2, !prof !10
 
 gc.sp.slow.1:
   call void @gc_safepoint_slow()
   br label %gc.sp.cont.2
 
 gc.sp.cont.2:
-  %r8 = load { ptr, i64 }, ptr %r1
-  %r9 = insertvalue { { ptr, i64 }, { ptr, i64 } } undef, { ptr, i64 } %r8, 0
-  %r10 = load { ptr, i64 }, ptr %r3
-  %r11 = insertvalue { { ptr, i64 }, { ptr, i64 } } %r9, { ptr, i64 } %r10, 1
-  br label %match.test.5
-
-match.cont.3:
-  %r53 = phi i8 [ %r52, %if.cont.16 ]
-  ret void
-
-match.fail.4:
-  call void @sdr_match_fail()
-  unreachable
-
-match.test.5:
-  %r12 = extractvalue { { ptr, i64 }, { ptr, i64 } } %r11, 0
-  %r13 = extractvalue { ptr, i64 } %r12, 0
-  store ptr %r13, ptr %r14
-  %r15 = extractvalue { ptr, i64 } %r12, 1
-  store i64 %r15, ptr %r16
-  %r17 = extractvalue { { ptr, i64 }, { ptr, i64 } } %r11, 1
-  %r18 = extractvalue { ptr, i64 } %r17, 0
-  store ptr %r18, ptr %r19
-  %r20 = extractvalue { ptr, i64 } %r17, 1
-  store i64 %r20, ptr %r21
-  %r22 = load i64, ptr %r5
-  %r23 = icmp slt i64 %r22, 0
-  br i1 %r23, label %or.end.7, label %or.rhs.6
-
-or.rhs.6:
-  %r24 = load i64, ptr %r2
-  %r25 = icmp slt i64 %r24, 0
-  br label %or.end.7
-
-or.end.7:
-  %r26 = phi i1 [ true, %match.test.5 ], [ %r25, %or.rhs.6 ]
-  br i1 %r26, label %or.end.9, label %or.rhs.8
-
-or.rhs.8:
-  %r27 = load i64, ptr %r4
-  %r28 = icmp slt i64 %r27, 0
-  br label %or.end.9
-
-or.end.9:
-  %r29 = phi i1 [ true, %or.end.7 ], [ %r28, %or.rhs.8 ]
-  br i1 %r29, label %or.end.11, label %or.rhs.10
-
-or.rhs.10:
-  %r30 = load i64, ptr %r2
-  %r31 = load i64, ptr %r16
-  %r32 = load i64, ptr %r5
-  %r33 = sub i64 %r31, %r32
-  %r34 = icmp sgt i64 %r30, %r33
-  br label %or.end.11
-
-or.end.11:
-  %r35 = phi i1 [ true, %or.end.9 ], [ %r34, %or.rhs.10 ]
-  br i1 %r35, label %or.end.13, label %or.rhs.12
-
-or.rhs.12:
-  %r36 = load i64, ptr %r4
-  %r37 = load i64, ptr %r21
-  %r38 = load i64, ptr %r5
-  %r39 = sub i64 %r37, %r38
-  %r40 = icmp sgt i64 %r36, %r39
-  br label %or.end.13
-
-or.end.13:
-  %r41 = phi i1 [ true, %or.end.11 ], [ %r40, %or.rhs.12 ]
-  br i1 %r41, label %if.then.14, label %if.else.15
-
-if.then.14:
-  call void @sdr_panic_len(ptr @.str.12)
-  unreachable
-
-if.else.15:
-  %r42 = load i64, ptr %r5
-  %r43 = icmp sgt i64 %r42, 0
-  br i1 %r43, label %if.then.18, label %if.else.19
-
-if.cont.16:
-  %r52 = phi i8 [ 0, %panic.after.17 ], [ %r51, %if.cont.20 ]
-  br label %match.cont.3
-
-panic.after.17:
-  br label %if.cont.16
-
-if.then.18:
-  %r44 = load ptr, ptr %r14
-  %r45 = load i64, ptr %r2
-  %r46 = load ptr, ptr %r19
-  %r47 = load i64, ptr %r4
-  %r48 = load i64, ptr %r5
-  %r49 = getelementptr i8, ptr %r44, i64 %r45
-  %r50 = getelementptr i8, ptr %r46, i64 %r47
-  call void @llvm.memmove.p0.p0.i64(ptr %r49, ptr %r50, i64 %r48, i1 false)
-  br label %if.cont.20
-
-if.else.19:
-  br label %if.cont.20
-
-if.cont.20:
-  %r51 = phi i8 [ 0, %if.then.18 ], [ 0, %if.else.19 ]
-  br label %if.cont.16
-}
-
-define internal { ptr, i64 } @std.bytes.bytesFromString(ptr %arg0, ptr %fvs) nounwind {
-entry:
-  %r1 = alloca ptr
-  %r4 = alloca i64
-  %r8 = alloca ptr
-  %r14 = alloca ptr
-  store ptr %arg0, ptr %r1
-  %r2 = load ptr, ptr %r1
-  %r3 = load i64, ptr %r2
-  store i64 %r3, ptr %r4
-  %r5 = load i64, ptr %r4
-  %r6 = icmp eq i64 %r5, 0
-  br i1 %r6, label %if.then.1, label %if.else.2
-
-if.then.1:
-  %r7 = call ptr @gc_alloc_atomic_uninit(i64 1)
-  store ptr %r7, ptr %r8
-  %r9 = load ptr, ptr %r8
-  %r10 = insertvalue { ptr, i64 } undef, ptr %r9, 0
-  %r11 = insertvalue { ptr, i64 } %r10, i64 0, 1
-  br label %if.cont.3
-
-if.else.2:
-  %r12 = load i64, ptr %r4
-  %r13 = call ptr @gc_alloc_atomic_uninit(i64 %r12)
-  store ptr %r13, ptr %r14
-  %r15 = load ptr, ptr %r14
-  %r16 = load ptr, ptr %r1
-  %r17 = load i64, ptr %r4
-  %r18 = getelementptr i8, ptr %r16, i64 8
-  %r19 = getelementptr i8, ptr %r15, i64 0
-  call void @llvm.memcpy.p0.p0.i64(ptr %r19, ptr %r18, i64 %r17, i1 false)
-  %r20 = load ptr, ptr %r14
-  %r21 = load i64, ptr %r4
-  %r22 = insertvalue { ptr, i64 } undef, ptr %r20, 0
-  %r23 = insertvalue { ptr, i64 } %r22, i64 %r21, 1
-  br label %if.cont.3
-
-if.cont.3:
-  %r24 = phi { ptr, i64 } [ %r11, %if.then.1 ], [ %r23, %if.else.2 ]
-  ret { ptr, i64 } %r24
-}
-
-define internal i64 @std.bytes.bytesGet({ ptr, i64 } %arg0, i64 %arg1, ptr %fvs) nounwind {
-entry:
-  %r1 = alloca { ptr, i64 }
-  %r2 = alloca i64
-  %r7 = alloca ptr
-  %r9 = alloca i64
-  store { ptr, i64 } %arg0, ptr %r1
-  store i64 %arg1, ptr %r2
-  %r3 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4
-  %r4 = icmp ne i32 %r3, 0
-  br i1 %r4, label %gc.sp.slow.1, label %gc.sp.cont.2
-
-gc.sp.slow.1:
-  call void @gc_safepoint_slow()
-  br label %gc.sp.cont.2
-
-gc.sp.cont.2:
-  %r5 = load { ptr, i64 }, ptr %r1
-  br label %match.test.5
-
-match.cont.3:
-  %r23 = phi i64 [ %r22, %if.cont.10 ]
-  ret i64 %r23
-
-match.fail.4:
-  call void @sdr_match_fail()
-  unreachable
-
-match.test.5:
-  %r6 = extractvalue { ptr, i64 } %r5, 0
-  store ptr %r6, ptr %r7
-  %r8 = extractvalue { ptr, i64 } %r5, 1
-  store i64 %r8, ptr %r9
-  %r10 = load i64, ptr %r2
-  %r11 = icmp slt i64 %r10, 0
-  br i1 %r11, label %or.end.7, label %or.rhs.6
-
-or.rhs.6:
-  %r12 = load i64, ptr %r2
-  %r13 = load i64, ptr %r9
-  %r14 = icmp sge i64 %r12, %r13
-  br label %or.end.7
-
-or.end.7:
-  %r15 = phi i1 [ true, %match.test.5 ], [ %r14, %or.rhs.6 ]
-  br i1 %r15, label %if.then.8, label %if.else.9
-
-if.then.8:
-  call void @sdr_panic_len(ptr @.str.13)
-  unreachable
-
-if.else.9:
-  %r16 = load ptr, ptr %r7
-  %r17 = load i64, ptr %r2
-  %r18 = getelementptr i8, ptr %r16, i64 %r17
-  %r19 = load i8, ptr %r18
-  %r20 = zext i8 %r19 to i64
-  %r21 = and i64 %r20, 255
-  br label %if.cont.10
-
-if.cont.10:
-  %r22 = phi i64 [ 0, %panic.after.11 ], [ %r21, %if.else.9 ]
-  br label %match.cont.3
-
-panic.after.11:
-  br label %if.cont.10
-}
-
-define internal i64 @std.bytes.bytesLen({ ptr, i64 } %arg0, ptr %fvs) nounwind {
-entry:
-  %r1 = alloca { ptr, i64 }
-  %r4 = alloca i64
-  store { ptr, i64 } %arg0, ptr %r1
-  %r2 = load { ptr, i64 }, ptr %r1
-  br label %match.test.3
-
-match.cont.1:
-  %r6 = phi i64 [ %r5, %match.test.3 ]
-  ret i64 %r6
-
-match.fail.2:
-  call void @sdr_match_fail()
-  unreachable
-
-match.test.3:
-  %r3 = extractvalue { ptr, i64 } %r2, 1
-  store i64 %r3, ptr %r4
-  %r5 = load i64, ptr %r4
-  br label %match.cont.1
-}
-
-define internal { ptr, i64 } @std.bytes.bytesNew(i64 %arg0, ptr %fvs) nounwind {
-entry:
-  %r1 = alloca i64
-  %r9 = alloca ptr
-  %r15 = alloca ptr
-  %r16 = alloca i64
-  %r17 = alloca ptr
-  %r24 = alloca i64
-  store i64 %arg0, ptr %r1
-  %r2 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4
-  %r3 = icmp ne i32 %r2, 0
-  br i1 %r3, label %gc.sp.slow.1, label %gc.sp.cont.2
-
-gc.sp.slow.1:
-  call void @gc_safepoint_slow()
-  br label %gc.sp.cont.2
-
-gc.sp.cont.2:
-  %r4 = load i64, ptr %r1
-  %r5 = icmp slt i64 %r4, 0
-  br i1 %r5, label %if.then.3, label %if.else.4
-
-if.then.3:
-  call void @sdr_panic_len(ptr @.str.14)
-  unreachable
-
-if.else.4:
-  %r6 = load i64, ptr %r1
-  %r7 = icmp eq i64 %r6, 0
-  br i1 %r7, label %if.then.7, label %if.else.8
-
-if.cont.5:
-  %r37 = phi { ptr, i64 } [ zeroinitializer, %panic.after.6 ], [ %r36, %if.cont.9 ]
-  ret { ptr, i64 } %r37
-
-panic.after.6:
-  br label %if.cont.5
-
-if.then.7:
-  %r8 = call ptr @gc_alloc_atomic_uninit(i64 1)
-  store ptr %r8, ptr %r9
-  %r10 = load ptr, ptr %r9
-  %r11 = insertvalue { ptr, i64 } undef, ptr %r10, 0
-  %r12 = insertvalue { ptr, i64 } %r11, i64 0, 1
-  br label %if.cont.9
-
-if.else.8:
-  %r13 = load i64, ptr %r1
-  %r14 = call ptr @gc_alloc_atomic_uninit(i64 %r13)
-  store ptr %r14, ptr %r15
-  store i64 0, ptr %r16
-  store ptr %r16, ptr %r17
-  br label %while.cond.10
-
-if.cont.9:
-  %r36 = phi { ptr, i64 } [ %r12, %if.then.7 ], [ %r35, %while.end.12 ]
-  br label %if.cont.5
-
-while.cond.10:
-  %r18 = load ptr, ptr %r17
-  %r19 = load i64, ptr %r18
-  %r20 = load i64, ptr %r1
-  %r21 = icmp slt i64 %r19, %r20
-  br i1 %r21, label %while.body.11, label %while.end.12
-
-while.body.11:
-  %r22 = load ptr, ptr %r17
-  %r23 = load i64, ptr %r22
-  store i64 %r23, ptr %r24
-  %r25 = load ptr, ptr %r15
-  %r26 = load i64, ptr %r24
-  %r27 = trunc i64 0 to i8
-  %r28 = getelementptr i8, ptr %r25, i64 %r26
-  store i8 %r27, ptr %r28
-  %r29 = load ptr, ptr %r17
-  %r30 = load i64, ptr %r24
-  %r31 = add i64 %r30, 1
-  store i64 %r31, ptr %r29
-  br label %while.cond.10
-
-while.end.12:
-  %r32 = load ptr, ptr %r15
-  %r33 = load i64, ptr %r1
-  %r34 = insertvalue { ptr, i64 } undef, ptr %r32, 0
-  %r35 = insertvalue { ptr, i64 } %r34, i64 %r33, 1
-  br label %if.cont.9
-}
-
-define internal void @std.bytes.bytesSet({ ptr, i64 } %arg0, i64 %arg1, i64 %arg2, ptr %fvs) nounwind {
-entry:
-  %r1 = alloca { ptr, i64 }
-  %r2 = alloca i64
-  %r3 = alloca i64
-  %r8 = alloca ptr
-  %r10 = alloca i64
-  store { ptr, i64 } %arg0, ptr %r1
-  store i64 %arg1, ptr %r2
-  store i64 %arg2, ptr %r3
-  %r4 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4
-  %r5 = icmp ne i32 %r4, 0
-  br i1 %r5, label %gc.sp.slow.1, label %gc.sp.cont.2
-
-gc.sp.slow.1:
-  call void @gc_safepoint_slow()
-  br label %gc.sp.cont.2
-
-gc.sp.cont.2:
-  %r6 = load { ptr, i64 }, ptr %r1
-  br label %match.test.5
-
-match.cont.3:
-  %r23 = phi i8 [ %r22, %if.cont.10 ]
-  ret void
-
-match.fail.4:
-  call void @sdr_match_fail()
-  unreachable
-
-match.test.5:
-  %r7 = extractvalue { ptr, i64 } %r6, 0
-  store ptr %r7, ptr %r8
-  %r9 = extractvalue { ptr, i64 } %r6, 1
-  store i64 %r9, ptr %r10
-  %r11 = load i64, ptr %r2
-  %r12 = icmp slt i64 %r11, 0
-  br i1 %r12, label %or.end.7, label %or.rhs.6
-
-or.rhs.6:
-  %r13 = load i64, ptr %r2
-  %r14 = load i64, ptr %r10
-  %r15 = icmp sge i64 %r13, %r14
-  br label %or.end.7
-
-or.end.7:
-  %r16 = phi i1 [ true, %match.test.5 ], [ %r15, %or.rhs.6 ]
-  br i1 %r16, label %if.then.8, label %if.else.9
-
-if.then.8:
-  call void @sdr_panic_len(ptr @.str.13)
-  unreachable
-
-if.else.9:
-  %r17 = load ptr, ptr %r8
-  %r18 = load i64, ptr %r2
-  %r19 = load i64, ptr %r3
-  %r20 = trunc i64 %r19 to i8
-  %r21 = getelementptr i8, ptr %r17, i64 %r18
-  store i8 %r20, ptr %r21
-  br label %if.cont.10
-
-if.cont.10:
-  %r22 = phi i8 [ 0, %panic.after.11 ], [ 0, %if.else.9 ]
-  br label %match.cont.3
-
-panic.after.11:
-  br label %if.cont.10
-}
-
-define internal { ptr, i64 } @std.bytes.bytesSlice({ ptr, i64 } %arg0, i64 %arg1, i64 %arg2, ptr %fvs) nounwind {
-entry:
-  %r1 = alloca { ptr, i64 }
-  %r2 = alloca i64
-  %r3 = alloca i64
-  %r8 = alloca ptr
-  %r10 = alloca i64
-  %r24 = alloca i64
-  %r28 = alloca ptr
-  %r34 = alloca ptr
-  store { ptr, i64 } %arg0, ptr %r1
-  store i64 %arg1, ptr %r2
-  store i64 %arg2, ptr %r3
-  %r4 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4
-  %r5 = icmp ne i32 %r4, 0
-  br i1 %r5, label %gc.sp.slow.1, label %gc.sp.cont.2
-
-gc.sp.slow.1:
-  call void @gc_safepoint_slow()
-  br label %gc.sp.cont.2
-
-gc.sp.cont.2:
-  %r6 = load { ptr, i64 }, ptr %r1
-  br label %match.test.5
-
-match.cont.3:
-  %r47 = phi { ptr, i64 } [ %r46, %if.cont.12 ]
-  ret { ptr, i64 } %r47
-
-match.fail.4:
-  call void @sdr_match_fail()
-  unreachable
-
-match.test.5:
-  %r7 = extractvalue { ptr, i64 } %r6, 0
-  store ptr %r7, ptr %r8
-  %r9 = extractvalue { ptr, i64 } %r6, 1
-  store i64 %r9, ptr %r10
-  %r11 = load i64, ptr %r2
-  %r12 = icmp slt i64 %r11, 0
-  br i1 %r12, label %or.end.7, label %or.rhs.6
-
-or.rhs.6:
-  %r13 = load i64, ptr %r3
-  %r14 = load i64, ptr %r2
-  %r15 = icmp slt i64 %r13, %r14
-  br label %or.end.7
-
-or.end.7:
-  %r16 = phi i1 [ true, %match.test.5 ], [ %r15, %or.rhs.6 ]
-  br i1 %r16, label %or.end.9, label %or.rhs.8
-
-or.rhs.8:
-  %r17 = load i64, ptr %r3
-  %r18 = load i64, ptr %r10
-  %r19 = icmp sgt i64 %r17, %r18
-  br label %or.end.9
-
-or.end.9:
-  %r20 = phi i1 [ true, %or.end.7 ], [ %r19, %or.rhs.8 ]
-  br i1 %r20, label %if.then.10, label %if.else.11
-
-if.then.10:
-  call void @sdr_panic_len(ptr @.str.15)
-  unreachable
-
-if.else.11:
-  %r21 = load i64, ptr %r3
-  %r22 = load i64, ptr %r2
-  %r23 = sub i64 %r21, %r22
-  store i64 %r23, ptr %r24
-  %r25 = load i64, ptr %r24
-  %r26 = icmp eq i64 %r25, 0
-  br i1 %r26, label %if.then.14, label %if.else.15
-
-if.cont.12:
-  %r46 = phi { ptr, i64 } [ zeroinitializer, %panic.after.13 ], [ %r45, %if.cont.16 ]
-  br label %match.cont.3
-
-panic.after.13:
-  br label %if.cont.12
-
-if.then.14:
-  %r27 = call ptr @gc_alloc_atomic_uninit(i64 1)
-  store ptr %r27, ptr %r28
-  %r29 = load ptr, ptr %r28
-  %r30 = insertvalue { ptr, i64 } undef, ptr %r29, 0
-  %r31 = insertvalue { ptr, i64 } %r30, i64 0, 1
-  br label %if.cont.16
-
-if.else.15:
-  %r32 = load i64, ptr %r24
-  %r33 = call ptr @gc_alloc_atomic_uninit(i64 %r32)
-  store ptr %r33, ptr %r34
-  %r35 = load ptr, ptr %r34
-  %r36 = load ptr, ptr %r8
-  %r37 = load i64, ptr %r2
-  %r38 = load i64, ptr %r24
-  %r39 = getelementptr i8, ptr %r35, i64 0
-  %r40 = getelementptr i8, ptr %r36, i64 %r37
-  call void @llvm.memmove.p0.p0.i64(ptr %r39, ptr %r40, i64 %r38, i1 false)
-  %r41 = load ptr, ptr %r34
-  %r42 = load i64, ptr %r24
-  %r43 = insertvalue { ptr, i64 } undef, ptr %r41, 0
-  %r44 = insertvalue { ptr, i64 } %r43, i64 %r42, 1
-  br label %if.cont.16
-
-if.cont.16:
-  %r45 = phi { ptr, i64 } [ %r31, %if.then.14 ], [ %r44, %if.else.15 ]
-  br label %if.cont.12
-}
-
-define internal ptr @std.bytes.bytesSliceToString({ ptr, i64 } %arg0, i64 %arg1, i64 %arg2, ptr %fvs) nounwind {
-entry:
-  %r1 = alloca { ptr, i64 }
-  %r2 = alloca i64
-  %r3 = alloca i64
-  %r8 = alloca ptr
-  %r10 = alloca i64
-  store { ptr, i64 } %arg0, ptr %r1
-  store i64 %arg1, ptr %r2
-  store i64 %arg2, ptr %r3
-  %r4 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4
-  %r5 = icmp ne i32 %r4, 0
-  br i1 %r5, label %gc.sp.slow.1, label %gc.sp.cont.2
-
-gc.sp.slow.1:
-  call void @gc_safepoint_slow()
-  br label %gc.sp.cont.2
-
-gc.sp.cont.2:
-  %r6 = load { ptr, i64 }, ptr %r1
-  br label %match.test.5
-
-match.cont.3:
-  %r34 = phi ptr [ %r33, %if.cont.12 ]
-  ret ptr %r34
-
-match.fail.4:
-  call void @sdr_match_fail()
-  unreachable
-
-match.test.5:
-  %r7 = extractvalue { ptr, i64 } %r6, 0
-  store ptr %r7, ptr %r8
-  %r9 = extractvalue { ptr, i64 } %r6, 1
-  store i64 %r9, ptr %r10
-  %r11 = load i64, ptr %r2
-  %r12 = icmp slt i64 %r11, 0
-  br i1 %r12, label %or.end.7, label %or.rhs.6
-
-or.rhs.6:
-  %r13 = load i64, ptr %r3
-  %r14 = icmp slt i64 %r13, 0
-  br label %or.end.7
-
-or.end.7:
-  %r15 = phi i1 [ true, %match.test.5 ], [ %r14, %or.rhs.6 ]
-  br i1 %r15, label %or.end.9, label %or.rhs.8
-
-or.rhs.8:
-  %r16 = load i64, ptr %r2
-  %r17 = load i64, ptr %r10
-  %r18 = load i64, ptr %r3
-  %r19 = sub i64 %r17, %r18
-  %r20 = icmp sgt i64 %r16, %r19
-  br label %or.end.9
-
-or.end.9:
-  %r21 = phi i1 [ true, %or.end.7 ], [ %r20, %or.rhs.8 ]
-  br i1 %r21, label %if.then.10, label %if.else.11
-
-if.then.10:
-  call void @sdr_panic_len(ptr @.str.15)
-  unreachable
-
-if.else.11:
-  %r22 = load i64, ptr %r3
-  %r23 = icmp eq i64 %r22, 0
-  br i1 %r23, label %if.then.14, label %if.else.15
-
-if.cont.12:
-  %r33 = phi ptr [ null, %panic.after.13 ], [ %r32, %if.cont.16 ]
-  br label %match.cont.3
-
-panic.after.13:
-  br label %if.cont.12
-
-if.then.14:
-  br label %if.cont.16
-
-if.else.15:
-  %r24 = load ptr, ptr %r8
-  %r25 = load i64, ptr %r2
-  %r26 = getelementptr i8, ptr %r24, i64 %r25
-  %r27 = load i64, ptr %r3
-  %r28 = add i64 %r27, 9
-  %r29 = call ptr @gc_alloc_atomic_uninit(i64 %r28)
-  store i64 %r27, ptr %r29
-  %r30 = getelementptr i8, ptr %r29, i64 8
-  call void @llvm.memcpy.p0.p0.i64(ptr %r30, ptr %r26, i64 %r27, i1 false)
-  %r31 = getelementptr i8, ptr %r30, i64 %r27
-  store i8 0, ptr %r31
-  br label %if.cont.16
-
-if.cont.16:
-  %r32 = phi ptr [ @.str.16, %if.then.14 ], [ %r29, %if.else.15 ]
-  br label %if.cont.12
-}
-
-define internal ptr @std.bytes.bytesToString({ ptr, i64 } %arg0, ptr %fvs) nounwind {
-entry:
-  %r1 = alloca { ptr, i64 }
-  %r4 = alloca ptr
-  %r6 = alloca i64
-  store { ptr, i64 } %arg0, ptr %r1
-  %r2 = load { ptr, i64 }, ptr %r1
-  br label %match.test.3
-
-match.cont.1:
-  %r13 = phi ptr [ %r10, %match.test.3 ]
-  ret ptr %r13
-
-match.fail.2:
-  call void @sdr_match_fail()
-  unreachable
-
-match.test.3:
-  %r3 = extractvalue { ptr, i64 } %r2, 0
-  store ptr %r3, ptr %r4
-  %r5 = extractvalue { ptr, i64 } %r2, 1
-  store i64 %r5, ptr %r6
-  %r7 = load ptr, ptr %r4
-  %r8 = load i64, ptr %r6
-  %r9 = add i64 %r8, 9
-  %r10 = call ptr @gc_alloc_atomic_uninit(i64 %r9)
-  store i64 %r8, ptr %r10
-  %r11 = getelementptr i8, ptr %r10, i64 8
-  call void @llvm.memcpy.p0.p0.i64(ptr %r11, ptr %r7, i64 %r8, i1 false)
-  %r12 = getelementptr i8, ptr %r11, i64 %r8
-  store i8 0, ptr %r12
-  br label %match.cont.1
-}
-
-define internal void @"std.bytes.bytesWithPtr_$V$"({ ptr, i64 } %arg0, ptr %arg1, ptr %fvs) nounwind {
-entry:
-  %r1 = alloca { ptr, i64 }
-  %r2 = alloca ptr
-  %r7 = alloca ptr
-  %r9 = alloca i64
-  %r16 = alloca i8
-  %r18 = alloca ptr
-  %r20 = alloca ptr
-  store { ptr, i64 } %arg0, ptr %r1
-  store ptr %arg1, ptr %r2
-  %r3 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4
-  %r4 = icmp ne i32 %r3, 0
-  br i1 %r4, label %gc.sp.slow.1, label %gc.sp.cont.2
-
-gc.sp.slow.1:
-  call void @gc_safepoint_slow()
-  br label %gc.sp.cont.2
-
-gc.sp.cont.2:
-  %r5 = load { ptr, i64 }, ptr %r1
-  br label %match.test.5
-
-match.cont.3:
-  %r22 = phi i8 [ %r21, %match.test.5 ]
-  ret void
-
-match.fail.4:
-  call void @sdr_match_fail()
-  unreachable
-
-match.test.5:
-  %r6 = extractvalue { ptr, i64 } %r5, 0
-  store ptr %r6, ptr %r7
-  %r8 = extractvalue { ptr, i64 } %r5, 1
-  store i64 %r8, ptr %r9
-  %r10 = load ptr, ptr %r2
-  %r11 = load ptr, ptr %r7
-  %r12 = load i64, ptr %r9
-  %r13 = getelementptr inbounds { ptr, ptr }, ptr %r10, i32 0, i32 1
-  %r14 = getelementptr inbounds { ptr, ptr }, ptr %r10, i32 0, i32 0
-  %r15 = load ptr, ptr %r14
-  call void %r15(ptr %r11, i64 %r12, ptr %r13)
-  store i8 0, ptr %r16
-  %r17 = load ptr, ptr %r7
-  store ptr %r17, ptr %r18
-  call void @sdr_bench_black_box_mem(ptr %r18)
-  %r19 = load ptr, ptr %r18
-  store ptr %r19, ptr %r20
-  %r21 = load i8, ptr %r16
-  br label %match.cont.3
-}
-
-define internal i1 @std.char.isAlpha(i8 %arg0, ptr %fvs) nounwind {
-entry:
-  %r1 = alloca i8
-  %r4 = alloca i64
-  store i8 %arg0, ptr %r1
-  %r2 = load i8, ptr %r1
-  %r3 = zext i8 %r2 to i64
-  store i64 %r3, ptr %r4
-  %r5 = load i64, ptr %r4
-  %r6 = icmp sge i64 %r5, 65
-  br i1 %r6, label %and.rhs.1, label %and.end.2
-
-and.rhs.1:
-  %r7 = load i64, ptr %r4
-  %r8 = icmp sle i64 %r7, 90
-  br label %and.end.2
-
-and.end.2:
-  %r9 = phi i1 [ false, %entry ], [ %r8, %and.rhs.1 ]
-  br i1 %r9, label %or.end.4, label %or.rhs.3
-
-or.rhs.3:
-  %r10 = load i64, ptr %r4
-  %r11 = icmp sge i64 %r10, 97
-  br i1 %r11, label %and.rhs.5, label %and.end.6
-
-or.end.4:
-  %r15 = phi i1 [ true, %and.end.2 ], [ %r14, %and.end.6 ]
-  ret i1 %r15
-
-and.rhs.5:
-  %r12 = load i64, ptr %r4
-  %r13 = icmp sle i64 %r12, 122
-  br label %and.end.6
-
-and.end.6:
-  %r14 = phi i1 [ false, %or.rhs.3 ], [ %r13, %and.rhs.5 ]
-  br label %or.end.4
-}
-
-define internal i1 @std.char.isAlphaByte(i64 %arg0, ptr %fvs) nounwind {
-entry:
-  %r1 = alloca i64
-  store i64 %arg0, ptr %r1
-  %r2 = load i64, ptr %r1
-  %r3 = icmp sge i64 %r2, 65
-  br i1 %r3, label %and.rhs.1, label %and.end.2
-
-and.rhs.1:
-  %r4 = load i64, ptr %r1
-  %r5 = icmp sle i64 %r4, 90
-  br label %and.end.2
-
-and.end.2:
-  %r6 = phi i1 [ false, %entry ], [ %r5, %and.rhs.1 ]
-  br i1 %r6, label %or.end.4, label %or.rhs.3
-
-or.rhs.3:
-  %r7 = load i64, ptr %r1
-  %r8 = icmp sge i64 %r7, 97
-  br i1 %r8, label %and.rhs.5, label %and.end.6
-
-or.end.4:
-  %r12 = phi i1 [ true, %and.end.2 ], [ %r11, %and.end.6 ]
-  ret i1 %r12
-
-and.rhs.5:
-  %r9 = load i64, ptr %r1
-  %r10 = icmp sle i64 %r9, 122
-  br label %and.end.6
-
-and.end.6:
-  %r11 = phi i1 [ false, %or.rhs.3 ], [ %r10, %and.rhs.5 ]
-  br label %or.end.4
-}
-
-define internal i1 @std.char.isAlphaNumByte(i64 %arg0, ptr %fvs) nounwind {
-entry:
-  %r1 = alloca i64
-  store i64 %arg0, ptr %r1
-  %r2 = load i64, ptr %r1
-  %r3 = icmp sge i64 %r2, 65
-  br i1 %r3, label %and.rhs.1, label %and.end.2
-
-and.rhs.1:
-  %r4 = load i64, ptr %r1
-  %r5 = icmp sle i64 %r4, 90
-  br label %and.end.2
-
-and.end.2:
-  %r6 = phi i1 [ false, %entry ], [ %r5, %and.rhs.1 ]
-  br i1 %r6, label %or.end.4, label %or.rhs.3
-
-or.rhs.3:
-  %r7 = load i64, ptr %r1
-  %r8 = icmp sge i64 %r7, 97
-  br i1 %r8, label %and.rhs.5, label %and.end.6
-
-or.end.4:
-  %r12 = phi i1 [ true, %and.end.2 ], [ %r11, %and.end.6 ]
-  br i1 %r12, label %or.end.8, label %or.rhs.7
-
-and.rhs.5:
-  %r9 = load i64, ptr %r1
-  %r10 = icmp sle i64 %r9, 122
-  br label %and.end.6
-
-and.end.6:
-  %r11 = phi i1 [ false, %or.rhs.3 ], [ %r10, %and.rhs.5 ]
-  br label %or.end.4
-
-or.rhs.7:
-  %r13 = load i64, ptr %r1
-  %r14 = icmp sge i64 %r13, 48
-  br i1 %r14, label %and.rhs.9, label %and.end.10
-
-or.end.8:
-  %r18 = phi i1 [ true, %or.end.4 ], [ %r17, %and.end.10 ]
-  ret i1 %r18
-
-and.rhs.9:
-  %r15 = load i64, ptr %r1
-  %r16 = icmp sle i64 %r15, 57
-  br label %and.end.10
-
-and.end.10:
-  %r17 = phi i1 [ false, %or.rhs.7 ], [ %r16, %and.rhs.9 ]
-  br label %or.end.8
-}
-
-define internal i1 @std.char.isDigit(i8 %arg0, ptr %fvs) nounwind {
-entry:
-  %r1 = alloca i8
-  %r4 = alloca i64
-  store i8 %arg0, ptr %r1
-  %r2 = load i8, ptr %r1
-  %r3 = zext i8 %r2 to i64
-  store i64 %r3, ptr %r4
-  %r5 = load i64, ptr %r4
-  %r6 = icmp sge i64 %r5, 48
-  br i1 %r6, label %and.rhs.1, label %and.end.2
-
-and.rhs.1:
-  %r7 = load i64, ptr %r4
-  %r8 = icmp sle i64 %r7, 57
-  br label %and.end.2
-
-and.end.2:
-  %r9 = phi i1 [ false, %entry ], [ %r8, %and.rhs.1 ]
-  ret i1 %r9
-}
-
-define internal i1 @std.char.isDigitByte(i64 %arg0, ptr %fvs) nounwind {
-entry:
-  %r1 = alloca i64
-  store i64 %arg0, ptr %r1
-  %r2 = load i64, ptr %r1
-  %r3 = icmp sge i64 %r2, 48
-  br i1 %r3, label %and.rhs.1, label %and.end.2
-
-and.rhs.1:
-  %r4 = load i64, ptr %r1
-  %r5 = icmp sle i64 %r4, 57
-  br label %and.end.2
-
-and.end.2:
-  %r6 = phi i1 [ false, %entry ], [ %r5, %and.rhs.1 ]
-  ret i1 %r6
-}
-
-define internal i1 @std.char.isIdentContByte(i64 %arg0, ptr %fvs) nounwind {
-entry:
-  %r1 = alloca i64
-  store i64 %arg0, ptr %r1
-  %r2 = load i64, ptr %r1
-  %r3 = icmp sge i64 %r2, 65
-  br i1 %r3, label %and.rhs.1, label %and.end.2
-
-and.rhs.1:
-  %r4 = load i64, ptr %r1
-  %r5 = icmp sle i64 %r4, 90
-  br label %and.end.2
-
-and.end.2:
-  %r6 = phi i1 [ false, %entry ], [ %r5, %and.rhs.1 ]
-  br i1 %r6, label %or.end.4, label %or.rhs.3
-
-or.rhs.3:
-  %r7 = load i64, ptr %r1
-  %r8 = icmp sge i64 %r7, 97
-  br i1 %r8, label %and.rhs.5, label %and.end.6
-
-or.end.4:
-  %r12 = phi i1 [ true, %and.end.2 ], [ %r11, %and.end.6 ]
-  br i1 %r12, label %or.end.8, label %or.rhs.7
-
-and.rhs.5:
-  %r9 = load i64, ptr %r1
-  %r10 = icmp sle i64 %r9, 122
-  br label %and.end.6
-
-and.end.6:
-  %r11 = phi i1 [ false, %or.rhs.3 ], [ %r10, %and.rhs.5 ]
-  br label %or.end.4
-
-or.rhs.7:
-  %r13 = load i64, ptr %r1
-  %r14 = icmp sge i64 %r13, 48
-  br i1 %r14, label %and.rhs.9, label %and.end.10
-
-or.end.8:
-  %r18 = phi i1 [ true, %or.end.4 ], [ %r17, %and.end.10 ]
-  br i1 %r18, label %or.end.12, label %or.rhs.11
-
-and.rhs.9:
-  %r15 = load i64, ptr %r1
-  %r16 = icmp sle i64 %r15, 57
-  br label %and.end.10
-
-and.end.10:
-  %r17 = phi i1 [ false, %or.rhs.7 ], [ %r16, %and.rhs.9 ]
-  br label %or.end.8
-
-or.rhs.11:
-  %r19 = load i64, ptr %r1
-  %r20 = icmp eq i64 %r19, 95
-  br label %or.end.12
-
-or.end.12:
-  %r21 = phi i1 [ true, %or.end.8 ], [ %r20, %or.rhs.11 ]
-  ret i1 %r21
-}
-
-define internal i1 @std.char.isIdentStartByte(i64 %arg0, ptr %fvs) nounwind {
-entry:
-  %r1 = alloca i64
-  store i64 %arg0, ptr %r1
-  %r2 = load i64, ptr %r1
-  %r3 = icmp sge i64 %r2, 65
-  br i1 %r3, label %and.rhs.1, label %and.end.2
-
-and.rhs.1:
-  %r4 = load i64, ptr %r1
-  %r5 = icmp sle i64 %r4, 90
-  br label %and.end.2
-
-and.end.2:
-  %r6 = phi i1 [ false, %entry ], [ %r5, %and.rhs.1 ]
-  br i1 %r6, label %or.end.4, label %or.rhs.3
-
-or.rhs.3:
-  %r7 = load i64, ptr %r1
-  %r8 = icmp sge i64 %r7, 97
-  br i1 %r8, label %and.rhs.5, label %and.end.6
-
-or.end.4:
-  %r12 = phi i1 [ true, %and.end.2 ], [ %r11, %and.end.6 ]
-  br i1 %r12, label %or.end.8, label %or.rhs.7
-
-and.rhs.5:
-  %r9 = load i64, ptr %r1
-  %r10 = icmp sle i64 %r9, 122
-  br label %and.end.6
-
-and.end.6:
-  %r11 = phi i1 [ false, %or.rhs.3 ], [ %r10, %and.rhs.5 ]
-  br label %or.end.4
-
-or.rhs.7:
-  %r13 = load i64, ptr %r1
-  %r14 = icmp eq i64 %r13, 95
-  br label %or.end.8
-
-or.end.8:
-  %r15 = phi i1 [ true, %or.end.4 ], [ %r14, %or.rhs.7 ]
-  ret i1 %r15
-}
-
-define internal i1 @std.char.isLowerByte(i64 %arg0, ptr %fvs) nounwind {
-entry:
-  %r1 = alloca i64
-  store i64 %arg0, ptr %r1
-  %r2 = load i64, ptr %r1
-  %r3 = icmp sge i64 %r2, 97
-  br i1 %r3, label %and.rhs.1, label %and.end.2
-
-and.rhs.1:
-  %r4 = load i64, ptr %r1
-  %r5 = icmp sle i64 %r4, 122
-  br label %and.end.2
-
-and.end.2:
-  %r6 = phi i1 [ false, %entry ], [ %r5, %and.rhs.1 ]
-  ret i1 %r6
-}
-
-define internal i1 @std.char.isSpace(i8 %arg0, ptr %fvs) nounwind {
-entry:
-  %r1 = alloca i8
-  %r4 = alloca i64
-  store i8 %arg0, ptr %r1
-  %r2 = load i8, ptr %r1
-  %r3 = zext i8 %r2 to i64
-  store i64 %r3, ptr %r4
-  %r5 = load i64, ptr %r4
-  %r6 = icmp eq i64 %r5, 32
-  br i1 %r6, label %or.end.2, label %or.rhs.1
-
-or.rhs.1:
-  %r7 = load i64, ptr %r4
-  %r8 = icmp eq i64 %r7, 9
-  br label %or.end.2
-
-or.end.2:
-  %r9 = phi i1 [ true, %entry ], [ %r8, %or.rhs.1 ]
-  br i1 %r9, label %or.end.4, label %or.rhs.3
-
-or.rhs.3:
-  %r10 = load i64, ptr %r4
-  %r11 = icmp eq i64 %r10, 10
-  br label %or.end.4
-
-or.end.4:
-  %r12 = phi i1 [ true, %or.end.2 ], [ %r11, %or.rhs.3 ]
-  br i1 %r12, label %or.end.6, label %or.rhs.5
-
-or.rhs.5:
-  %r13 = load i64, ptr %r4
-  %r14 = icmp eq i64 %r13, 13
-  br label %or.end.6
-
-or.end.6:
-  %r15 = phi i1 [ true, %or.end.4 ], [ %r14, %or.rhs.5 ]
-  ret i1 %r15
-}
-
-define internal i1 @std.char.isSpaceByte(i64 %arg0, ptr %fvs) nounwind {
-entry:
-  %r1 = alloca i64
-  store i64 %arg0, ptr %r1
-  %r2 = load i64, ptr %r1
-  %r3 = icmp eq i64 %r2, 32
-  br i1 %r3, label %or.end.2, label %or.rhs.1
-
-or.rhs.1:
-  %r4 = load i64, ptr %r1
-  %r5 = icmp eq i64 %r4, 9
-  br label %or.end.2
-
-or.end.2:
-  %r6 = phi i1 [ true, %entry ], [ %r5, %or.rhs.1 ]
-  br i1 %r6, label %or.end.4, label %or.rhs.3
-
-or.rhs.3:
-  %r7 = load i64, ptr %r1
-  %r8 = icmp eq i64 %r7, 10
-  br label %or.end.4
-
-or.end.4:
-  %r9 = phi i1 [ true, %or.end.2 ], [ %r8, %or.rhs.3 ]
-  br i1 %r9, label %or.end.6, label %or.rhs.5
-
-or.rhs.5:
-  %r10 = load i64, ptr %r1
-  %r11 = icmp eq i64 %r10, 13
-  br label %or.end.6
-
-or.end.6:
-  %r12 = phi i1 [ true, %or.end.4 ], [ %r11, %or.rhs.5 ]
-  ret i1 %r12
-}
-
-define internal i1 @std.char.isUpperByte(i64 %arg0, ptr %fvs) nounwind {
-entry:
-  %r1 = alloca i64
-  store i64 %arg0, ptr %r1
-  %r2 = load i64, ptr %r1
-  %r3 = icmp sge i64 %r2, 65
-  br i1 %r3, label %and.rhs.1, label %and.end.2
-
-and.rhs.1:
-  %r4 = load i64, ptr %r1
-  %r5 = icmp sle i64 %r4, 90
-  br label %and.end.2
-
-and.end.2:
-  %r6 = phi i1 [ false, %entry ], [ %r5, %and.rhs.1 ]
-  ret i1 %r6
-}
-
-define internal ptr @std.list.listRev_String(ptr %arg0, ptr %fvs) nounwind {
-entry:
-  %r1 = alloca ptr
-  %r4 = alloca ptr
-  store ptr %arg0, ptr %r1
-  %r2 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4
-  %r3 = icmp ne i32 %r2, 0
-  br i1 %r3, label %gc.sp.slow.1, label %gc.sp.cont.2
-
-gc.sp.slow.1:
-  call void @gc_safepoint_slow()
-  br label %gc.sp.cont.2
-
-gc.sp.cont.2:
-  store ptr @.adt.tag.0, ptr %r4
-  %r5 = load ptr, ptr %r1
-  %r6 = load ptr, ptr %r4
-  %r7 = tail call ptr @std.list.revLoop_String(ptr %r5, ptr %r6, ptr null)
-  ret ptr %r7
-}
-
-define internal ptr @std.list.revLoop_String(ptr %arg0, ptr %arg1, ptr %fvs) nounwind {
-entry:
-  %r1 = alloca ptr
-  %r2 = alloca ptr
-  %r12 = alloca ptr
-  %r15 = alloca ptr
-  %r23 = alloca ptr
-  store ptr %arg0, ptr %r1
-  store ptr %arg1, ptr %r2
-  %r3 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4
-  %r4 = icmp ne i32 %r3, 0
-  br i1 %r4, label %gc.sp.slow.1, label %gc.sp.cont.2
-
-gc.sp.slow.1:
-  call void @gc_safepoint_slow()
-  br label %gc.sp.cont.2
-
-gc.sp.cont.2:
-  %r5 = load ptr, ptr %r1
-  %r6 = getelementptr inbounds { i32, [2 x i64] }, ptr %r5, i32 0, i32 0
-  %r7 = load i32, ptr %r6
-  switch i32 %r7, label %sw.fail.6 [ i32 0, label %sw.arm.4 i32 1, label %sw.arm.5 ]
-
-sw.cont.3:
-  %r27 = phi ptr [ %r8, %sw.arm.4 ], [ %r26, %sw.arm.5 ]
-  ret ptr %r27
-
-sw.arm.4:
-  %r8 = load ptr, ptr %r2
-  br label %sw.cont.3
-
-sw.arm.5:
-  %r9 = getelementptr inbounds { i32, [2 x i64] }, ptr %r5, i32 0, i32 1
-  %r10 = getelementptr inbounds { ptr, ptr }, ptr %r9, i32 0, i32 0
-  %r11 = load ptr, ptr %r10
-  store ptr %r11, ptr %r12
-  %r13 = getelementptr inbounds { ptr, ptr }, ptr %r9, i32 0, i32 1
-  %r14 = load ptr, ptr %r13
-  store ptr %r14, ptr %r15
-  %r16 = load ptr, ptr %r12
-  %r17 = load ptr, ptr %r2
-  %r18 = call ptr @__sdr_tlab_alloc_masked(i64 32, i64 100663324, i64 24, i64 6)
-  %r19 = getelementptr inbounds { i32, [2 x i64] }, ptr %r18, i32 0, i32 0
-  store i32 1, ptr %r19
-  %r20 = getelementptr inbounds { i32, [2 x i64] }, ptr %r18, i32 0, i32 1
-  %r21 = getelementptr inbounds { ptr, ptr }, ptr %r20, i32 0, i32 0
-  store ptr %r16, ptr %r21
-  %r22 = getelementptr inbounds { ptr, ptr }, ptr %r20, i32 0, i32 1
-  store ptr %r17, ptr %r22
-  store ptr %r18, ptr %r23
-  %r24 = load ptr, ptr %r15
-  %r25 = load ptr, ptr %r23
-  %r26 = tail call ptr @std.list.revLoop_String(ptr %r24, ptr %r25, ptr null)
-  br label %sw.cont.3
-
-sw.fail.6:
-  call void @sdr_match_fail()
-  unreachable
-}
-
-define internal ptr @std.str.boolToStr(i1 %arg0, ptr %fvs) nounwind {
-entry:
-  %r1 = alloca i1
-  store i1 %arg0, ptr %r1
-  %r2 = load i1, ptr %r1
-  br i1 %r2, label %if.then.1, label %if.else.2
-
-if.then.1:
-  br label %if.cont.3
-
-if.else.2:
-  br label %if.cont.3
-
-if.cont.3:
-  %r3 = phi ptr [ @.str.17, %if.then.1 ], [ @.str.18, %if.else.2 ]
-  ret ptr %r3
-}
-
-define internal ptr @std.str.floatToHex16(double %arg0, ptr %fvs) nounwind {
-entry:
-  %r1 = alloca double
-  store double %arg0, ptr %r1
-  %r2 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4
-  %r3 = icmp ne i32 %r2, 0
-  br i1 %r3, label %gc.sp.slow.1, label %gc.sp.cont.2
-
-gc.sp.slow.1:
-  call void @gc_safepoint_slow()
-  br label %gc.sp.cont.2
-
-gc.sp.cont.2:
-  %r4 = load double, ptr %r1
-  %r5 = bitcast double %r4 to i64
-  %r6 = tail call ptr @std.str.i64ToHex16(i64 %r5, ptr null)
-  ret ptr %r6
-}
-
-define internal ptr @std.str.floatToStr(double %arg0, ptr %fvs) nounwind {
-entry:
-  %r1 = alloca double
-  %r5 = alloca ptr
-  %r10 = alloca i64
-  store double %arg0, ptr %r1
-  %r2 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4
-  %r3 = icmp ne i32 %r2, 0
-  br i1 %r3, label %gc.sp.slow.1, label %gc.sp.cont.2
-
-gc.sp.slow.1:
-  call void @gc_safepoint_slow()
-  br label %gc.sp.cont.2
-
-gc.sp.cont.2:
-  %r4 = call ptr @gc_alloc_atomic_uninit(i64 64)
-  store ptr %r4, ptr %r5
-  %r6 = load double, ptr %r1
-  %r7 = load ptr, ptr %r5
-  call void @gc_enter_blocking_capture()
-  %r8 = call i32 @sdr_fmt_f64(double %r6, ptr %r7, i32 64)
-  call void @gc_leave_blocking()
-  %r9 = sext i32 %r8 to i64
-  store i64 %r9, ptr %r10
-  %r11 = load ptr, ptr %r5
-  %r12 = load i64, ptr %r10
-  %r13 = add i64 %r12, 9
-  %r14 = call ptr @gc_alloc_atomic_uninit(i64 %r13)
-  store i64 %r12, ptr %r14
-  %r15 = getelementptr i8, ptr %r14, i64 8
-  call void @llvm.memcpy.p0.p0.i64(ptr %r15, ptr %r11, i64 %r12, i1 false)
-  %r16 = getelementptr i8, ptr %r15, i64 %r12
-  store i8 0, ptr %r16
-  ret ptr %r14
-}
-
-define internal i64 @std.str.hexDigitByte(i64 %arg0, ptr %fvs) nounwind {
-entry:
-  %r1 = alloca i64
-  store i64 %arg0, ptr %r1
-  %r2 = load i64, ptr %r1
-  %r3 = icmp slt i64 %r2, 10
-  br i1 %r3, label %if.then.1, label %if.else.2
-
-if.then.1:
-  %r4 = load i64, ptr %r1
-  %r5 = add i64 48, %r4
-  br label %if.cont.3
-
-if.else.2:
-  %r6 = load i64, ptr %r1
-  %r7 = add i64 55, %r6
-  br label %if.cont.3
-
-if.cont.3:
-  %r8 = phi i64 [ %r5, %if.then.1 ], [ %r7, %if.else.2 ]
-  ret i64 %r8
-}
-
-define internal ptr @std.str.i32ToStr(i32 %arg0, ptr %fvs) nounwind {
-entry:
-  %r1 = alloca i32
-  %r6 = alloca i64
-  %r9 = alloca i64
-  %r14 = alloca i64
-  %r18 = alloca ptr
-  %r20 = alloca ptr
-  %r23 = alloca ptr
-  %r30 = alloca { ptr, ptr, ptr }
-  store i32 %arg0, ptr %r1
-  %r2 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4
-  %r3 = icmp ne i32 %r2, 0
-  br i1 %r3, label %gc.sp.slow.1, label %gc.sp.cont.2
-
-gc.sp.slow.1:
-  call void @gc_safepoint_slow()
-  br label %gc.sp.cont.2
-
-gc.sp.cont.2:
-  %r4 = load i32, ptr %r1
-  %r5 = sext i32 %r4 to i64
-  store i64 %r5, ptr %r6
-  %r7 = load i64, ptr %r6
-  %r8 = icmp eq i64 %r7, 0
-  br i1 %r8, label %if.then.3, label %if.else.4
-
-if.then.3:
-  br label %if.cont.5
-
-if.else.4:
-  store i64 32, ptr %r9
-  %r10 = load i64, ptr %r9
-  %r11 = icmp slt i64 %r10, 32
-  br i1 %r11, label %if.then.6, label %if.else.7
-
-if.cont.5:
-  %r41 = phi ptr [ @.str.1, %if.then.3 ], [ %r38, %if.cont.8 ]
-  ret ptr %r41
-
-if.then.6:
-  br label %if.cont.8
-
-if.else.7:
-  %r12 = load i64, ptr %r9
-  br label %if.cont.8
-
-if.cont.8:
-  %r13 = phi i64 [ 32, %if.then.6 ], [ %r12, %if.else.7 ]
-  store i64 %r13, ptr %r14
-  %r15 = load i64, ptr %r14
-  %r16 = call ptr @gc_alloc_atomic_uninit(i64 %r15)
-  %r17 = call ptr @__sdr_tlab_alloc_masked(i64 16, i64 16777228, i64 8, i64 1)
-  store ptr %r16, ptr %r17
-  store ptr %r17, ptr %r18
-  %r19 = call ptr @__sdr_tlab_alloc_atomic(i64 16, i64 9, i64 8)
-  store i64 0, ptr %r19
-  store ptr %r19, ptr %r20
-  %r21 = load i64, ptr %r14
-  %r22 = call ptr @__sdr_tlab_alloc_atomic(i64 16, i64 9, i64 8)
-  store i64 %r21, ptr %r22
-  store ptr %r22, ptr %r23
-  %r24 = load ptr, ptr %r18
-  %r25 = load ptr, ptr %r20
-  %r26 = load ptr, ptr %r23
-  %r27 = insertvalue { ptr, ptr, ptr } undef, ptr %r24, 0
-  %r28 = insertvalue { ptr, ptr, ptr } %r27, ptr %r25, 1
-  %r29 = insertvalue { ptr, ptr, ptr } %r28, ptr %r26, 2
-  store { ptr, ptr, ptr } %r29, ptr %r30
-  %r31 = load { ptr, ptr, ptr }, ptr %r30
-  %r32 = load i64, ptr %r6
-  call void @std.buf.bufPushInt({ ptr, ptr, ptr } %r31, i64 %r32, ptr null)
-  %r33 = load ptr, ptr %r18
-  %r34 = load ptr, ptr %r33
-  %r35 = load ptr, ptr %r20
-  %r36 = load i64, ptr %r35
-  %r37 = add i64 %r36, 9
-  %r38 = call ptr @gc_alloc_atomic_uninit(i64 %r37)
-  store i64 %r36, ptr %r38
-  %r39 = getelementptr i8, ptr %r38, i64 8
-  call void @llvm.memcpy.p0.p0.i64(ptr %r39, ptr %r34, i64 %r36, i1 false)
-  %r40 = getelementptr i8, ptr %r39, i64 %r36
-  store i8 0, ptr %r40
-  br label %if.cont.5
-}
-
-define internal ptr @std.str.i64ToHex16(i64 %arg0, ptr %fvs) nounwind {
-entry:
-  %r1 = alloca i64
-  %r4 = alloca { { i64, ptr }, { i64, i64 }, { i64, i64 } }
-  %r14 = alloca i64
-  %r19 = alloca i64
-  %r22 = alloca ptr
-  %r23 = alloca ptr
-  %r25 = alloca ptr
-  %r32 = alloca { ptr, ptr, ptr }
-  %r34 = alloca i64
-  %r35 = alloca ptr
-  %r43 = alloca i64
-  %r49 = alloca i64
-  %r57 = alloca i64
-  %r61 = alloca i64
-  store i64 %arg0, ptr %r1
-  %r2 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4
-  %r3 = icmp ne i32 %r2, 0
-  br i1 %r3, label %gc.sp.slow.1, label %gc.sp.cont.2
-
-gc.sp.slow.1:
-  call void @gc_safepoint_slow()
-  br label %gc.sp.cont.2
-
-gc.sp.cont.2:
-  %r5 = getelementptr inbounds { { i64, ptr }, { i64, i64 }, { i64, i64 } }, ptr %r4, i32 0, i32 0
-  %r6 = getelementptr inbounds { i64, ptr }, ptr %r5, i32 0, i32 1
-  %r7 = getelementptr i8, ptr %r6, i64 -8
-  store i64 0, ptr %r7
-  %r8 = getelementptr inbounds { { i64, ptr }, { i64, i64 }, { i64, i64 } }, ptr %r4, i32 0, i32 1
-  %r9 = getelementptr inbounds { i64, i64 }, ptr %r8, i32 0, i32 1
-  %r10 = getelementptr i8, ptr %r9, i64 -8
-  store i64 0, ptr %r10
-  %r11 = getelementptr inbounds { { i64, ptr }, { i64, i64 }, { i64, i64 } }, ptr %r4, i32 0, i32 2
-  %r12 = getelementptr inbounds { i64, i64 }, ptr %r11, i32 0, i32 1
-  %r13 = getelementptr i8, ptr %r12, i64 -8
-  store i64 0, ptr %r13
-  store i64 32, ptr %r14
-  %r15 = load i64, ptr %r14
-  %r16 = icmp slt i64 %r15, 32
-  br i1 %r16, label %if.then.3, label %if.else.4
-
-if.then.3:
-  br label %if.cont.5
-
-if.else.4:
-  %r17 = load i64, ptr %r14
-  br label %if.cont.5
-
-if.cont.5:
-  %r18 = phi i64 [ 32, %if.then.3 ], [ %r17, %if.else.4 ]
-  store i64 %r18, ptr %r19
-  %r20 = load i64, ptr %r19
-  %r21 = call ptr @gc_alloc_atomic_uninit(i64 %r20)
-  store ptr %r21, ptr %r6
-  store ptr %r6, ptr %r22
-  store i64 0, ptr %r9
-  store ptr %r9, ptr %r23
-  %r24 = load i64, ptr %r19
-  store i64 %r24, ptr %r12
-  store ptr %r12, ptr %r25
-  %r26 = load ptr, ptr %r22
-  %r27 = load ptr, ptr %r23
-  %r28 = load ptr, ptr %r25
-  %r29 = insertvalue { ptr, ptr, ptr } undef, ptr %r26, 0
-  %r30 = insertvalue { ptr, ptr, ptr } %r29, ptr %r27, 1
-  %r31 = insertvalue { ptr, ptr, ptr } %r30, ptr %r28, 2
-  store { ptr, ptr, ptr } %r31, ptr %r32
-  %r33 = load { ptr, ptr, ptr }, ptr %r32
-  call void @"$gs$borrow$0$std.buf.bufPushStr"({ ptr, ptr, ptr } %r33, ptr @.str.19, ptr null)
-  store i64 60, ptr %r34
-  store ptr %r34, ptr %r35
-  br label %while.cond.6
-
-while.cond.6:
-  %r36 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4
-  %r37 = icmp ne i32 %r36, 0
-  br i1 %r37, label %gc.sp.slow.9, label %gc.sp.cont.10
-
-while.body.7:
-  %r41 = load ptr, ptr %r35
-  %r42 = load i64, ptr %r41
-  store i64 %r42, ptr %r43
-  %r44 = load i64, ptr %r1
-  %r45 = load i64, ptr %r43
-  %r46 = and i64 %r45, 63
-  %r47 = lshr i64 %r44, %r46
-  %r48 = and i64 %r47, 15
-  store i64 %r48, ptr %r49
-  %r50 = load i64, ptr %r49
-  %r51 = icmp slt i64 %r50, 10
-  br i1 %r51, label %if.then.11, label %if.else.12
-
-while.end.8:
-  %r74 = load ptr, ptr %r22
-  %r75 = load ptr, ptr %r74
-  %r76 = load ptr, ptr %r23
-  %r77 = load i64, ptr %r76
-  %r78 = add i64 %r77, 9
-  %r79 = call ptr @gc_alloc_atomic_uninit(i64 %r78)
-  store i64 %r77, ptr %r79
-  %r80 = getelementptr i8, ptr %r79, i64 8
-  call void @llvm.memcpy.p0.p0.i64(ptr %r80, ptr %r75, i64 %r77, i1 false)
-  %r81 = getelementptr i8, ptr %r80, i64 %r77
-  store i8 0, ptr %r81
-  ret ptr %r79
-
-gc.sp.slow.9:
-  call void @gc_safepoint_slow()
-  br label %gc.sp.cont.10
-
-gc.sp.cont.10:
-  %r38 = load ptr, ptr %r35
-  %r39 = load i64, ptr %r38
-  %r40 = icmp sge i64 %r39, 0
-  br i1 %r40, label %while.body.7, label %while.end.8
-
-if.then.11:
-  %r52 = load i64, ptr %r49
-  %r53 = add i64 48, %r52
-  br label %if.cont.13
-
-if.else.12:
-  %r54 = load i64, ptr %r49
-  %r55 = add i64 55, %r54
-  br label %if.cont.13
-
-if.cont.13:
-  %r56 = phi i64 [ %r53, %if.then.11 ], [ %r55, %if.else.12 ]
-  store i64 %r56, ptr %r57
-  %r58 = load { ptr, ptr, ptr }, ptr %r32
-  call void @"$gs$borrow$0$std.buf.ensureExtra"({ ptr, ptr, ptr } %r58, i64 1, ptr null)
-  %r59 = load ptr, ptr %r23
-  %r60 = load i64, ptr %r59
-  store i64 %r60, ptr %r61
-  %r62 = load ptr, ptr %r22
-  %r63 = load ptr, ptr %r62
-  %r64 = load i64, ptr %r61
-  %r65 = load i64, ptr %r57
-  %r66 = trunc i64 %r65 to i8
-  %r67 = getelementptr i8, ptr %r63, i64 %r64
-  store i8 %r66, ptr %r67
-  %r68 = load ptr, ptr %r23
-  %r69 = load i64, ptr %r61
-  %r70 = add i64 %r69, 1
-  store i64 %r70, ptr %r68
-  %r71 = load ptr, ptr %r35
-  %r72 = load i64, ptr %r43
-  %r73 = sub i64 %r72, 4
-  store i64 %r73, ptr %r71
-  br label %while.cond.6
-}
-
-define internal ptr @std.str.i64ToStr(i64 %arg0, ptr %fvs) nounwind {
-entry:
-  %r1 = alloca i64
-  %r6 = alloca i64
-  %r11 = alloca i64
-  %r15 = alloca ptr
-  %r17 = alloca ptr
-  %r20 = alloca ptr
-  %r27 = alloca { ptr, ptr, ptr }
-  store i64 %arg0, ptr %r1
-  %r2 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4
-  %r3 = icmp ne i32 %r2, 0
-  br i1 %r3, label %gc.sp.slow.1, label %gc.sp.cont.2
-
-gc.sp.slow.1:
-  call void @gc_safepoint_slow()
-  br label %gc.sp.cont.2
-
-gc.sp.cont.2:
-  %r4 = load i64, ptr %r1
-  %r5 = icmp eq i64 %r4, 0
-  br i1 %r5, label %if.then.3, label %if.else.4
-
-if.then.3:
-  br label %if.cont.5
-
-if.else.4:
-  store i64 32, ptr %r6
-  %r7 = load i64, ptr %r6
-  %r8 = icmp slt i64 %r7, 32
-  br i1 %r8, label %if.then.6, label %if.else.7
-
-if.cont.5:
-  %r38 = phi ptr [ @.str.1, %if.then.3 ], [ %r35, %if.cont.8 ]
-  ret ptr %r38
-
-if.then.6:
-  br label %if.cont.8
-
-if.else.7:
-  %r9 = load i64, ptr %r6
-  br label %if.cont.8
-
-if.cont.8:
-  %r10 = phi i64 [ 32, %if.then.6 ], [ %r9, %if.else.7 ]
-  store i64 %r10, ptr %r11
-  %r12 = load i64, ptr %r11
-  %r13 = call ptr @gc_alloc_atomic_uninit(i64 %r12)
-  %r14 = call ptr @__sdr_tlab_alloc_masked(i64 16, i64 16777228, i64 8, i64 1)
-  store ptr %r13, ptr %r14
-  store ptr %r14, ptr %r15
-  %r16 = call ptr @__sdr_tlab_alloc_atomic(i64 16, i64 9, i64 8)
-  store i64 0, ptr %r16
-  store ptr %r16, ptr %r17
-  %r18 = load i64, ptr %r11
-  %r19 = call ptr @__sdr_tlab_alloc_atomic(i64 16, i64 9, i64 8)
-  store i64 %r18, ptr %r19
-  store ptr %r19, ptr %r20
-  %r21 = load ptr, ptr %r15
-  %r22 = load ptr, ptr %r17
-  %r23 = load ptr, ptr %r20
-  %r24 = insertvalue { ptr, ptr, ptr } undef, ptr %r21, 0
-  %r25 = insertvalue { ptr, ptr, ptr } %r24, ptr %r22, 1
-  %r26 = insertvalue { ptr, ptr, ptr } %r25, ptr %r23, 2
-  store { ptr, ptr, ptr } %r26, ptr %r27
-  %r28 = load { ptr, ptr, ptr }, ptr %r27
-  %r29 = load i64, ptr %r1
-  call void @std.buf.bufPushInt({ ptr, ptr, ptr } %r28, i64 %r29, ptr null)
-  %r30 = load ptr, ptr %r15
-  %r31 = load ptr, ptr %r30
-  %r32 = load ptr, ptr %r17
-  %r33 = load i64, ptr %r32
-  %r34 = add i64 %r33, 9
-  %r35 = call ptr @gc_alloc_atomic_uninit(i64 %r34)
-  store i64 %r33, ptr %r35
-  %r36 = getelementptr i8, ptr %r35, i64 8
-  call void @llvm.memcpy.p0.p0.i64(ptr %r36, ptr %r31, i64 %r33, i1 false)
-  %r37 = getelementptr i8, ptr %r36, i64 %r33
-  store i8 0, ptr %r37
-  br label %if.cont.5
-}
-
-define internal ptr @std.str.intToStr(i64 %arg0, ptr %fvs) nounwind {
-entry:
-  %r1 = alloca i64
-  %r6 = alloca i64
-  %r11 = alloca i64
-  %r15 = alloca ptr
-  %r17 = alloca ptr
-  %r20 = alloca ptr
-  %r27 = alloca { ptr, ptr, ptr }
-  store i64 %arg0, ptr %r1
-  %r2 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4
-  %r3 = icmp ne i32 %r2, 0
-  br i1 %r3, label %gc.sp.slow.1, label %gc.sp.cont.2
-
-gc.sp.slow.1:
-  call void @gc_safepoint_slow()
-  br label %gc.sp.cont.2
-
-gc.sp.cont.2:
-  %r4 = load i64, ptr %r1
-  %r5 = icmp eq i64 %r4, 0
-  br i1 %r5, label %if.then.3, label %if.else.4
-
-if.then.3:
-  br label %if.cont.5
-
-if.else.4:
-  store i64 32, ptr %r6
-  %r7 = load i64, ptr %r6
-  %r8 = icmp slt i64 %r7, 32
-  br i1 %r8, label %if.then.6, label %if.else.7
-
-if.cont.5:
-  %r38 = phi ptr [ @.str.1, %if.then.3 ], [ %r35, %if.cont.8 ]
-  ret ptr %r38
-
-if.then.6:
-  br label %if.cont.8
-
-if.else.7:
-  %r9 = load i64, ptr %r6
-  br label %if.cont.8
-
-if.cont.8:
-  %r10 = phi i64 [ 32, %if.then.6 ], [ %r9, %if.else.7 ]
-  store i64 %r10, ptr %r11
-  %r12 = load i64, ptr %r11
-  %r13 = call ptr @gc_alloc_atomic_uninit(i64 %r12)
-  %r14 = call ptr @__sdr_tlab_alloc_masked(i64 16, i64 16777228, i64 8, i64 1)
-  store ptr %r13, ptr %r14
-  store ptr %r14, ptr %r15
-  %r16 = call ptr @__sdr_tlab_alloc_atomic(i64 16, i64 9, i64 8)
-  store i64 0, ptr %r16
-  store ptr %r16, ptr %r17
-  %r18 = load i64, ptr %r11
-  %r19 = call ptr @__sdr_tlab_alloc_atomic(i64 16, i64 9, i64 8)
-  store i64 %r18, ptr %r19
-  store ptr %r19, ptr %r20
-  %r21 = load ptr, ptr %r15
-  %r22 = load ptr, ptr %r17
-  %r23 = load ptr, ptr %r20
-  %r24 = insertvalue { ptr, ptr, ptr } undef, ptr %r21, 0
-  %r25 = insertvalue { ptr, ptr, ptr } %r24, ptr %r22, 1
-  %r26 = insertvalue { ptr, ptr, ptr } %r25, ptr %r23, 2
-  store { ptr, ptr, ptr } %r26, ptr %r27
-  %r28 = load { ptr, ptr, ptr }, ptr %r27
-  %r29 = load i64, ptr %r1
-  call void @std.buf.bufPushInt({ ptr, ptr, ptr } %r28, i64 %r29, ptr null)
-  %r30 = load ptr, ptr %r15
-  %r31 = load ptr, ptr %r30
-  %r32 = load ptr, ptr %r17
-  %r33 = load i64, ptr %r32
-  %r34 = add i64 %r33, 9
-  %r35 = call ptr @gc_alloc_atomic_uninit(i64 %r34)
-  store i64 %r33, ptr %r35
-  %r36 = getelementptr i8, ptr %r35, i64 8
-  call void @llvm.memcpy.p0.p0.i64(ptr %r36, ptr %r31, i64 %r33, i1 false)
-  %r37 = getelementptr i8, ptr %r36, i64 %r33
-  store i8 0, ptr %r37
-  br label %if.cont.5
-}
-
-define internal { i32, double, ptr } @std.str.parseFloat(ptr %arg0, ptr %fvs) nounwind {
-entry:
-  %r1 = alloca ptr
-  %r6 = alloca ptr
-  %r9 = alloca i64
-  %r15 = alloca ptr
-  %r23 = alloca i64
-  %r31 = alloca i64
-  %r32 = alloca ptr
-  %r48 = alloca i64
-  %r63 = alloca i64
-  %r64 = alloca ptr
-  %r99 = alloca i64
-  %r115 = alloca i1
-  %r177 = alloca i64
-  %r178 = alloca ptr
-  %r194 = alloca i64
-  %r213 = alloca i1
-  %r241 = alloca i1
-  %r243 = alloca ptr
-  %r250 = alloca double
-  %r264 = alloca ptr
-  store ptr %arg0, ptr %r1
-  %r2 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4
-  %r3 = icmp ne i32 %r2, 0
-  br i1 %r3, label %gc.sp.slow.1, label %gc.sp.cont.2
-
-gc.sp.slow.1:
-  call void @gc_safepoint_slow()
-  br label %gc.sp.cont.2
-
-gc.sp.cont.2:
-  %r4 = load ptr, ptr %r1
-  %r5 = call ptr @std.str.strTrim(ptr %r4, ptr null)
-  store ptr %r5, ptr %r6
-  %r7 = load ptr, ptr %r6
-  %r8 = load i64, ptr %r7
-  store i64 %r8, ptr %r9
-  %r10 = load i64, ptr %r9
-  %r11 = icmp eq i64 %r10, 0
-  br i1 %r11, label %if.then.3, label %if.else.4
-
-if.then.3:
-  %r12 = insertvalue { i32, double, ptr } zeroinitializer, i32 1, 0
-  %r13 = insertvalue { i32, double, ptr } %r12, ptr @.str.20, 2
-  br label %if.cont.5
-
-if.else.4:
-  %r14 = call ptr @__sdr_tlab_alloc_atomic(i64 16, i64 9, i64 8)
-  store i64 0, ptr %r14
-  store ptr %r14, ptr %r15
-  %r16 = load ptr, ptr %r6
-  %r17 = load i64, ptr %r16
-  %r18 = icmp uge i64 0, %r17
-  br i1 %r18, label %str.oob_trap.6, label %str.ok.7
-
-if.cont.5:
-  %r269 = phi { i32, double, ptr } [ %r13, %if.then.3 ], [ %r268, %if.cont.91 ]
-  ret { i32, double, ptr } %r269
-
-str.oob_trap.6:
-  call void @sdr_bounds_fail64(i64 0, i64 %r17)
-  unreachable
-
-str.ok.7:
-  %r19 = add i64 0, 8
-  %r20 = getelementptr i8, ptr %r16, i64 %r19
-  %r21 = load i8, ptr %r20
-  %r22 = zext i8 %r21 to i64
-  store i64 %r22, ptr %r23
-  %r24 = load i64, ptr %r23
-  %r25 = icmp eq i64 %r24, 45
-  br i1 %r25, label %or.end.9, label %or.rhs.8
-
-or.rhs.8:
-  %r26 = load i64, ptr %r23
-  %r27 = icmp eq i64 %r26, 43
-  br label %or.end.9
-
-or.end.9:
-  %r28 = phi i1 [ true, %str.ok.7 ], [ %r27, %or.rhs.8 ]
-  br i1 %r28, label %if.then.10, label %if.else.11
-
-if.then.10:
-  %r29 = load ptr, ptr %r15
-  store i64 1, ptr %r29
-  br label %if.cont.12
-
-if.else.11:
-  br label %if.cont.12
-
-if.cont.12:
-  %r30 = phi i8 [ 0, %if.then.10 ], [ 0, %if.else.11 ]
-  store i64 0, ptr %r31
-  store ptr %r31, ptr %r32
-  br label %while.cond.13
-
-while.cond.13:
-  %r33 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4
-  %r34 = icmp ne i32 %r33, 0
-  br i1 %r34, label %gc.sp.slow.16, label %gc.sp.cont.17
-
-while.body.14:
-  %r55 = load ptr, ptr %r32
-  %r56 = load ptr, ptr %r32
-  %r57 = load i64, ptr %r56
-  %r58 = add i64 %r57, 1
-  store i64 %r58, ptr %r55
-  %r59 = load ptr, ptr %r15
-  %r60 = load ptr, ptr %r15
-  %r61 = load i64, ptr %r60
-  %r62 = add i64 %r61, 1
-  store i64 %r62, ptr %r59
-  br label %while.cond.13
-
-while.end.15:
-  store i64 0, ptr %r63
-  store ptr %r63, ptr %r64
-  %r65 = load ptr, ptr %r15
-  %r66 = load i64, ptr %r65
-  %r67 = load i64, ptr %r9
-  %r68 = icmp slt i64 %r66, %r67
-  br i1 %r68, label %and.rhs.24, label %and.end.25
-
-gc.sp.slow.16:
-  call void @gc_safepoint_slow()
-  br label %gc.sp.cont.17
-
-gc.sp.cont.17:
-  %r35 = load ptr, ptr %r15
-  %r36 = load i64, ptr %r35
-  %r37 = load i64, ptr %r9
-  %r38 = icmp slt i64 %r36, %r37
-  br i1 %r38, label %and.rhs.18, label %and.end.19
-
-and.rhs.18:
-  %r39 = load ptr, ptr %r6
-  %r40 = load ptr, ptr %r15
-  %r41 = load i64, ptr %r40
-  %r42 = load i64, ptr %r39
-  %r43 = icmp uge i64 %r41, %r42
-  br i1 %r43, label %str.oob_trap.20, label %str.ok.21
-
-and.end.19:
-  %r54 = phi i1 [ false, %gc.sp.cont.17 ], [ %r53, %and.end.23 ]
-  br i1 %r54, label %while.body.14, label %while.end.15
-
-str.oob_trap.20:
-  call void @sdr_bounds_fail64(i64 %r41, i64 %r42)
-  unreachable
-
-str.ok.21:
-  %r44 = add i64 %r41, 8
-  %r45 = getelementptr i8, ptr %r39, i64 %r44
-  %r46 = load i8, ptr %r45
-  %r47 = zext i8 %r46 to i64
-  store i64 %r47, ptr %r48
-  %r49 = load i64, ptr %r48
-  %r50 = icmp sge i64 %r49, 48
-  br i1 %r50, label %and.rhs.22, label %and.end.23
-
-and.rhs.22:
-  %r51 = load i64, ptr %r48
-  %r52 = icmp sle i64 %r51, 57
-  br label %and.end.23
-
-and.end.23:
-  %r53 = phi i1 [ false, %str.ok.21 ], [ %r52, %and.rhs.22 ]
-  br label %and.end.19
-
-and.rhs.24:
-  %r69 = load ptr, ptr %r6
-  %r70 = load ptr, ptr %r15
-  %r71 = load i64, ptr %r70
-  %r72 = load i64, ptr %r69
-  %r73 = icmp uge i64 %r71, %r72
-  br i1 %r73, label %str.oob_trap.26, label %str.ok.27
-
-and.end.25:
-  %r79 = phi i1 [ false, %while.end.15 ], [ %r78, %str.ok.27 ]
-  br i1 %r79, label %if.then.28, label %if.else.29
-
-str.oob_trap.26:
-  call void @sdr_bounds_fail64(i64 %r71, i64 %r72)
-  unreachable
-
-str.ok.27:
-  %r74 = add i64 %r71, 8
-  %r75 = getelementptr i8, ptr %r69, i64 %r74
-  %r76 = load i8, ptr %r75
-  %r77 = zext i8 %r76 to i64
-  %r78 = icmp eq i64 %r77, 46
-  br label %and.end.25
-
-if.then.28:
-  %r80 = load ptr, ptr %r15
-  %r81 = load ptr, ptr %r15
-  %r82 = load i64, ptr %r81
-  %r83 = add i64 %r82, 1
-  store i64 %r83, ptr %r80
-  br label %while.cond.31
-
-if.else.29:
-  br label %if.cont.30
-
-if.cont.30:
-  %r114 = phi i1 [ true, %while.end.33 ], [ false, %if.else.29 ]
-  store i1 %r114, ptr %r115
-  %r116 = load ptr, ptr %r15
-  %r117 = load i64, ptr %r116
-  %r118 = load i64, ptr %r9
-  %r119 = icmp slt i64 %r117, %r118
-  br i1 %r119, label %and.rhs.42, label %and.end.43
-
-while.cond.31:
-  %r84 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4
-  %r85 = icmp ne i32 %r84, 0
-  br i1 %r85, label %gc.sp.slow.34, label %gc.sp.cont.35
-
-while.body.32:
-  %r106 = load ptr, ptr %r64
-  %r107 = load ptr, ptr %r64
-  %r108 = load i64, ptr %r107
-  %r109 = add i64 %r108, 1
-  store i64 %r109, ptr %r106
-  %r110 = load ptr, ptr %r15
-  %r111 = load ptr, ptr %r15
-  %r112 = load i64, ptr %r111
-  %r113 = add i64 %r112, 1
-  store i64 %r113, ptr %r110
-  br label %while.cond.31
-
-while.end.33:
-  br label %if.cont.30
-
-gc.sp.slow.34:
-  call void @gc_safepoint_slow()
-  br label %gc.sp.cont.35
-
-gc.sp.cont.35:
-  %r86 = load ptr, ptr %r15
-  %r87 = load i64, ptr %r86
-  %r88 = load i64, ptr %r9
-  %r89 = icmp slt i64 %r87, %r88
-  br i1 %r89, label %and.rhs.36, label %and.end.37
-
-and.rhs.36:
-  %r90 = load ptr, ptr %r6
-  %r91 = load ptr, ptr %r15
-  %r92 = load i64, ptr %r91
-  %r93 = load i64, ptr %r90
-  %r94 = icmp uge i64 %r92, %r93
-  br i1 %r94, label %str.oob_trap.38, label %str.ok.39
-
-and.end.37:
-  %r105 = phi i1 [ false, %gc.sp.cont.35 ], [ %r104, %and.end.41 ]
-  br i1 %r105, label %while.body.32, label %while.end.33
-
-str.oob_trap.38:
-  call void @sdr_bounds_fail64(i64 %r92, i64 %r93)
-  unreachable
-
-str.ok.39:
-  %r95 = add i64 %r92, 8
-  %r96 = getelementptr i8, ptr %r90, i64 %r95
-  %r97 = load i8, ptr %r96
-  %r98 = zext i8 %r97 to i64
-  store i64 %r98, ptr %r99
-  %r100 = load i64, ptr %r99
-  %r101 = icmp sge i64 %r100, 48
-  br i1 %r101, label %and.rhs.40, label %and.end.41
-
-and.rhs.40:
-  %r102 = load i64, ptr %r99
-  %r103 = icmp sle i64 %r102, 57
-  br label %and.end.41
-
-and.end.41:
-  %r104 = phi i1 [ false, %str.ok.39 ], [ %r103, %and.rhs.40 ]
-  br label %and.end.37
-
-and.rhs.42:
-  %r120 = load ptr, ptr %r6
-  %r121 = load ptr, ptr %r15
-  %r122 = load i64, ptr %r121
-  %r123 = load i64, ptr %r120
-  %r124 = icmp uge i64 %r122, %r123
-  br i1 %r124, label %str.oob_trap.44, label %str.ok.45
-
-and.end.43:
-  %r141 = phi i1 [ false, %if.cont.30 ], [ %r140, %or.end.47 ]
-  br i1 %r141, label %if.then.50, label %if.else.51
-
-str.oob_trap.44:
-  call void @sdr_bounds_fail64(i64 %r122, i64 %r123)
-  unreachable
-
-str.ok.45:
-  %r125 = add i64 %r122, 8
-  %r126 = getelementptr i8, ptr %r120, i64 %r125
-  %r127 = load i8, ptr %r126
-  %r128 = zext i8 %r127 to i64
-  %r129 = icmp eq i64 %r128, 101
-  br i1 %r129, label %or.end.47, label %or.rhs.46
-
-or.rhs.46:
-  %r130 = load ptr, ptr %r6
-  %r131 = load ptr, ptr %r15
-  %r132 = load i64, ptr %r131
-  %r133 = load i64, ptr %r130
-  %r134 = icmp uge i64 %r132, %r133
-  br i1 %r134, label %str.oob_trap.48, label %str.ok.49
-
-or.end.47:
-  %r140 = phi i1 [ true, %str.ok.45 ], [ %r139, %str.ok.49 ]
-  br label %and.end.43
-
-str.oob_trap.48:
-  call void @sdr_bounds_fail64(i64 %r132, i64 %r133)
-  unreachable
-
-str.ok.49:
-  %r135 = add i64 %r132, 8
-  %r136 = getelementptr i8, ptr %r130, i64 %r135
-  %r137 = load i8, ptr %r136
-  %r138 = zext i8 %r137 to i64
-  %r139 = icmp eq i64 %r138, 69
-  br label %or.end.47
-
-if.then.50:
-  %r142 = load ptr, ptr %r15
-  %r143 = load ptr, ptr %r15
-  %r144 = load i64, ptr %r143
-  %r145 = add i64 %r144, 1
-  store i64 %r145, ptr %r142
-  %r146 = load ptr, ptr %r15
-  %r147 = load i64, ptr %r146
-  %r148 = load i64, ptr %r9
-  %r149 = icmp slt i64 %r147, %r148
-  br i1 %r149, label %and.rhs.53, label %and.end.54
-
-if.else.51:
-  br label %if.cont.52
-
-if.cont.52:
-  %r212 = phi i1 [ %r211, %while.end.66 ], [ true, %if.else.51 ]
-  store i1 %r212, ptr %r213
-  %r214 = load ptr, ptr %r15
-  %r215 = load i64, ptr %r214
-  %r216 = load i64, ptr %r9
-  %r217 = icmp eq i64 %r215, %r216
-  br i1 %r217, label %and.rhs.75, label %and.end.76
-
-and.rhs.53:
-  %r150 = load ptr, ptr %r6
-  %r151 = load ptr, ptr %r15
-  %r152 = load i64, ptr %r151
-  %r153 = load i64, ptr %r150
-  %r154 = icmp uge i64 %r152, %r153
-  br i1 %r154, label %str.oob_trap.55, label %str.ok.56
-
-and.end.54:
-  %r171 = phi i1 [ false, %if.then.50 ], [ %r170, %or.end.58 ]
-  br i1 %r171, label %if.then.61, label %if.else.62
-
-str.oob_trap.55:
-  call void @sdr_bounds_fail64(i64 %r152, i64 %r153)
-  unreachable
-
-str.ok.56:
-  %r155 = add i64 %r152, 8
-  %r156 = getelementptr i8, ptr %r150, i64 %r155
-  %r157 = load i8, ptr %r156
-  %r158 = zext i8 %r157 to i64
-  %r159 = icmp eq i64 %r158, 45
-  br i1 %r159, label %or.end.58, label %or.rhs.57
-
-or.rhs.57:
-  %r160 = load ptr, ptr %r6
-  %r161 = load ptr, ptr %r15
-  %r162 = load i64, ptr %r161
-  %r163 = load i64, ptr %r160
-  %r164 = icmp uge i64 %r162, %r163
-  br i1 %r164, label %str.oob_trap.59, label %str.ok.60
-
-or.end.58:
-  %r170 = phi i1 [ true, %str.ok.56 ], [ %r169, %str.ok.60 ]
-  br label %and.end.54
-
-str.oob_trap.59:
-  call void @sdr_bounds_fail64(i64 %r162, i64 %r163)
-  unreachable
-
-str.ok.60:
-  %r165 = add i64 %r162, 8
-  %r166 = getelementptr i8, ptr %r160, i64 %r165
-  %r167 = load i8, ptr %r166
-  %r168 = zext i8 %r167 to i64
-  %r169 = icmp eq i64 %r168, 43
-  br label %or.end.58
-
-if.then.61:
-  %r172 = load ptr, ptr %r15
-  %r173 = load ptr, ptr %r15
-  %r174 = load i64, ptr %r173
-  %r175 = add i64 %r174, 1
-  store i64 %r175, ptr %r172
-  br label %if.cont.63
-
-if.else.62:
-  br label %if.cont.63
-
-if.cont.63:
-  %r176 = phi i8 [ 0, %if.then.61 ], [ 0, %if.else.62 ]
-  store i64 0, ptr %r177
-  store ptr %r177, ptr %r178
-  br label %while.cond.64
-
-while.cond.64:
-  %r179 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4
-  %r180 = icmp ne i32 %r179, 0
-  br i1 %r180, label %gc.sp.slow.67, label %gc.sp.cont.68
-
-while.body.65:
-  %r201 = load ptr, ptr %r178
-  %r202 = load ptr, ptr %r178
-  %r203 = load i64, ptr %r202
-  %r204 = add i64 %r203, 1
-  store i64 %r204, ptr %r201
-  %r205 = load ptr, ptr %r15
-  %r206 = load ptr, ptr %r15
-  %r207 = load i64, ptr %r206
-  %r208 = add i64 %r207, 1
-  store i64 %r208, ptr %r205
-  br label %while.cond.64
-
-while.end.66:
-  %r209 = load ptr, ptr %r178
-  %r210 = load i64, ptr %r209
-  %r211 = icmp sgt i64 %r210, 0
-  br label %if.cont.52
-
-gc.sp.slow.67:
-  call void @gc_safepoint_slow()
-  br label %gc.sp.cont.68
-
-gc.sp.cont.68:
-  %r181 = load ptr, ptr %r15
-  %r182 = load i64, ptr %r181
-  %r183 = load i64, ptr %r9
-  %r184 = icmp slt i64 %r182, %r183
-  br i1 %r184, label %and.rhs.69, label %and.end.70
-
-and.rhs.69:
-  %r185 = load ptr, ptr %r6
-  %r186 = load ptr, ptr %r15
-  %r187 = load i64, ptr %r186
-  %r188 = load i64, ptr %r185
-  %r189 = icmp uge i64 %r187, %r188
-  br i1 %r189, label %str.oob_trap.71, label %str.ok.72
-
-and.end.70:
-  %r200 = phi i1 [ false, %gc.sp.cont.68 ], [ %r199, %and.end.74 ]
-  br i1 %r200, label %while.body.65, label %while.end.66
-
-str.oob_trap.71:
-  call void @sdr_bounds_fail64(i64 %r187, i64 %r188)
-  unreachable
-
-str.ok.72:
-  %r190 = add i64 %r187, 8
-  %r191 = getelementptr i8, ptr %r185, i64 %r190
-  %r192 = load i8, ptr %r191
-  %r193 = zext i8 %r192 to i64
-  store i64 %r193, ptr %r194
-  %r195 = load i64, ptr %r194
-  %r196 = icmp sge i64 %r195, 48
-  br i1 %r196, label %and.rhs.73, label %and.end.74
-
-and.rhs.73:
-  %r197 = load i64, ptr %r194
-  %r198 = icmp sle i64 %r197, 57
-  br label %and.end.74
-
-and.end.74:
-  %r199 = phi i1 [ false, %str.ok.72 ], [ %r198, %and.rhs.73 ]
-  br label %and.end.70
-
-and.rhs.75:
-  %r218 = load ptr, ptr %r32
-  %r219 = load i64, ptr %r218
-  %r220 = icmp sgt i64 %r219, 0
-  br i1 %r220, label %or.end.78, label %or.rhs.77
-
-and.end.76:
-  %r227 = phi i1 [ false, %if.cont.52 ], [ %r226, %or.end.78 ]
-  br i1 %r227, label %and.rhs.81, label %and.end.82
-
-or.rhs.77:
-  %r221 = load i1, ptr %r115
-  br i1 %r221, label %and.rhs.79, label %and.end.80
-
-or.end.78:
-  %r226 = phi i1 [ true, %and.rhs.75 ], [ %r225, %and.end.80 ]
-  br label %and.end.76
-
-and.rhs.79:
-  %r222 = load ptr, ptr %r64
-  %r223 = load i64, ptr %r222
-  %r224 = icmp sgt i64 %r223, 0
-  br label %and.end.80
-
-and.end.80:
-  %r225 = phi i1 [ false, %or.rhs.77 ], [ %r224, %and.rhs.79 ]
-  br label %or.end.78
-
-and.rhs.81:
-  %r228 = load i1, ptr %r115
-  %r229 = xor i1 %r228, true
-  br i1 %r229, label %or.end.84, label %or.rhs.83
-
-and.end.82:
-  %r238 = phi i1 [ false, %and.end.76 ], [ %r237, %or.end.86 ]
-  br i1 %r238, label %and.rhs.87, label %and.end.88
-
-or.rhs.83:
-  %r230 = load ptr, ptr %r64
-  %r231 = load i64, ptr %r230
-  %r232 = icmp sgt i64 %r231, 0
-  br label %or.end.84
-
-or.end.84:
-  %r233 = phi i1 [ true, %and.rhs.81 ], [ %r232, %or.rhs.83 ]
-  br i1 %r233, label %or.end.86, label %or.rhs.85
-
-or.rhs.85:
-  %r234 = load ptr, ptr %r32
-  %r235 = load i64, ptr %r234
-  %r236 = icmp sgt i64 %r235, 0
-  br label %or.end.86
-
-or.end.86:
-  %r237 = phi i1 [ true, %or.end.84 ], [ %r236, %or.rhs.85 ]
-  br label %and.end.82
-
-and.rhs.87:
-  %r239 = load i1, ptr %r213
-  br label %and.end.88
-
-and.end.88:
-  %r240 = phi i1 [ false, %and.end.82 ], [ %r239, %and.rhs.87 ]
-  store i1 %r240, ptr %r241
-  %r242 = load i1, ptr %r241
-  br i1 %r242, label %if.then.89, label %if.else.90
-
-if.then.89:
-  store ptr null, ptr %r243
-  %r244 = load ptr, ptr %r6
-  %r245 = icmp eq ptr %r244, null
-  %r246 = getelementptr i8, ptr %r244, i64 8
-  %r247 = select i1 %r245, ptr null, ptr %r246
-  %r248 = load ptr, ptr %r243
-  call void @gc_enter_blocking_capture()
-  %r249 = call double @strtod(ptr %r247, ptr %r248)
-  call void @gc_leave_blocking()
-  call void asm sideeffect "", "r,~{memory}"(ptr %r244)
-  store double %r249, ptr %r250
-  %r251 = load double, ptr %r250
-  %r252 = insertvalue { i32, double, ptr } zeroinitializer, double %r251, 1
-  br label %if.cont.91
-
-if.else.90:
-  %r253 = load ptr, ptr %r1
-  %r254 = load i64, ptr @.str.21
-  %r255 = load i64, ptr %r253
-  %r256 = add i64 %r254, %r255
-  %r257 = add i64 %r256, 9
-  %r258 = call ptr @gc_alloc_atomic_uninit(i64 %r257)
-  store i64 %r256, ptr %r258
-  %r259 = getelementptr i8, ptr %r258, i64 8
-  %r260 = getelementptr i8, ptr @.str.21, i64 8
-  %r261 = getelementptr i8, ptr %r253, i64 8
-  call void @llvm.memcpy.p0.p0.i64(ptr %r259, ptr %r260, i64 %r254, i1 false)
-  %r262 = getelementptr i8, ptr %r259, i64 %r254
-  call void @llvm.memcpy.p0.p0.i64(ptr %r262, ptr %r261, i64 %r255, i1 false)
-  %r263 = getelementptr i8, ptr %r259, i64 %r256
-  store i8 0, ptr %r263
-  store ptr %r258, ptr %r264
-  %r265 = load ptr, ptr %r264
-  %r266 = insertvalue { i32, double, ptr } zeroinitializer, i32 1, 0
-  %r267 = insertvalue { i32, double, ptr } %r266, ptr %r265, 2
-  br label %if.cont.91
-
-if.cont.91:
-  %r268 = phi { i32, double, ptr } [ %r252, %if.then.89 ], [ %r267, %if.else.90 ]
-  br label %if.cont.5
-}
-
-define internal { i32, i64, ptr } @std.str.parseInt(ptr %arg0, ptr %fvs) nounwind {
-entry:
-  %r1 = alloca ptr
-  %r6 = alloca ptr
-  %r9 = alloca i64
-  %r21 = alloca i64
-  %r24 = alloca i1
-  %r31 = alloca i64
-  %r46 = alloca ptr
-  %r50 = alloca i64
-  %r51 = alloca ptr
-  %r54 = alloca ptr
-  %r55 = alloca i1
-  %r56 = alloca ptr
-  %r57 = alloca i1
-  %r58 = alloca ptr
-  %r59 = alloca i64
-  %r67 = alloca i64
-  %r70 = alloca i64
-  %r90 = alloca i64
-  %r103 = alloca i64
-  %r106 = alloca i64
-  %r162 = alloca ptr
-  %r179 = alloca ptr
-  %r185 = alloca i64
-  store ptr %arg0, ptr %r1
-  %r2 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4
-  %r3 = icmp ne i32 %r2, 0
-  br i1 %r3, label %gc.sp.slow.1, label %gc.sp.cont.2
-
-gc.sp.slow.1:
-  call void @gc_safepoint_slow()
-  br label %gc.sp.cont.2
-
-gc.sp.cont.2:
-  %r4 = load ptr, ptr %r1
-  %r5 = call ptr @std.str.strTrim(ptr %r4, ptr null)
-  store ptr %r5, ptr %r6
-  %r7 = load ptr, ptr %r6
-  %r8 = load i64, ptr %r7
-  store i64 %r8, ptr %r9
-  %r10 = load i64, ptr %r9
-  %r11 = icmp eq i64 %r10, 0
-  br i1 %r11, label %if.then.3, label %if.else.4
-
-if.then.3:
-  %r12 = insertvalue { i32, i64, ptr } zeroinitializer, i32 1, 0
-  %r13 = insertvalue { i32, i64, ptr } %r12, ptr @.str.22, 2
-  br label %if.cont.5
-
-if.else.4:
-  %r14 = load ptr, ptr %r6
-  %r15 = load i64, ptr %r14
-  %r16 = icmp uge i64 0, %r15
-  br i1 %r16, label %str.oob_trap.6, label %str.ok.7
-
-if.cont.5:
-  %r191 = phi { i32, i64, ptr } [ %r13, %if.then.3 ], [ %r190, %if.cont.15 ]
-  ret { i32, i64, ptr } %r191
-
-str.oob_trap.6:
-  call void @sdr_bounds_fail64(i64 0, i64 %r15)
-  unreachable
-
-str.ok.7:
-  %r17 = add i64 0, 8
-  %r18 = getelementptr i8, ptr %r14, i64 %r17
-  %r19 = load i8, ptr %r18
-  %r20 = zext i8 %r19 to i64
-  store i64 %r20, ptr %r21
-  %r22 = load i64, ptr %r21
-  %r23 = icmp eq i64 %r22, 45
-  store i1 %r23, ptr %r24
-  %r25 = load i64, ptr %r21
-  %r26 = icmp eq i64 %r25, 45
-  br i1 %r26, label %or.end.9, label %or.rhs.8
-
-or.rhs.8:
-  %r27 = load i64, ptr %r21
-  %r28 = icmp eq i64 %r27, 43
-  br label %or.end.9
-
-or.end.9:
-  %r29 = phi i1 [ true, %str.ok.7 ], [ %r28, %or.rhs.8 ]
-  br i1 %r29, label %if.then.10, label %if.else.11
-
-if.then.10:
-  br label %if.cont.12
-
-if.else.11:
-  br label %if.cont.12
-
-if.cont.12:
-  %r30 = phi i64 [ 1, %if.then.10 ], [ 0, %if.else.11 ]
-  store i64 %r30, ptr %r31
-  %r32 = load i64, ptr %r31
-  %r33 = load i64, ptr %r9
-  %r34 = icmp sge i64 %r32, %r33
-  br i1 %r34, label %if.then.13, label %if.else.14
-
-if.then.13:
-  %r35 = load ptr, ptr %r1
-  %r36 = load i64, ptr @.str.23
-  %r37 = load i64, ptr %r35
-  %r38 = add i64 %r36, %r37
-  %r39 = add i64 %r38, 9
-  %r40 = call ptr @gc_alloc_atomic_uninit(i64 %r39)
-  store i64 %r38, ptr %r40
-  %r41 = getelementptr i8, ptr %r40, i64 8
-  %r42 = getelementptr i8, ptr @.str.23, i64 8
-  %r43 = getelementptr i8, ptr %r35, i64 8
-  call void @llvm.memcpy.p0.p0.i64(ptr %r41, ptr %r42, i64 %r36, i1 false)
-  %r44 = getelementptr i8, ptr %r41, i64 %r36
-  call void @llvm.memcpy.p0.p0.i64(ptr %r44, ptr %r43, i64 %r37, i1 false)
-  %r45 = getelementptr i8, ptr %r41, i64 %r38
-  store i8 0, ptr %r45
-  store ptr %r40, ptr %r46
-  %r47 = load ptr, ptr %r46
-  %r48 = insertvalue { i32, i64, ptr } zeroinitializer, i32 1, 0
-  %r49 = insertvalue { i32, i64, ptr } %r48, ptr %r47, 2
-  br label %if.cont.15
-
-if.else.14:
-  store i64 0, ptr %r50
-  store ptr %r50, ptr %r51
-  %r52 = load i64, ptr %r31
-  %r53 = call ptr @__sdr_tlab_alloc_atomic(i64 16, i64 9, i64 8)
-  store i64 %r52, ptr %r53
-  store ptr %r53, ptr %r54
-  store i1 false, ptr %r55
-  store ptr %r55, ptr %r56
-  store i1 false, ptr %r57
-  store ptr %r57, ptr %r58
-  store i64 9223372036854775807, ptr %r59
-  %r60 = load i64, ptr %r59
-  %r61 = icmp eq i64 10, 0
-  br i1 %r61, label %div.zero.16, label %div.nonzero.17
-
-if.cont.15:
-  %r190 = phi { i32, i64, ptr } [ %r49, %if.then.13 ], [ %r189, %if.cont.57 ]
-  br label %if.cont.5
-
-div.zero.16:
-  call void @sdr_div_zero_fail()
-  unreachable
-
-div.nonzero.17:
-  %r62 = icmp eq i64 %r60, -9223372036854775808
-  %r63 = icmp eq i64 10, -1
-  %r64 = and i1 %r62, %r63
-  br i1 %r64, label %div.ov.18, label %div.normal.19
-
-div.ov.18:
-  br label %div.done.20
-
-div.normal.19:
-  %r65 = sdiv i64 %r60, 10
-  br label %div.done.20
-
-div.done.20:
-  %r66 = phi i64 [ -9223372036854775808, %div.ov.18 ], [ %r65, %div.normal.19 ]
-  store i64 %r66, ptr %r67
-  %r68 = load i64, ptr %r67
-  %r69 = sub i64 0, %r68
-  store i64 %r69, ptr %r70
-  br label %while.cond.21
-
-while.cond.21:
-  %r71 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4
-  %r72 = icmp ne i32 %r71, 0
-  br i1 %r72, label %gc.sp.slow.24, label %gc.sp.cont.25
-
-while.body.22:
-  %r81 = load ptr, ptr %r6
-  %r82 = load ptr, ptr %r54
-  %r83 = load i64, ptr %r82
-  %r84 = load i64, ptr %r81
-  %r85 = icmp uge i64 %r83, %r84
-  br i1 %r85, label %str.oob_trap.28, label %str.ok.29
-
-while.end.23:
-  %r149 = load ptr, ptr %r56
-  %r150 = load i1, ptr %r149
-  br i1 %r150, label %if.then.55, label %if.else.56
-
-gc.sp.slow.24:
-  call void @gc_safepoint_slow()
-  br label %gc.sp.cont.25
-
-gc.sp.cont.25:
-  %r73 = load ptr, ptr %r54
-  %r74 = load i64, ptr %r73
-  %r75 = load i64, ptr %r9
-  %r76 = icmp slt i64 %r74, %r75
-  br i1 %r76, label %and.rhs.26, label %and.end.27
-
-and.rhs.26:
-  %r77 = load ptr, ptr %r56
-  %r78 = load i1, ptr %r77
-  %r79 = xor i1 %r78, true
-  br label %and.end.27
-
-and.end.27:
-  %r80 = phi i1 [ false, %gc.sp.cont.25 ], [ %r79, %and.rhs.26 ]
-  br i1 %r80, label %while.body.22, label %while.end.23
-
-str.oob_trap.28:
-  call void @sdr_bounds_fail64(i64 %r83, i64 %r84)
-  unreachable
-
-str.ok.29:
-  %r86 = add i64 %r83, 8
-  %r87 = getelementptr i8, ptr %r81, i64 %r86
-  %r88 = load i8, ptr %r87
-  %r89 = zext i8 %r88 to i64
-  store i64 %r89, ptr %r90
-  %r91 = load i64, ptr %r90
-  %r92 = icmp sge i64 %r91, 48
-  br i1 %r92, label %and.rhs.30, label %and.end.31
-
-and.rhs.30:
-  %r93 = load i64, ptr %r90
-  %r94 = icmp sle i64 %r93, 57
-  br label %and.end.31
-
-and.end.31:
-  %r95 = phi i1 [ false, %str.ok.29 ], [ %r94, %and.rhs.30 ]
-  %r96 = xor i1 %r95, true
-  br i1 %r96, label %if.then.32, label %if.else.33
-
-if.then.32:
-  %r97 = load ptr, ptr %r56
-  store i1 true, ptr %r97
-  br label %if.cont.34
-
-if.else.33:
-  %r98 = load ptr, ptr %r58
-  %r99 = load i1, ptr %r98
-  %r100 = xor i1 %r99, true
-  br i1 %r100, label %if.then.35, label %if.else.36
-
-if.cont.34:
-  %r148 = phi i8 [ 0, %if.then.32 ], [ 0, %if.cont.37 ]
-  br label %while.cond.21
-
-if.then.35:
-  %r101 = load i64, ptr %r90
-  %r102 = sub i64 %r101, 48
-  store i64 %r102, ptr %r103
-  %r104 = load ptr, ptr %r51
-  %r105 = load i64, ptr %r104
-  store i64 %r105, ptr %r106
-  %r107 = load i1, ptr %r24
-  br i1 %r107, label %if.then.38, label %if.else.39
-
-if.else.36:
-  br label %if.cont.37
-
-if.cont.37:
-  %r143 = phi i8 [ %r142, %if.cont.40 ], [ 0, %if.else.36 ]
-  %r144 = load ptr, ptr %r54
-  %r145 = load ptr, ptr %r54
-  %r146 = load i64, ptr %r145
-  %r147 = add i64 %r146, 1
-  store i64 %r147, ptr %r144
-  br label %if.cont.34
-
-if.then.38:
-  %r108 = load i64, ptr %r106
-  %r109 = load i64, ptr %r70
-  %r110 = icmp slt i64 %r108, %r109
-  br i1 %r110, label %or.end.42, label %or.rhs.41
-
-if.else.39:
-  %r125 = load i64, ptr %r106
-  %r126 = load i64, ptr %r67
-  %r127 = icmp sgt i64 %r125, %r126
-  br i1 %r127, label %or.end.49, label %or.rhs.48
-
-if.cont.40:
-  %r142 = phi i8 [ %r124, %if.cont.47 ], [ %r141, %if.cont.54 ]
-  br label %if.cont.37
-
-or.rhs.41:
-  %r111 = load i64, ptr %r106
-  %r112 = load i64, ptr %r70
-  %r113 = icmp eq i64 %r111, %r112
-  br i1 %r113, label %and.rhs.43, label %and.end.44
-
-or.end.42:
-  %r117 = phi i1 [ true, %if.then.38 ], [ %r116, %and.end.44 ]
-  br i1 %r117, label %if.then.45, label %if.else.46
-
-and.rhs.43:
-  %r114 = load i64, ptr %r103
-  %r115 = icmp sgt i64 %r114, 8
-  br label %and.end.44
-
-and.end.44:
-  %r116 = phi i1 [ false, %or.rhs.41 ], [ %r115, %and.rhs.43 ]
-  br label %or.end.42
-
-if.then.45:
-  %r118 = load ptr, ptr %r58
-  store i1 true, ptr %r118
-  br label %if.cont.47
-
-if.else.46:
-  %r119 = load ptr, ptr %r51
-  %r120 = load i64, ptr %r106
-  %r121 = mul i64 %r120, 10
-  %r122 = load i64, ptr %r103
-  %r123 = sub i64 %r121, %r122
-  store i64 %r123, ptr %r119
-  br label %if.cont.47
-
-if.cont.47:
-  %r124 = phi i8 [ 0, %if.then.45 ], [ 0, %if.else.46 ]
-  br label %if.cont.40
-
-or.rhs.48:
-  %r128 = load i64, ptr %r106
-  %r129 = load i64, ptr %r67
-  %r130 = icmp eq i64 %r128, %r129
-  br i1 %r130, label %and.rhs.50, label %and.end.51
-
-or.end.49:
-  %r134 = phi i1 [ true, %if.else.39 ], [ %r133, %and.end.51 ]
-  br i1 %r134, label %if.then.52, label %if.else.53
-
-and.rhs.50:
-  %r131 = load i64, ptr %r103
-  %r132 = icmp sgt i64 %r131, 7
-  br label %and.end.51
-
-and.end.51:
-  %r133 = phi i1 [ false, %or.rhs.48 ], [ %r132, %and.rhs.50 ]
-  br label %or.end.49
-
-if.then.52:
-  %r135 = load ptr, ptr %r58
-  store i1 true, ptr %r135
-  br label %if.cont.54
-
-if.else.53:
-  %r136 = load ptr, ptr %r51
-  %r137 = load i64, ptr %r106
-  %r138 = mul i64 %r137, 10
-  %r139 = load i64, ptr %r103
-  %r140 = add i64 %r138, %r139
-  store i64 %r140, ptr %r136
-  br label %if.cont.54
-
-if.cont.54:
-  %r141 = phi i8 [ 0, %if.then.52 ], [ 0, %if.else.53 ]
-  br label %if.cont.40
-
-if.then.55:
-  %r151 = load ptr, ptr %r1
-  %r152 = load i64, ptr @.str.23
-  %r153 = load i64, ptr %r151
-  %r154 = add i64 %r152, %r153
-  %r155 = add i64 %r154, 9
-  %r156 = call ptr @gc_alloc_atomic_uninit(i64 %r155)
-  store i64 %r154, ptr %r156
-  %r157 = getelementptr i8, ptr %r156, i64 8
-  %r158 = getelementptr i8, ptr @.str.23, i64 8
-  %r159 = getelementptr i8, ptr %r151, i64 8
-  call void @llvm.memcpy.p0.p0.i64(ptr %r157, ptr %r158, i64 %r152, i1 false)
-  %r160 = getelementptr i8, ptr %r157, i64 %r152
-  call void @llvm.memcpy.p0.p0.i64(ptr %r160, ptr %r159, i64 %r153, i1 false)
-  %r161 = getelementptr i8, ptr %r157, i64 %r154
-  store i8 0, ptr %r161
-  store ptr %r156, ptr %r162
-  %r163 = load ptr, ptr %r162
-  %r164 = insertvalue { i32, i64, ptr } zeroinitializer, i32 1, 0
-  %r165 = insertvalue { i32, i64, ptr } %r164, ptr %r163, 2
-  br label %if.cont.57
-
-if.else.56:
-  %r166 = load ptr, ptr %r58
-  %r167 = load i1, ptr %r166
-  br i1 %r167, label %if.then.58, label %if.else.59
-
-if.cont.57:
-  %r189 = phi { i32, i64, ptr } [ %r165, %if.then.55 ], [ %r188, %if.cont.60 ]
-  br label %if.cont.15
-
-if.then.58:
-  %r168 = load ptr, ptr %r1
-  %r169 = load i64, ptr @.str.24
-  %r170 = load i64, ptr %r168
-  %r171 = add i64 %r169, %r170
-  %r172 = add i64 %r171, 9
-  %r173 = call ptr @gc_alloc_atomic_uninit(i64 %r172)
-  store i64 %r171, ptr %r173
-  %r174 = getelementptr i8, ptr %r173, i64 8
-  %r175 = getelementptr i8, ptr @.str.24, i64 8
-  %r176 = getelementptr i8, ptr %r168, i64 8
-  call void @llvm.memcpy.p0.p0.i64(ptr %r174, ptr %r175, i64 %r169, i1 false)
-  %r177 = getelementptr i8, ptr %r174, i64 %r169
-  call void @llvm.memcpy.p0.p0.i64(ptr %r177, ptr %r176, i64 %r170, i1 false)
-  %r178 = getelementptr i8, ptr %r174, i64 %r171
-  store i8 0, ptr %r178
-  store ptr %r173, ptr %r179
-  %r180 = load ptr, ptr %r179
-  %r181 = insertvalue { i32, i64, ptr } zeroinitializer, i32 1, 0
-  %r182 = insertvalue { i32, i64, ptr } %r181, ptr %r180, 2
-  br label %if.cont.60
-
-if.else.59:
-  %r183 = load ptr, ptr %r51
-  %r184 = load i64, ptr %r183
-  store i64 %r184, ptr %r185
-  %r186 = load i64, ptr %r185
-  %r187 = insertvalue { i32, i64, ptr } zeroinitializer, i64 %r186, 1
-  br label %if.cont.60
-
-if.cont.60:
-  %r188 = phi { i32, i64, ptr } [ %r182, %if.then.58 ], [ %r187, %if.else.59 ]
-  br label %if.cont.57
-}
-
-define internal { i32, i32, ptr } @std.str.parseInt32(ptr %arg0, ptr %fvs) nounwind {
-entry:
-  %r1 = alloca ptr
-  %r8 = alloca ptr
-  %r13 = alloca i64
-  %r30 = alloca ptr
-  %r36 = alloca i32
-  store ptr %arg0, ptr %r1
-  %r2 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4
-  %r3 = icmp ne i32 %r2, 0
-  br i1 %r3, label %gc.sp.slow.1, label %gc.sp.cont.2
-
-gc.sp.slow.1:
-  call void @gc_safepoint_slow()
-  br label %gc.sp.cont.2
-
-gc.sp.cont.2:
-  %r4 = load ptr, ptr %r1
-  %r5 = call { i32, i64, ptr } @std.str.parseInt(ptr %r4, ptr null)
-  %r6 = extractvalue { i32, i64, ptr } %r5, 0
-  switch i32 %r6, label %sw.fail.6 [ i32 1, label %sw.arm.4 i32 0, label %sw.arm.5 ]
-
-sw.cont.3:
-  %r40 = phi { i32, i32, ptr } [ %r11, %sw.arm.4 ], [ %r39, %if.cont.11 ]
-  ret { i32, i32, ptr } %r40
-
-sw.arm.4:
-  %r7 = extractvalue { i32, i64, ptr } %r5, 2
-  store ptr %r7, ptr %r8
-  %r9 = load ptr, ptr %r8
-  %r10 = insertvalue { i32, i32, ptr } zeroinitializer, i32 1, 0
-  %r11 = insertvalue { i32, i32, ptr } %r10, ptr %r9, 2
-  br label %sw.cont.3
-
-sw.arm.5:
-  %r12 = extractvalue { i32, i64, ptr } %r5, 1
-  store i64 %r12, ptr %r13
-  %r14 = load i64, ptr %r13
-  %r15 = icmp slt i64 %r14, -2147483648
-  br i1 %r15, label %or.end.8, label %or.rhs.7
-
-sw.fail.6:
-  call void @sdr_match_fail()
-  unreachable
-
-or.rhs.7:
-  %r16 = load i64, ptr %r13
-  %r17 = icmp sgt i64 %r16, 2147483647
-  br label %or.end.8
-
-or.end.8:
-  %r18 = phi i1 [ true, %sw.arm.5 ], [ %r17, %or.rhs.7 ]
-  br i1 %r18, label %if.then.9, label %if.else.10
-
-if.then.9:
-  %r19 = load ptr, ptr %r1
-  %r20 = load i64, ptr @.str.24
-  %r21 = load i64, ptr %r19
-  %r22 = add i64 %r20, %r21
-  %r23 = add i64 %r22, 9
-  %r24 = call ptr @gc_alloc_atomic_uninit(i64 %r23)
-  store i64 %r22, ptr %r24
-  %r25 = getelementptr i8, ptr %r24, i64 8
-  %r26 = getelementptr i8, ptr @.str.24, i64 8
-  %r27 = getelementptr i8, ptr %r19, i64 8
-  call void @llvm.memcpy.p0.p0.i64(ptr %r25, ptr %r26, i64 %r20, i1 false)
-  %r28 = getelementptr i8, ptr %r25, i64 %r20
-  call void @llvm.memcpy.p0.p0.i64(ptr %r28, ptr %r27, i64 %r21, i1 false)
-  %r29 = getelementptr i8, ptr %r25, i64 %r22
-  store i8 0, ptr %r29
-  store ptr %r24, ptr %r30
-  %r31 = load ptr, ptr %r30
-  %r32 = insertvalue { i32, i32, ptr } zeroinitializer, i32 1, 0
-  %r33 = insertvalue { i32, i32, ptr } %r32, ptr %r31, 2
-  br label %if.cont.11
-
-if.else.10:
-  %r34 = load i64, ptr %r13
-  %r35 = trunc i64 %r34 to i32
-  store i32 %r35, ptr %r36
-  %r37 = load i32, ptr %r36
-  %r38 = insertvalue { i32, i32, ptr } zeroinitializer, i32 %r37, 1
-  br label %if.cont.11
-
-if.cont.11:
-  %r39 = phi { i32, i32, ptr } [ %r33, %if.then.9 ], [ %r38, %if.else.10 ]
-  br label %sw.cont.3
-}
-
-define internal { i32, i64, ptr } @std.str.parseInt64(ptr %arg0, ptr %fvs) nounwind {
-entry:
-  %r1 = alloca ptr
-  store ptr %arg0, ptr %r1
-  %r2 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4
-  %r3 = icmp ne i32 %r2, 0
-  br i1 %r3, label %gc.sp.slow.1, label %gc.sp.cont.2
-
-gc.sp.slow.1:
-  call void @gc_safepoint_slow()
-  br label %gc.sp.cont.2
-
-gc.sp.cont.2:
-  %r4 = load ptr, ptr %r1
-  %r5 = tail call { i32, i64, ptr } @std.str.parseInt(ptr %r4, ptr null)
-  ret { i32, i64, ptr } %r5
-}
-
-define internal i1 @std.str.strContains(ptr %arg0, ptr %arg1, ptr %fvs) nounwind {
-entry:
-  %r1 = alloca ptr
-  %r2 = alloca ptr
-  %r5 = alloca i64
-  %r8 = alloca i64
-  %r14 = alloca i64
-  %r15 = alloca ptr
-  %r16 = alloca i1
-  %r17 = alloca ptr
-  %r21 = alloca i64
-  %r34 = alloca i64
-  %r35 = alloca i64
-  %r36 = alloca ptr
-  %r37 = alloca i1
-  %r38 = alloca ptr
-  store ptr %arg0, ptr %r1
-  store ptr %arg1, ptr %r2
-  %r3 = load ptr, ptr %r1
-  %r4 = load i64, ptr %r3
-  store i64 %r4, ptr %r5
-  %r6 = load ptr, ptr %r2
-  %r7 = load i64, ptr %r6
-  store i64 %r7, ptr %r8
-  %r9 = load i64, ptr %r8
-  %r10 = icmp eq i64 %r9, 0
-  br i1 %r10, label %if.then.1, label %if.else.2
-
-if.then.1:
-  br label %if.cont.3
-
-if.else.2:
-  %r11 = load i64, ptr %r8
-  %r12 = load i64, ptr %r5
-  %r13 = icmp sgt i64 %r11, %r12
-  br i1 %r13, label %if.then.4, label %if.else.5
-
-if.cont.3:
-  %r85 = phi i1 [ true, %if.then.1 ], [ %r84, %if.cont.6 ]
-  ret i1 %r85
-
-if.then.4:
-  br label %if.cont.6
-
-if.else.5:
-  store i64 0, ptr %r14
-  store ptr %r14, ptr %r15
-  store i1 false, ptr %r16
-  store ptr %r16, ptr %r17
-  %r18 = load i64, ptr %r5
-  %r19 = load i64, ptr %r8
-  %r20 = sub i64 %r18, %r19
-  store i64 %r20, ptr %r21
-  br label %while.cond.7
-
-if.cont.6:
-  %r84 = phi i1 [ false, %if.then.4 ], [ %r83, %while.end.9 ]
-  br label %if.cont.3
-
-while.cond.7:
-  %r22 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4
-  %r23 = icmp ne i32 %r22, 0
-  br i1 %r23, label %gc.sp.slow.10, label %gc.sp.cont.11
-
-while.body.8:
-  %r32 = load ptr, ptr %r15
-  %r33 = load i64, ptr %r32
-  store i64 %r33, ptr %r34
-  store i64 0, ptr %r35
-  store ptr %r35, ptr %r36
-  store i1 true, ptr %r37
-  store ptr %r37, ptr %r38
-  br label %while.cond.14
-
-while.end.9:
-  %r82 = load ptr, ptr %r17
-  %r83 = load i1, ptr %r82
-  br label %if.cont.6
-
-gc.sp.slow.10:
-  call void @gc_safepoint_slow()
-  br label %gc.sp.cont.11
-
-gc.sp.cont.11:
-  %r24 = load ptr, ptr %r15
-  %r25 = load i64, ptr %r24
-  %r26 = load i64, ptr %r21
-  %r27 = icmp sle i64 %r25, %r26
-  br i1 %r27, label %and.rhs.12, label %and.end.13
-
-and.rhs.12:
-  %r28 = load ptr, ptr %r17
-  %r29 = load i1, ptr %r28
-  %r30 = xor i1 %r29, true
-  br label %and.end.13
-
-and.end.13:
-  %r31 = phi i1 [ false, %gc.sp.cont.11 ], [ %r30, %and.rhs.12 ]
-  br i1 %r31, label %while.body.8, label %while.end.9
-
-while.cond.14:
-  %r39 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4
-  %r40 = icmp ne i32 %r39, 0
-  br i1 %r40, label %gc.sp.slow.17, label %gc.sp.cont.18
-
-while.body.15:
-  %r48 = load ptr, ptr %r1
-  %r49 = load i64, ptr %r34
-  %r50 = load ptr, ptr %r36
-  %r51 = load i64, ptr %r50
-  %r52 = add i64 %r49, %r51
-  %r53 = load i64, ptr %r48
-  %r54 = icmp uge i64 %r52, %r53
-  br i1 %r54, label %str.oob_trap.21, label %str.ok.22
-
-while.end.16:
-  %r75 = load ptr, ptr %r38
-  %r76 = load i1, ptr %r75
-  br i1 %r76, label %if.then.28, label %if.else.29
-
-gc.sp.slow.17:
-  call void @gc_safepoint_slow()
-  br label %gc.sp.cont.18
-
-gc.sp.cont.18:
-  %r41 = load ptr, ptr %r36
-  %r42 = load i64, ptr %r41
-  %r43 = load i64, ptr %r8
-  %r44 = icmp slt i64 %r42, %r43
-  br i1 %r44, label %and.rhs.19, label %and.end.20
-
-and.rhs.19:
-  %r45 = load ptr, ptr %r38
-  %r46 = load i1, ptr %r45
-  br label %and.end.20
-
-and.end.20:
-  %r47 = phi i1 [ false, %gc.sp.cont.18 ], [ %r46, %and.rhs.19 ]
-  br i1 %r47, label %while.body.15, label %while.end.16
-
-str.oob_trap.21:
-  call void @sdr_bounds_fail64(i64 %r52, i64 %r53)
-  unreachable
-
-str.ok.22:
-  %r55 = add i64 %r52, 8
-  %r56 = getelementptr i8, ptr %r48, i64 %r55
-  %r57 = load i8, ptr %r56
-  %r58 = zext i8 %r57 to i64
-  %r59 = load ptr, ptr %r2
-  %r60 = load ptr, ptr %r36
-  %r61 = load i64, ptr %r60
-  %r62 = load i64, ptr %r59
-  %r63 = icmp uge i64 %r61, %r62
-  br i1 %r63, label %str.oob_trap.23, label %str.ok.24
-
-str.oob_trap.23:
-  call void @sdr_bounds_fail64(i64 %r61, i64 %r62)
-  unreachable
-
-str.ok.24:
-  %r64 = add i64 %r61, 8
-  %r65 = getelementptr i8, ptr %r59, i64 %r64
-  %r66 = load i8, ptr %r65
-  %r67 = zext i8 %r66 to i64
-  %r68 = icmp ne i64 %r58, %r67
-  br i1 %r68, label %if.then.25, label %if.else.26
-
-if.then.25:
-  %r69 = load ptr, ptr %r38
-  store i1 false, ptr %r69
-  br label %if.cont.27
-
-if.else.26:
-  br label %if.cont.27
-
-if.cont.27:
-  %r70 = phi i8 [ 0, %if.then.25 ], [ 0, %if.else.26 ]
-  %r71 = load ptr, ptr %r36
-  %r72 = load ptr, ptr %r36
-  %r73 = load i64, ptr %r72
-  %r74 = add i64 %r73, 1
-  store i64 %r74, ptr %r71
-  br label %while.cond.14
-
-if.then.28:
-  %r77 = load ptr, ptr %r17
-  store i1 true, ptr %r77
-  br label %if.cont.30
-
-if.else.29:
-  %r78 = load ptr, ptr %r15
-  %r79 = load i64, ptr %r34
-  %r80 = add i64 %r79, 1
-  store i64 %r80, ptr %r78
-  br label %if.cont.30
-
-if.cont.30:
-  %r81 = phi i8 [ 0, %if.then.28 ], [ 0, %if.else.29 ]
-  br label %while.cond.7
-}
-
-define internal i1 @std.str.strEndsWith(ptr %arg0, ptr %arg1, ptr %fvs) nounwind {
-entry:
-  %r1 = alloca ptr
-  %r2 = alloca ptr
-  %r5 = alloca i64
-  %r8 = alloca i64
-  %r15 = alloca i64
-  %r16 = alloca i64
-  %r17 = alloca ptr
-  %r18 = alloca i1
-  %r19 = alloca ptr
-  %r31 = alloca i64
-  store ptr %arg0, ptr %r1
-  store ptr %arg1, ptr %r2
-  %r3 = load ptr, ptr %r1
-  %r4 = load i64, ptr %r3
-  store i64 %r4, ptr %r5
-  %r6 = load ptr, ptr %r2
-  %r7 = load i64, ptr %r6
-  store i64 %r7, ptr %r8
-  %r9 = load i64, ptr %r8
-  %r10 = load i64, ptr %r5
-  %r11 = icmp sgt i64 %r9, %r10
-  br i1 %r11, label %if.then.1, label %if.else.2
-
-if.then.1:
-  br label %if.cont.3
-
-if.else.2:
-  %r12 = load i64, ptr %r5
-  %r13 = load i64, ptr %r8
-  %r14 = sub i64 %r12, %r13
-  store i64 %r14, ptr %r15
-  store i64 0, ptr %r16
-  store ptr %r16, ptr %r17
-  store i1 true, ptr %r18
-  store ptr %r18, ptr %r19
-  br label %while.cond.4
-
-if.cont.3:
-  %r58 = phi i1 [ false, %if.then.1 ], [ %r57, %while.end.6 ]
-  ret i1 %r58
-
-while.cond.4:
-  %r20 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4
-  %r21 = icmp ne i32 %r20, 0
-  br i1 %r21, label %gc.sp.slow.7, label %gc.sp.cont.8
-
-while.body.5:
-  %r29 = load ptr, ptr %r17
-  %r30 = load i64, ptr %r29
-  store i64 %r30, ptr %r31
-  %r32 = load ptr, ptr %r1
-  %r33 = load i64, ptr %r15
-  %r34 = load i64, ptr %r31
-  %r35 = add i64 %r33, %r34
-  %r36 = load i64, ptr %r32
-  %r37 = icmp uge i64 %r35, %r36
-  br i1 %r37, label %str.oob_trap.11, label %str.ok.12
-
-while.end.6:
-  %r56 = load ptr, ptr %r19
-  %r57 = load i1, ptr %r56
-  br label %if.cont.3
-
-gc.sp.slow.7:
-  call void @gc_safepoint_slow()
-  br label %gc.sp.cont.8
-
-gc.sp.cont.8:
-  %r22 = load ptr, ptr %r17
-  %r23 = load i64, ptr %r22
-  %r24 = load i64, ptr %r8
-  %r25 = icmp slt i64 %r23, %r24
-  br i1 %r25, label %and.rhs.9, label %and.end.10
-
-and.rhs.9:
-  %r26 = load ptr, ptr %r19
-  %r27 = load i1, ptr %r26
-  br label %and.end.10
-
-and.end.10:
-  %r28 = phi i1 [ false, %gc.sp.cont.8 ], [ %r27, %and.rhs.9 ]
-  br i1 %r28, label %while.body.5, label %while.end.6
-
-str.oob_trap.11:
-  call void @sdr_bounds_fail64(i64 %r35, i64 %r36)
-  unreachable
-
-str.ok.12:
-  %r38 = add i64 %r35, 8
-  %r39 = getelementptr i8, ptr %r32, i64 %r38
-  %r40 = load i8, ptr %r39
-  %r41 = zext i8 %r40 to i64
-  %r42 = load ptr, ptr %r2
-  %r43 = load i64, ptr %r31
-  %r44 = load i64, ptr %r42
-  %r45 = icmp uge i64 %r43, %r44
-  br i1 %r45, label %str.oob_trap.13, label %str.ok.14
-
-str.oob_trap.13:
-  call void @sdr_bounds_fail64(i64 %r43, i64 %r44)
-  unreachable
-
-str.ok.14:
-  %r46 = add i64 %r43, 8
-  %r47 = getelementptr i8, ptr %r42, i64 %r46
-  %r48 = load i8, ptr %r47
-  %r49 = zext i8 %r48 to i64
-  %r50 = icmp ne i64 %r41, %r49
-  br i1 %r50, label %if.then.15, label %if.else.16
-
-if.then.15:
-  %r51 = load ptr, ptr %r19
-  store i1 false, ptr %r51
-  br label %if.cont.17
-
-if.else.16:
-  br label %if.cont.17
-
-if.cont.17:
-  %r52 = phi i8 [ 0, %if.then.15 ], [ 0, %if.else.16 ]
-  %r53 = load ptr, ptr %r17
-  %r54 = load i64, ptr %r31
-  %r55 = add i64 %r54, 1
-  store i64 %r55, ptr %r53
-  br label %while.cond.4
-}
-
-define internal i64 @std.str.strHash(ptr %arg0, ptr %fvs) nounwind {
-entry:
-  %r1 = alloca ptr
-  %r4 = alloca i64
-  %r5 = alloca i64
-  %r6 = alloca ptr
-  %r7 = alloca i64
-  %r8 = alloca ptr
-  %r17 = alloca i64
-  %r30 = alloca i64
-  store ptr %arg0, ptr %r1
-  %r2 = load ptr, ptr %r1
-  %r3 = load i64, ptr %r2
-  store i64 %r3, ptr %r4
-  store i64 5381, ptr %r5
-  store ptr %r5, ptr %r6
-  store i64 0, ptr %r7
-  store ptr %r7, ptr %r8
-  br label %while.cond.1
-
-while.cond.1:
-  %r9 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4
-  %r10 = icmp ne i32 %r9, 0
-  br i1 %r10, label %gc.sp.slow.4, label %gc.sp.cont.5
-
-while.body.2:
-  %r15 = load ptr, ptr %r8
-  %r16 = load i64, ptr %r15
-  store i64 %r16, ptr %r17
-  %r18 = load ptr, ptr %r6
-  %r19 = load i64, ptr %r18
-  %r20 = mul i64 %r19, 33
-  %r21 = load ptr, ptr %r1
-  %r22 = load i64, ptr %r17
-  %r23 = load i64, ptr %r21
-  %r24 = icmp uge i64 %r22, %r23
-  br i1 %r24, label %str.oob_trap.6, label %str.ok.7
-
-while.end.3:
-  %r37 = load ptr, ptr %r6
-  %r38 = load i64, ptr %r37
-  %r39 = and i64 %r38, 2147483647
-  ret i64 %r39
-
-gc.sp.slow.4:
-  call void @gc_safepoint_slow()
-  br label %gc.sp.cont.5
-
-gc.sp.cont.5:
-  %r11 = load ptr, ptr %r8
-  %r12 = load i64, ptr %r11
-  %r13 = load i64, ptr %r4
-  %r14 = icmp slt i64 %r12, %r13
-  br i1 %r14, label %while.body.2, label %while.end.3
-
-str.oob_trap.6:
-  call void @sdr_bounds_fail64(i64 %r22, i64 %r23)
-  unreachable
-
-str.ok.7:
-  %r25 = add i64 %r22, 8
-  %r26 = getelementptr i8, ptr %r21, i64 %r25
-  %r27 = load i8, ptr %r26
-  %r28 = zext i8 %r27 to i64
-  %r29 = xor i64 %r20, %r28
-  store i64 %r29, ptr %r30
-  %r31 = load ptr, ptr %r6
-  %r32 = load i64, ptr %r30
-  %r33 = and i64 %r32, 2147483647
-  store i64 %r33, ptr %r31
-  %r34 = load ptr, ptr %r8
-  %r35 = load i64, ptr %r17
-  %r36 = add i64 %r35, 1
-  store i64 %r36, ptr %r34
-  br label %while.cond.1
-}
-
-define internal { i32, i64 } @std.str.strIndexOfByte(ptr %arg0, i64 %arg1, i64 %arg2, ptr %fvs) nounwind {
-entry:
-  %r1 = alloca ptr
-  %r2 = alloca i64
-  %r3 = alloca i64
-  %r6 = alloca i64
-  %r16 = alloca i64
-  %r17 = alloca ptr
-  %r18 = alloca i64
-  %r19 = alloca ptr
-  %r32 = alloca i64
-  %r54 = alloca i64
-  store ptr %arg0, ptr %r1
-  store i64 %arg1, ptr %r2
-  store i64 %arg2, ptr %r3
-  %r4 = load ptr, ptr %r1
-  %r5 = load i64, ptr %r4
-  store i64 %r5, ptr %r6
-  %r7 = load i64, ptr %r3
-  %r8 = icmp slt i64 %r7, 0
-  br i1 %r8, label %if.then.1, label %if.else.2
-
-if.then.1:
-  br label %if.cont.3
-
-if.else.2:
-  %r9 = load i64, ptr %r3
-  %r10 = load i64, ptr %r6
-  %r11 = icmp sgt i64 %r9, %r10
-  br i1 %r11, label %if.then.4, label %if.else.5
-
-if.cont.3:
-  %r15 = phi i64 [ 0, %if.then.1 ], [ %r14, %if.cont.6 ]
-  store i64 %r15, ptr %r16
-  store ptr %r16, ptr %r17
-  store i64 -1, ptr %r18
-  store ptr %r18, ptr %r19
-  br label %while.cond.7
-
-if.then.4:
-  %r12 = load i64, ptr %r6
-  br label %if.cont.6
-
-if.else.5:
-  %r13 = load i64, ptr %r3
-  br label %if.cont.6
-
-if.cont.6:
-  %r14 = phi i64 [ %r12, %if.then.4 ], [ %r13, %if.else.5 ]
-  br label %if.cont.3
-
-while.cond.7:
-  %r20 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4
-  %r21 = icmp ne i32 %r20, 0
-  br i1 %r21, label %gc.sp.slow.10, label %gc.sp.cont.11
-
-while.body.8:
-  %r30 = load ptr, ptr %r17
-  %r31 = load i64, ptr %r30
-  store i64 %r31, ptr %r32
-  %r33 = load ptr, ptr %r1
-  %r34 = load i64, ptr %r32
-  %r35 = load i64, ptr %r33
-  %r36 = icmp uge i64 %r34, %r35
-  br i1 %r36, label %str.oob_trap.14, label %str.ok.15
-
-while.end.9:
-  %r49 = load ptr, ptr %r19
-  %r50 = load i64, ptr %r49
-  %r51 = icmp sge i64 %r50, 0
-  br i1 %r51, label %if.then.19, label %if.else.20
-
-gc.sp.slow.10:
-  call void @gc_safepoint_slow()
-  br label %gc.sp.cont.11
-
-gc.sp.cont.11:
-  %r22 = load ptr, ptr %r17
-  %r23 = load i64, ptr %r22
-  %r24 = load i64, ptr %r6
-  %r25 = icmp slt i64 %r23, %r24
-  br i1 %r25, label %and.rhs.12, label %and.end.13
-
-and.rhs.12:
-  %r26 = load ptr, ptr %r19
-  %r27 = load i64, ptr %r26
-  %r28 = icmp slt i64 %r27, 0
-  br label %and.end.13
-
-and.end.13:
-  %r29 = phi i1 [ false, %gc.sp.cont.11 ], [ %r28, %and.rhs.12 ]
-  br i1 %r29, label %while.body.8, label %while.end.9
-
-str.oob_trap.14:
-  call void @sdr_bounds_fail64(i64 %r34, i64 %r35)
-  unreachable
-
-str.ok.15:
-  %r37 = add i64 %r34, 8
-  %r38 = getelementptr i8, ptr %r33, i64 %r37
-  %r39 = load i8, ptr %r38
-  %r40 = zext i8 %r39 to i64
-  %r41 = load i64, ptr %r2
-  %r42 = icmp eq i64 %r40, %r41
-  br i1 %r42, label %if.then.16, label %if.else.17
-
-if.then.16:
-  %r43 = load ptr, ptr %r19
-  %r44 = load i64, ptr %r32
-  store i64 %r44, ptr %r43
-  br label %if.cont.18
-
-if.else.17:
-  %r45 = load ptr, ptr %r17
-  %r46 = load i64, ptr %r32
-  %r47 = add i64 %r46, 1
-  store i64 %r47, ptr %r45
-  br label %if.cont.18
-
-if.cont.18:
-  %r48 = phi i8 [ 0, %if.then.16 ], [ 0, %if.else.17 ]
-  br label %while.cond.7
-
-if.then.19:
-  %r52 = load ptr, ptr %r19
-  %r53 = load i64, ptr %r52
-  store i64 %r53, ptr %r54
-  %r55 = load i64, ptr %r54
-  %r56 = insertvalue { i32, i64 } zeroinitializer, i32 1, 0
-  %r57 = insertvalue { i32, i64 } %r56, i64 %r55, 1
-  br label %if.cont.21
-
-if.else.20:
-  br label %if.cont.21
-
-if.cont.21:
-  %r58 = phi { i32, i64 } [ %r57, %if.then.19 ], [ zeroinitializer, %if.else.20 ]
-  ret { i32, i64 } %r58
-}
-
-define internal i1 @std.str.strIsEmpty(ptr %arg0, ptr %fvs) nounwind {
-entry:
-  %r1 = alloca ptr
-  store ptr %arg0, ptr %r1
-  %r2 = load ptr, ptr %r1
-  %r3 = load i64, ptr %r2
-  %r4 = icmp eq i64 %r3, 0
-  ret i1 %r4
-}
-
-define internal ptr @std.str.strJoin(ptr %arg0, ptr %arg1, ptr %fvs) nounwind {
-entry:
-  %r1 = alloca ptr
-  %r2 = alloca ptr
-  %r5 = alloca { { i64, ptr }, { i64, i64 }, { i64, i64 } }
-  %r15 = alloca i64
-  %r20 = alloca i64
-  %r23 = alloca ptr
-  %r24 = alloca ptr
-  %r26 = alloca ptr
-  %r33 = alloca { ptr, ptr, ptr }
-  %r36 = alloca ptr
-  %r37 = alloca i1
-  %r38 = alloca ptr
-  %r39 = alloca i1
-  %r40 = alloca ptr
-  %r53 = alloca ptr
-  %r56 = alloca ptr
-  store ptr %arg0, ptr %r1
-  store ptr %arg1, ptr %r2
-  %r3 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4
-  %r4 = icmp ne i32 %r3, 0
-  br i1 %r4, label %gc.sp.slow.1, label %gc.sp.cont.2
-
-gc.sp.slow.1:
-  call void @gc_safepoint_slow()
-  br label %gc.sp.cont.2
-
-gc.sp.cont.2:
-  %r6 = getelementptr inbounds { { i64, ptr }, { i64, i64 }, { i64, i64 } }, ptr %r5, i32 0, i32 0
-  %r7 = getelementptr inbounds { i64, ptr }, ptr %r6, i32 0, i32 1
-  %r8 = getelementptr i8, ptr %r7, i64 -8
-  store i64 0, ptr %r8
-  %r9 = getelementptr inbounds { { i64, ptr }, { i64, i64 }, { i64, i64 } }, ptr %r5, i32 0, i32 1
-  %r10 = getelementptr inbounds { i64, i64 }, ptr %r9, i32 0, i32 1
-  %r11 = getelementptr i8, ptr %r10, i64 -8
-  store i64 0, ptr %r11
-  %r12 = getelementptr inbounds { { i64, ptr }, { i64, i64 }, { i64, i64 } }, ptr %r5, i32 0, i32 2
-  %r13 = getelementptr inbounds { i64, i64 }, ptr %r12, i32 0, i32 1
-  %r14 = getelementptr i8, ptr %r13, i64 -8
-  store i64 0, ptr %r14
-  store i64 32, ptr %r15
-  %r16 = load i64, ptr %r15
-  %r17 = icmp slt i64 %r16, 32
-  br i1 %r17, label %if.then.3, label %if.else.4
-
-if.then.3:
-  br label %if.cont.5
-
-if.else.4:
-  %r18 = load i64, ptr %r15
-  br label %if.cont.5
-
-if.cont.5:
-  %r19 = phi i64 [ 32, %if.then.3 ], [ %r18, %if.else.4 ]
-  store i64 %r19, ptr %r20
-  %r21 = load i64, ptr %r20
-  %r22 = call ptr @gc_alloc_atomic_uninit(i64 %r21)
-  store ptr %r22, ptr %r7
-  store ptr %r7, ptr %r23
-  store i64 0, ptr %r10
-  store ptr %r10, ptr %r24
-  %r25 = load i64, ptr %r20
-  store i64 %r25, ptr %r13
-  store ptr %r13, ptr %r26
-  %r27 = load ptr, ptr %r23
-  %r28 = load ptr, ptr %r24
-  %r29 = load ptr, ptr %r26
-  %r30 = insertvalue { ptr, ptr, ptr } undef, ptr %r27, 0
-  %r31 = insertvalue { ptr, ptr, ptr } %r30, ptr %r28, 1
-  %r32 = insertvalue { ptr, ptr, ptr } %r31, ptr %r29, 2
-  store { ptr, ptr, ptr } %r32, ptr %r33
-  %r34 = load ptr, ptr %r1
-  %r35 = call ptr @__sdr_tlab_alloc_masked(i64 16, i64 16777228, i64 8, i64 1)
-  store ptr %r34, ptr %r35
-  store ptr %r35, ptr %r36
-  store i1 true, ptr %r37
-  store ptr %r37, ptr %r38
-  store i1 true, ptr %r39
-  store ptr %r39, ptr %r40
-  br label %while.cond.6
-
-while.cond.6:
-  %r41 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4
-  %r42 = icmp ne i32 %r41, 0
-  br i1 %r42, label %gc.sp.slow.9, label %gc.sp.cont.10
-
-while.body.7:
-  %r45 = load ptr, ptr %r36
-  %r46 = load ptr, ptr %r45
-  %r47 = getelementptr inbounds { i32, [2 x i64] }, ptr %r46, i32 0, i32 0
-  %r48 = load i32, ptr %r47
-  switch i32 %r48, label %sw.fail.14 [ i32 0, label %sw.arm.12 i32 1, label %sw.arm.13 ]
-
-while.end.8:
-  %r73 = load ptr, ptr %r23
-  %r74 = load ptr, ptr %r73
-  %r75 = load ptr, ptr %r24
-  %r76 = load i64, ptr %r75
-  %r77 = add i64 %r76, 9
-  %r78 = call ptr @gc_alloc_atomic_uninit(i64 %r77)
-  store i64 %r76, ptr %r78
-  %r79 = getelementptr i8, ptr %r78, i64 8
-  call void @llvm.memcpy.p0.p0.i64(ptr %r79, ptr %r74, i64 %r76, i1 false)
-  %r80 = getelementptr i8, ptr %r79, i64 %r76
-  store i8 0, ptr %r80
-  ret ptr %r78
-
-gc.sp.slow.9:
-  call void @gc_safepoint_slow()
-  br label %gc.sp.cont.10
-
-gc.sp.cont.10:
-  %r43 = load ptr, ptr %r40
-  %r44 = load i1, ptr %r43
-  br i1 %r44, label %while.body.7, label %while.end.8
-
-sw.cont.11:
-  %r72 = phi i8 [ 0, %sw.arm.12 ], [ 0, %wb.done.19 ]
-  br label %while.cond.6
-
-sw.arm.12:
-  %r49 = load ptr, ptr %r40
-  store i1 false, ptr %r49
-  br label %sw.cont.11
-
-sw.arm.13:
-  %r50 = getelementptr inbounds { i32, [2 x i64] }, ptr %r46, i32 0, i32 1
-  %r51 = getelementptr inbounds { ptr, ptr }, ptr %r50, i32 0, i32 0
-  %r52 = load ptr, ptr %r51
-  store ptr %r52, ptr %r53
-  %r54 = getelementptr inbounds { ptr, ptr }, ptr %r50, i32 0, i32 1
-  %r55 = load ptr, ptr %r54
-  store ptr %r55, ptr %r56
-  %r57 = load ptr, ptr %r38
-  %r58 = load i1, ptr %r57
-  %r59 = xor i1 %r58, true
-  br i1 %r59, label %if.then.15, label %if.else.16
-
-sw.fail.14:
-  call void @sdr_match_fail()
-  unreachable
-
-if.then.15:
-  %r60 = load { ptr, ptr, ptr }, ptr %r33
-  %r61 = load ptr, ptr %r2
-  call void @"$gs$borrow$0$std.buf.bufPushStr"({ ptr, ptr, ptr } %r60, ptr %r61, ptr null)
-  br label %if.cont.17
-
-if.else.16:
-  %r62 = load ptr, ptr %r38
-  store i1 false, ptr %r62
-  br label %if.cont.17
-
-if.cont.17:
-  %r63 = phi i8 [ 0, %if.then.15 ], [ 0, %if.else.16 ]
-  %r64 = load { ptr, ptr, ptr }, ptr %r33
-  %r65 = load ptr, ptr %r53
-  call void @"$gs$borrow$0$std.buf.bufPushStr"({ ptr, ptr, ptr } %r64, ptr %r65, ptr null)
-  %r66 = load ptr, ptr %r36
-  %r67 = load ptr, ptr %r56
-  store ptr %r67, ptr %r66
-  %r68 = getelementptr i8, ptr %r66, i64 -8
-  %r69 = load atomic i64, ptr %r68 monotonic, align 8
-  %r70 = and i64 %r69, 8388610
-  %r71 = icmp eq i64 %r70, 8388608
-  br i1 %r71, label %wb.slow.18, label %wb.done.19
-
-wb.slow.18:
-  call void @gc_write_barrier(ptr %r66)
-  br label %wb.done.19
-
-wb.done.19:
-  br label %sw.cont.11
-}
-
-define internal ptr @std.str.strSplitChar(ptr %arg0, i8 %arg1, ptr %fvs) nounwind {
-entry:
-  %r1 = alloca ptr
-  %r2 = alloca i8
-  %r7 = alloca i64
-  %r10 = alloca i64
-  %r12 = alloca ptr
-  %r13 = alloca i64
-  %r14 = alloca ptr
-  %r16 = alloca ptr
-  %r25 = alloca i64
-  %r38 = alloca i64
-  %r55 = alloca ptr
-  %r59 = alloca ptr
-  %r95 = alloca ptr
-  %r98 = alloca ptr
-  %r106 = alloca ptr
-  %r107 = alloca ptr
-  store ptr %arg0, ptr %r1
-  store i8 %arg1, ptr %r2
-  %r3 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4
-  %r4 = icmp ne i32 %r3, 0
-  br i1 %r4, label %gc.sp.slow.1, label %gc.sp.cont.2
-
-gc.sp.slow.1:
-  call void @gc_safepoint_slow()
-  br label %gc.sp.cont.2
-
-gc.sp.cont.2:
-  %r5 = load i8, ptr %r2
-  %r6 = zext i8 %r5 to i64
-  store i64 %r6, ptr %r7
-  %r8 = load ptr, ptr %r1
-  %r9 = load i64, ptr %r8
-  store i64 %r9, ptr %r10
-  %r11 = call ptr @__sdr_tlab_alloc_atomic(i64 16, i64 9, i64 8)
-  store i64 0, ptr %r11
-  store ptr %r11, ptr %r12
-  store i64 0, ptr %r13
-  store ptr %r13, ptr %r14
-  %r15 = call ptr @__sdr_tlab_alloc_masked(i64 16, i64 16777228, i64 8, i64 1)
-  store ptr @.adt.tag.0, ptr %r15
-  store ptr %r15, ptr %r16
+  store i64 0, ptr %r3, !tbaa !19
+  store i64 0, ptr %r4, !tbaa !19
   br label %while.cond.3
 
 while.cond.3:
-  %r17 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4
-  %r18 = icmp ne i32 %r17, 0
-  br i1 %r18, label %gc.sp.slow.6, label %gc.sp.cont.7
+  %r5 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4, !tbaa !8
+  %r6 = icmp ne i32 %r5, 0
+  br i1 %r6, label %gc.sp.slow.6, label %gc.sp.cont.7, !prof !10
 
 while.body.4:
-  %r23 = load ptr, ptr %r14
-  %r24 = load i64, ptr %r23
-  store i64 %r24, ptr %r25
-  %r26 = load ptr, ptr %r1
-  %r27 = load i64, ptr %r25
-  %r28 = load i64, ptr %r26
-  %r29 = icmp uge i64 %r27, %r28
-  br i1 %r29, label %str.oob_trap.8, label %str.ok.9
+  %r9 = load i64, ptr %r4, !tbaa !19
+  %r10 = add i64 %arg0, %r9
+  %r11 = call fastcc i1 @isPrime(i64 %r10)
+  br i1 %r11, label %if.then.8, label %if.cont.10
 
 while.end.5:
-  %r78 = load ptr, ptr %r1
-  %r79 = load ptr, ptr %r12
-  %r80 = load i64, ptr %r79
-  %r81 = load i64, ptr %r10
-  %r82 = load i64, ptr %r78
-  %r83 = icmp slt i64 %r80, 0
-  %r84 = icmp slt i64 %r81, %r80
-  %r85 = icmp sgt i64 %r81, %r82
-  %r86 = or i1 %r83, %r84
-  %r87 = or i1 %r86, %r85
-  br i1 %r87, label %sl.oob.17, label %sl.ok.18
+  %r17 = load i64, ptr %r3, !tbaa !19
+  ret i64 %r17
 
 gc.sp.slow.6:
   call void @gc_safepoint_slow()
   br label %gc.sp.cont.7
 
 gc.sp.cont.7:
-  %r19 = load ptr, ptr %r14
-  %r20 = load i64, ptr %r19
-  %r21 = load i64, ptr %r10
-  %r22 = icmp slt i64 %r20, %r21
-  br i1 %r22, label %while.body.4, label %while.end.5
+  %r7 = load i64, ptr %r4, !tbaa !19
+  %r8 = icmp slt i64 %r7, %arg1
+  br i1 %r8, label %while.body.4, label %while.end.5
 
-str.oob_trap.8:
-  call void @sdr_bounds_fail64(i64 %r27, i64 %r28)
-  unreachable
+if.then.8:
+  %r12 = load i64, ptr %r3, !tbaa !19
+  %r13 = add i64 %r12, 1
+  store i64 %r13, ptr %r3, !tbaa !19
+  br label %if.cont.10
 
-str.ok.9:
-  %r30 = add i64 %r27, 8
-  %r31 = getelementptr i8, ptr %r26, i64 %r30
-  %r32 = load i8, ptr %r31
-  %r33 = zext i8 %r32 to i64
-  %r34 = load i64, ptr %r7
-  %r35 = icmp eq i64 %r33, %r34
-  br i1 %r35, label %if.then.10, label %if.else.11
-
-if.then.10:
-  %r36 = load ptr, ptr %r12
-  %r37 = load i64, ptr %r36
-  store i64 %r37, ptr %r38
-  %r39 = load ptr, ptr %r1
-  %r40 = load i64, ptr %r38
-  %r41 = load i64, ptr %r25
-  %r42 = load i64, ptr %r39
-  %r43 = icmp slt i64 %r40, 0
-  %r44 = icmp slt i64 %r41, %r40
-  %r45 = icmp sgt i64 %r41, %r42
-  %r46 = or i1 %r43, %r44
-  %r47 = or i1 %r46, %r45
-  br i1 %r47, label %sl.oob.13, label %sl.ok.14
-
-if.else.11:
-  br label %if.cont.12
-
-if.cont.12:
-  %r74 = phi i8 [ 0, %wb.done.16 ], [ 0, %if.else.11 ]
-  %r75 = load ptr, ptr %r14
-  %r76 = load i64, ptr %r25
-  %r77 = add i64 %r76, 1
-  store i64 %r77, ptr %r75
+if.cont.10:
+  %r14 = phi i8 [ 0, %if.then.8 ], [ 0, %while.body.4 ]
+  %r15 = load i64, ptr %r4, !tbaa !19
+  %r16 = add i64 %r15, 1
+  store i64 %r16, ptr %r4, !tbaa !19
   br label %while.cond.3
-
-sl.oob.13:
-  call void @sdr_bounds_fail64(i64 %r41, i64 %r42)
-  unreachable
-
-sl.ok.14:
-  %r48 = sub i64 %r41, %r40
-  %r49 = add i64 %r48, 9
-  %r50 = call ptr @gc_alloc_atomic_uninit(i64 %r49)
-  store i64 %r48, ptr %r50
-  %r51 = getelementptr i8, ptr %r50, i64 8
-  %r52 = add i64 %r40, 8
-  %r53 = getelementptr i8, ptr %r39, i64 %r52
-  call void @llvm.memcpy.p0.p0.i64(ptr %r51, ptr %r53, i64 %r48, i1 false)
-  %r54 = getelementptr i8, ptr %r51, i64 %r48
-  store i8 0, ptr %r54
-  store ptr %r50, ptr %r55
-  %r56 = load ptr, ptr %r16
-  %r57 = load ptr, ptr %r16
-  %r58 = load ptr, ptr %r57
-  store ptr %r58, ptr %r59
-  %r60 = load ptr, ptr %r55
-  %r61 = load ptr, ptr %r59
-  %r62 = call ptr @__sdr_tlab_alloc_masked(i64 32, i64 100663324, i64 24, i64 6)
-  %r63 = getelementptr inbounds { i32, [2 x i64] }, ptr %r62, i32 0, i32 0
-  store i32 1, ptr %r63
-  %r64 = getelementptr inbounds { i32, [2 x i64] }, ptr %r62, i32 0, i32 1
-  %r65 = getelementptr inbounds { ptr, ptr }, ptr %r64, i32 0, i32 0
-  store ptr %r60, ptr %r65
-  %r66 = getelementptr inbounds { ptr, ptr }, ptr %r64, i32 0, i32 1
-  store ptr %r61, ptr %r66
-  store ptr %r62, ptr %r56
-  %r67 = getelementptr i8, ptr %r56, i64 -8
-  %r68 = load atomic i64, ptr %r67 monotonic, align 8
-  %r69 = and i64 %r68, 8388610
-  %r70 = icmp eq i64 %r69, 8388608
-  br i1 %r70, label %wb.slow.15, label %wb.done.16
-
-wb.slow.15:
-  call void @gc_write_barrier(ptr %r56)
-  br label %wb.done.16
-
-wb.done.16:
-  %r71 = load ptr, ptr %r12
-  %r72 = load i64, ptr %r25
-  %r73 = add i64 %r72, 1
-  store i64 %r73, ptr %r71
-  br label %if.cont.12
-
-sl.oob.17:
-  call void @sdr_bounds_fail64(i64 %r81, i64 %r82)
-  unreachable
-
-sl.ok.18:
-  %r88 = sub i64 %r81, %r80
-  %r89 = add i64 %r88, 9
-  %r90 = call ptr @gc_alloc_atomic_uninit(i64 %r89)
-  store i64 %r88, ptr %r90
-  %r91 = getelementptr i8, ptr %r90, i64 8
-  %r92 = add i64 %r80, 8
-  %r93 = getelementptr i8, ptr %r78, i64 %r92
-  call void @llvm.memcpy.p0.p0.i64(ptr %r91, ptr %r93, i64 %r88, i1 false)
-  %r94 = getelementptr i8, ptr %r91, i64 %r88
-  store i8 0, ptr %r94
-  store ptr %r90, ptr %r95
-  %r96 = load ptr, ptr %r16
-  %r97 = load ptr, ptr %r96
-  store ptr %r97, ptr %r98
-  %r99 = load ptr, ptr %r95
-  %r100 = load ptr, ptr %r98
-  %r101 = call ptr @__sdr_tlab_alloc_masked(i64 32, i64 100663324, i64 24, i64 6)
-  %r102 = getelementptr inbounds { i32, [2 x i64] }, ptr %r101, i32 0, i32 0
-  store i32 1, ptr %r102
-  %r103 = getelementptr inbounds { i32, [2 x i64] }, ptr %r101, i32 0, i32 1
-  %r104 = getelementptr inbounds { ptr, ptr }, ptr %r103, i32 0, i32 0
-  store ptr %r99, ptr %r104
-  %r105 = getelementptr inbounds { ptr, ptr }, ptr %r103, i32 0, i32 1
-  store ptr %r100, ptr %r105
-  store ptr %r101, ptr %r106
-  store ptr @.adt.tag.0, ptr %r107
-  %r108 = load ptr, ptr %r106
-  %r109 = load ptr, ptr %r107
-  %r110 = call ptr @std.list.revLoop_String(ptr %r108, ptr %r109, ptr null)
-  ret ptr %r110
 }
 
-define internal i1 @std.str.strStartsWith(ptr %arg0, ptr %arg1, ptr %fvs) nounwind {
+define internal fastcc noundef i1 @isPrime(i64 noundef %arg0) nounwind {
 entry:
-  %r1 = alloca ptr
-  %r2 = alloca ptr
-  %r5 = alloca i64
-  %r8 = alloca i64
-  %r12 = alloca i64
-  %r13 = alloca ptr
-  %r14 = alloca i1
-  %r15 = alloca ptr
-  %r27 = alloca i64
-  store ptr %arg0, ptr %r1
-  store ptr %arg1, ptr %r2
-  %r3 = load ptr, ptr %r1
-  %r4 = load i64, ptr %r3
-  store i64 %r4, ptr %r5
-  %r6 = load ptr, ptr %r2
-  %r7 = load i64, ptr %r6
-  store i64 %r7, ptr %r8
-  %r9 = load i64, ptr %r8
-  %r10 = load i64, ptr %r5
-  %r11 = icmp sgt i64 %r9, %r10
-  br i1 %r11, label %if.then.1, label %if.else.2
-
-if.then.1:
-  br label %if.cont.3
+  %r2 = alloca i64, align 8
+  %r3 = alloca i1, align 8
+  %r1 = icmp slt i64 %arg0, 2
+  br i1 %r1, label %if.cont.16, label %if.else.2
 
 if.else.2:
-  store i64 0, ptr %r12
-  store ptr %r12, ptr %r13
-  store i1 true, ptr %r14
-  store ptr %r14, ptr %r15
-  br label %while.cond.4
+  store i64 2, ptr %r2, !tbaa !19
+  store i1 true, ptr %r3, !tbaa !19
+  br label %while.cond.3
 
-if.cont.3:
-  %r52 = phi i1 [ false, %if.then.1 ], [ %r51, %while.end.6 ]
-  ret i1 %r52
+while.cond.3:
+  %r4 = load i64, ptr %r2, !tbaa !19
+  %r5 = load i64, ptr %r2, !tbaa !19
+  %r6 = mul i64 %r4, %r5
+  %r7 = icmp sle i64 %r6, %arg0
+  br i1 %r7, label %and.rhs.6, label %and.end.7
 
-while.cond.4:
-  %r16 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4
-  %r17 = icmp ne i32 %r16, 0
-  br i1 %r17, label %gc.sp.slow.7, label %gc.sp.cont.8
+while.body.4:
+  %r10 = load i64, ptr %r2, !tbaa !19
+  %r11 = icmp eq i64 %r10, 0
+  br i1 %r11, label %rem.zero.8, label %rem.nonzero.9, !prof !10
 
-while.body.5:
-  %r25 = load ptr, ptr %r13
-  %r26 = load i64, ptr %r25
-  store i64 %r26, ptr %r27
-  %r28 = load ptr, ptr %r1
-  %r29 = load i64, ptr %r27
-  %r30 = load i64, ptr %r28
-  %r31 = icmp uge i64 %r29, %r30
-  br i1 %r31, label %str.oob_trap.11, label %str.ok.12
+while.end.5:
+  %r21 = load i1, ptr %r3, !tbaa !19
+  br label %if.cont.16
 
-while.end.6:
-  %r50 = load ptr, ptr %r15
-  %r51 = load i1, ptr %r50
-  br label %if.cont.3
+and.rhs.6:
+  %r8 = load i1, ptr %r3, !tbaa !19
+  br label %and.end.7
 
-gc.sp.slow.7:
+and.end.7:
+  %r9 = phi i1 [ false, %while.cond.3 ], [ %r8, %and.rhs.6 ]
+  br i1 %r9, label %while.body.4, label %while.end.5
+
+rem.zero.8:
+  call void @sdr_div_zero_fail()
+  unreachable
+
+rem.nonzero.9:
+  %r12 = icmp eq i64 %arg0, -9223372036854775808
+  %r13 = icmp eq i64 %r10, -1
+  %r14 = and i1 %r12, %r13
+  br i1 %r14, label %rem.ov.10, label %rem.normal.11, !prof !10
+
+rem.ov.10:
+  br label %rem.done.12
+
+rem.normal.11:
+  %r15 = srem i64 %arg0, %r10
+  br label %rem.done.12
+
+rem.done.12:
+  %r16 = phi i64 [ 0, %rem.ov.10 ], [ %r15, %rem.normal.11 ]
+  %r17 = icmp eq i64 %r16, 0
+  br i1 %r17, label %if.then.13, label %if.cont.15
+
+if.then.13:
+  store i1 false, ptr %r3, !tbaa !19
+  br label %if.cont.15
+
+if.cont.15:
+  %r18 = phi i8 [ 0, %if.then.13 ], [ 0, %rem.done.12 ]
+  %r19 = load i64, ptr %r2, !tbaa !19
+  %r20 = add i64 %r19, 1
+  store i64 %r20, ptr %r2, !tbaa !19
+  br label %while.cond.3
+
+if.cont.16:
+  %r22 = phi i1 [ false, %entry ], [ %r21, %while.end.5 ]
+  ret i1 %r22
+}
+
+define internal fastcc noundef i64 @main.inner.closure..tmp12(i64 noundef %arg0) nounwind {
+entry:
+  %r1 = mul i64 %arg0, 250
+  %r2 = tail call fastcc i64 @countPrimesInBucket(i64 %r1, i64 250)
+  ret i64 %r2
+}
+
+define internal fastcc void @std.bytes.bytesClear(ptr noundef nonnull dereferenceable(24) align 8 %arg0) nounwind {
+entry:
+  %r1 = getelementptr inbounds { i32, [3 x i64] }, ptr %arg0, i32 0, i32 1
+  %r2 = getelementptr inbounds { ptr, i64, i64 }, ptr %r1, i32 0, i32 1
+  store i64 0, ptr %r2, !tbaa !19
+  ret void
+}
+
+define internal fastcc void @std.bytes.bytesCopy(ptr noundef nonnull dereferenceable(24) align 8 %arg0, i64 noundef %arg1, ptr noundef nonnull dereferenceable(24) align 8 %arg2, i64 noundef %arg3, i64 noundef %arg4) nounwind {
+entry:
+  %r1 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4, !tbaa !8
+  %r2 = icmp ne i32 %r1, 0
+  br i1 %r2, label %gc.sp.slow.1, label %gc.sp.cont.2, !prof !10
+
+gc.sp.slow.1:
   call void @gc_safepoint_slow()
-  br label %gc.sp.cont.8
+  br label %gc.sp.cont.2
 
-gc.sp.cont.8:
-  %r18 = load ptr, ptr %r13
-  %r19 = load i64, ptr %r18
-  %r20 = load i64, ptr %r8
-  %r21 = icmp slt i64 %r19, %r20
-  br i1 %r21, label %and.rhs.9, label %and.end.10
+gc.sp.cont.2:
+  %r3 = getelementptr inbounds { i32, [3 x i64] }, ptr %arg0, i32 0, i32 1
+  %r4 = getelementptr inbounds { ptr, i64, i64 }, ptr %r3, i32 0, i32 1
+  %r5 = getelementptr inbounds { i32, [3 x i64] }, ptr %arg2, i32 0, i32 1
+  %r6 = getelementptr inbounds { ptr, i64, i64 }, ptr %r5, i32 0, i32 1
+  %r7 = load i64, ptr %r4, !tbaa !19
+  %r8 = load i64, ptr %r6, !tbaa !19
+  %r9 = icmp slt i64 %arg4, 0
+  br i1 %r9, label %or.end.4, label %or.rhs.3
 
-and.rhs.9:
-  %r22 = load ptr, ptr %r15
-  %r23 = load i1, ptr %r22
-  br label %and.end.10
+or.rhs.3:
+  %r10 = icmp slt i64 %arg1, 0
+  br label %or.end.4
 
-and.end.10:
-  %r24 = phi i1 [ false, %gc.sp.cont.8 ], [ %r23, %and.rhs.9 ]
-  br i1 %r24, label %while.body.5, label %while.end.6
+or.end.4:
+  %r11 = phi i1 [ true, %gc.sp.cont.2 ], [ %r10, %or.rhs.3 ]
+  br i1 %r11, label %or.end.6, label %or.rhs.5
 
-str.oob_trap.11:
-  call void @sdr_bounds_fail64(i64 %r29, i64 %r30)
+or.rhs.5:
+  %r12 = icmp slt i64 %arg3, 0
+  br label %or.end.6
+
+or.end.6:
+  %r13 = phi i1 [ true, %or.end.4 ], [ %r12, %or.rhs.5 ]
+  br i1 %r13, label %or.end.8, label %or.rhs.7
+
+or.rhs.7:
+  %r14 = sub i64 %r7, %arg4
+  %r15 = icmp sgt i64 %arg1, %r14
+  br label %or.end.8
+
+or.end.8:
+  %r16 = phi i1 [ true, %or.end.6 ], [ %r15, %or.rhs.7 ]
+  br i1 %r16, label %or.end.10, label %or.rhs.9
+
+or.rhs.9:
+  %r17 = sub i64 %r8, %arg4
+  %r18 = icmp sgt i64 %arg3, %r17
+  br label %or.end.10
+
+or.end.10:
+  %r19 = phi i1 [ true, %or.end.8 ], [ %r18, %or.rhs.9 ]
+  br i1 %r19, label %if.then.11, label %if.else.13
+
+if.then.11:
+  call void @sdr_panic_len(ptr @.str.6)
   unreachable
 
-str.ok.12:
-  %r32 = add i64 %r29, 8
-  %r33 = getelementptr i8, ptr %r28, i64 %r32
-  %r34 = load i8, ptr %r33
-  %r35 = zext i8 %r34 to i64
-  %r36 = load ptr, ptr %r2
-  %r37 = load i64, ptr %r27
-  %r38 = load i64, ptr %r36
-  %r39 = icmp uge i64 %r37, %r38
-  br i1 %r39, label %str.oob_trap.13, label %str.ok.14
-
-str.oob_trap.13:
-  call void @sdr_bounds_fail64(i64 %r37, i64 %r38)
-  unreachable
-
-str.ok.14:
-  %r40 = add i64 %r37, 8
-  %r41 = getelementptr i8, ptr %r36, i64 %r40
-  %r42 = load i8, ptr %r41
-  %r43 = zext i8 %r42 to i64
-  %r44 = icmp ne i64 %r35, %r43
-  br i1 %r44, label %if.then.15, label %if.else.16
-
-if.then.15:
-  %r45 = load ptr, ptr %r15
-  store i1 false, ptr %r45
+panic.after.12:
   br label %if.cont.17
 
-if.else.16:
+if.else.13:
+  %r20 = icmp sgt i64 %arg4, 0
+  br i1 %r20, label %if.then.14, label %if.cont.16
+
+if.then.14:
+  %r21 = load ptr, ptr %r3, !tbaa !22
+  %r22 = load ptr, ptr %r5, !tbaa !22
+  %r23 = getelementptr i8, ptr %r21, i64 %arg1
+  %r24 = getelementptr i8, ptr %r22, i64 %arg3
+  call void @llvm.memmove.p0.p0.i64(ptr %r23, ptr %r24, i64 %arg4, i1 false)
+  br label %if.cont.16
+
+if.cont.16:
+  %r25 = phi i8 [ 0, %if.then.14 ], [ 0, %if.else.13 ]
   br label %if.cont.17
 
 if.cont.17:
-  %r46 = phi i8 [ 0, %if.then.15 ], [ 0, %if.else.16 ]
-  %r47 = load ptr, ptr %r13
-  %r48 = load i64, ptr %r27
-  %r49 = add i64 %r48, 1
-  store i64 %r49, ptr %r47
-  br label %while.cond.4
+  %r26 = phi i8 [ 0, %panic.after.12 ], [ %r25, %if.cont.16 ]
+  ret void
 }
 
-define internal ptr @std.str.strTrim(ptr %arg0, ptr %fvs) nounwind {
+define internal fastcc noundef nonnull dereferenceable(24) align 8 ptr @std.bytes.bytesFromString(ptr noundef dereferenceable_or_null(8) align 8 readonly %arg0) nounwind {
 entry:
-  %r1 = alloca ptr
-  %r4 = alloca i64
-  %r6 = alloca ptr
-  %r22 = alloca i64
-  %r40 = alloca i64
-  %r41 = alloca ptr
-  %r59 = alloca i64
-  store ptr %arg0, ptr %r1
-  %r2 = load ptr, ptr %r1
-  %r3 = load i64, ptr %r2
-  store i64 %r3, ptr %r4
-  %r5 = call ptr @__sdr_tlab_alloc_atomic(i64 16, i64 9, i64 8)
-  store i64 0, ptr %r5
-  store ptr %r5, ptr %r6
-  br label %while.cond.1
+  %r1 = load i64, ptr %arg0, !invariant.group !0, !tbaa !4, !range !9
+  %r2 = icmp eq i64 %r1, 0
+  br i1 %r2, label %if.then.1, label %if.else.2
 
-while.cond.1:
-  %r7 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4
-  %r8 = icmp ne i32 %r7, 0
-  br i1 %r8, label %gc.sp.slow.4, label %gc.sp.cont.5
+if.then.1:
+  %r3 = call ptr @gc_alloc_atomic_uninit(i64 1)
+  %r4 = call ptr @__sdr_tlab_alloc_masked(i64 40, i64 33554468, i64 32, i64 2)
+  store i32 0, ptr %r4, !invariant.group !0, !tbaa !24
+  %r5 = getelementptr inbounds { i32, [3 x i64] }, ptr %r4, i32 0, i32 1
+  store atomic ptr %r3, ptr %r5 monotonic, align 8, !tbaa !22
+  %r6 = getelementptr inbounds { ptr, i64, i64 }, ptr %r5, i32 0, i32 1
+  store i64 0, ptr %r6, !tbaa !19
+  %r7 = getelementptr inbounds { ptr, i64, i64 }, ptr %r5, i32 0, i32 2
+  store i64 1, ptr %r7, !tbaa !19
+  br label %if.cont.3
 
-while.body.2:
-  %r35 = load ptr, ptr %r6
-  %r36 = load ptr, ptr %r6
-  %r37 = load i64, ptr %r36
-  %r38 = add i64 %r37, 1
-  store i64 %r38, ptr %r35
-  br label %while.cond.1
+if.else.2:
+  %r8 = call ptr @gc_alloc_atomic_uninit(i64 %r1)
+  %r9 = getelementptr i8, ptr %arg0, i64 8
+  call void @llvm.memcpy.p0.p0.i64(ptr %r8, ptr %r9, i64 %r1, i1 false)
+  %r10 = call ptr @__sdr_tlab_alloc_masked(i64 40, i64 33554468, i64 32, i64 2)
+  store i32 0, ptr %r10, !invariant.group !0, !tbaa !24
+  %r11 = getelementptr inbounds { i32, [3 x i64] }, ptr %r10, i32 0, i32 1
+  store atomic ptr %r8, ptr %r11 monotonic, align 8, !tbaa !22
+  %r12 = getelementptr inbounds { ptr, i64, i64 }, ptr %r11, i32 0, i32 1
+  store i64 %r1, ptr %r12, !tbaa !19
+  %r13 = getelementptr inbounds { ptr, i64, i64 }, ptr %r11, i32 0, i32 2
+  store i64 %r1, ptr %r13, !tbaa !19
+  br label %if.cont.3
 
-while.end.3:
-  %r39 = load i64, ptr %r4
-  store i64 %r39, ptr %r40
-  store ptr %r40, ptr %r41
-  br label %while.cond.16
+if.cont.3:
+  %r14 = phi ptr [ %r4, %if.then.1 ], [ %r10, %if.else.2 ]
+  ret ptr %r14
+}
 
-gc.sp.slow.4:
+define internal fastcc noundef i64 @std.bytes.bytesGet(ptr noundef nonnull dereferenceable(24) align 8 %arg0, i64 noundef %arg1) nounwind {
+entry:
+  %r1 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4, !tbaa !8
+  %r2 = icmp ne i32 %r1, 0
+  br i1 %r2, label %gc.sp.slow.1, label %gc.sp.cont.2, !prof !10
+
+gc.sp.slow.1:
   call void @gc_safepoint_slow()
-  br label %gc.sp.cont.5
+  br label %gc.sp.cont.2
 
-gc.sp.cont.5:
-  %r9 = load ptr, ptr %r6
-  %r10 = load i64, ptr %r9
-  %r11 = load i64, ptr %r4
-  %r12 = icmp slt i64 %r10, %r11
-  br i1 %r12, label %and.rhs.6, label %and.end.7
+gc.sp.cont.2:
+  %r3 = getelementptr inbounds { i32, [3 x i64] }, ptr %arg0, i32 0, i32 1
+  %r4 = getelementptr inbounds { ptr, i64, i64 }, ptr %r3, i32 0, i32 1
+  %r5 = load i64, ptr %r4, !tbaa !19
+  %r6 = icmp slt i64 %arg1, 0
+  br i1 %r6, label %or.end.4, label %or.rhs.3
 
-and.rhs.6:
-  %r13 = load ptr, ptr %r1
-  %r14 = load ptr, ptr %r6
-  %r15 = load i64, ptr %r14
-  %r16 = load i64, ptr %r13
-  %r17 = icmp uge i64 %r15, %r16
-  br i1 %r17, label %str.oob_trap.8, label %str.ok.9
+or.rhs.3:
+  %r7 = icmp sge i64 %arg1, %r5
+  br label %or.end.4
 
-and.end.7:
-  %r34 = phi i1 [ false, %gc.sp.cont.5 ], [ %r33, %or.end.15 ]
-  br i1 %r34, label %while.body.2, label %while.end.3
+or.end.4:
+  %r8 = phi i1 [ true, %gc.sp.cont.2 ], [ %r7, %or.rhs.3 ]
+  br i1 %r8, label %if.then.5, label %if.else.7
 
-str.oob_trap.8:
-  call void @sdr_bounds_fail64(i64 %r15, i64 %r16)
+if.then.5:
+  call void @sdr_panic_len(ptr @.str.7)
   unreachable
 
-str.ok.9:
-  %r18 = add i64 %r15, 8
-  %r19 = getelementptr i8, ptr %r13, i64 %r18
-  %r20 = load i8, ptr %r19
-  %r21 = zext i8 %r20 to i64
-  store i64 %r21, ptr %r22
-  %r23 = load i64, ptr %r22
-  %r24 = icmp eq i64 %r23, 32
-  br i1 %r24, label %or.end.11, label %or.rhs.10
+panic.after.6:
+  br label %if.cont.8
 
-or.rhs.10:
-  %r25 = load i64, ptr %r22
-  %r26 = icmp eq i64 %r25, 9
-  br label %or.end.11
+if.else.7:
+  %r9 = load ptr, ptr %r3, !tbaa !22
+  %r10 = getelementptr i8, ptr %r9, i64 %arg1
+  %r11 = load i8, ptr %r10
+  %r12 = zext i8 %r11 to i64
+  %r13 = and i64 %r12, 255
+  br label %if.cont.8
 
-or.end.11:
-  %r27 = phi i1 [ true, %str.ok.9 ], [ %r26, %or.rhs.10 ]
-  br i1 %r27, label %or.end.13, label %or.rhs.12
+if.cont.8:
+  %r14 = phi i64 [ 0, %panic.after.6 ], [ %r13, %if.else.7 ]
+  ret i64 %r14
+}
 
-or.rhs.12:
-  %r28 = load i64, ptr %r22
-  %r29 = icmp eq i64 %r28, 10
-  br label %or.end.13
+define internal fastcc noundef i64 @std.bytes.bytesLen(ptr noundef nonnull dereferenceable(24) align 8 %arg0) nounwind willreturn memory(read) {
+entry:
+  %r1 = getelementptr inbounds { i32, [3 x i64] }, ptr %arg0, i32 0, i32 1
+  %r2 = getelementptr inbounds { ptr, i64, i64 }, ptr %r1, i32 0, i32 1
+  %r3 = load i64, ptr %r2, !tbaa !19
+  ret i64 %r3
+}
 
-or.end.13:
-  %r30 = phi i1 [ true, %or.end.11 ], [ %r29, %or.rhs.12 ]
-  br i1 %r30, label %or.end.15, label %or.rhs.14
+define internal fastcc noundef nonnull dereferenceable(24) align 8 ptr @std.bytes.bytesNew() nounwind {
+entry:
+  %r1 = call ptr @gc_alloc_atomic_uninit(i64 32)
+  %r2 = call ptr @__sdr_tlab_alloc_masked(i64 40, i64 33554468, i64 32, i64 2)
+  store i32 0, ptr %r2, !invariant.group !0, !tbaa !24
+  %r3 = getelementptr inbounds { i32, [3 x i64] }, ptr %r2, i32 0, i32 1
+  store atomic ptr %r1, ptr %r3 monotonic, align 8, !tbaa !22
+  %r4 = getelementptr inbounds { ptr, i64, i64 }, ptr %r3, i32 0, i32 1
+  store i64 0, ptr %r4, !tbaa !19
+  %r5 = getelementptr inbounds { ptr, i64, i64 }, ptr %r3, i32 0, i32 2
+  store i64 32, ptr %r5, !tbaa !19
+  ret ptr %r2
+}
 
-or.rhs.14:
-  %r31 = load i64, ptr %r22
-  %r32 = icmp eq i64 %r31, 13
-  br label %or.end.15
+define internal fastcc void @std.bytes.bytesPushByte(ptr noundef nonnull dereferenceable(24) align 8 %arg0, i64 noundef %arg1) nounwind {
+entry:
+  call fastcc void @std.bytes.ensureExtra(ptr %arg0, i64 1)
+  %r1 = getelementptr inbounds { i32, [3 x i64] }, ptr %arg0, i32 0, i32 1
+  %r2 = getelementptr inbounds { ptr, i64, i64 }, ptr %r1, i32 0, i32 1
+  %r3 = load i64, ptr %r2, !tbaa !19
+  %r4 = load ptr, ptr %r1, !tbaa !22
+  %r5 = trunc i64 %arg1 to i8
+  %r6 = getelementptr i8, ptr %r4, i64 %r3
+  store i8 %r5, ptr %r6
+  %r7 = add i64 %r3, 1
+  store i64 %r7, ptr %r2, !tbaa !19
+  ret void
+}
 
-or.end.15:
-  %r33 = phi i1 [ true, %or.end.13 ], [ %r32, %or.rhs.14 ]
-  br label %and.end.7
+define internal fastcc void @std.bytes.bytesPushBytes(ptr noundef nonnull dereferenceable(24) align 8 %arg0, ptr noundef nonnull dereferenceable(24) align 8 %arg1) nounwind {
+entry:
+  %r1 = getelementptr inbounds { i32, [3 x i64] }, ptr %arg1, i32 0, i32 1
+  %r2 = getelementptr inbounds { ptr, i64, i64 }, ptr %r1, i32 0, i32 1
+  %r3 = load i64, ptr %r2, !tbaa !19
+  tail call fastcc void @std.bytes.bytesPushSlice(ptr %arg0, ptr %arg1, i64 0, i64 %r3)
+  ret void
+}
 
-while.cond.16:
-  %r42 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4
-  %r43 = icmp ne i32 %r42, 0
-  br i1 %r43, label %gc.sp.slow.19, label %gc.sp.cont.20
+define internal fastcc void @std.bytes.bytesPushChar(ptr noundef nonnull dereferenceable(24) align 8 %arg0, i8 noundef %arg1) nounwind {
+entry:
+  %r1 = zext i8 %arg1 to i64
+  tail call fastcc void @std.bytes.bytesPushByte(ptr %arg0, i64 %r1)
+  ret void
+}
 
-while.body.17:
-  %r72 = load ptr, ptr %r41
-  %r73 = load ptr, ptr %r41
-  %r74 = load i64, ptr %r73
-  %r75 = sub i64 %r74, 1
-  store i64 %r75, ptr %r72
+define internal fastcc void @std.bytes.bytesPushInt(ptr noundef nonnull dereferenceable(24) align 8 %arg0, i64 noundef %arg1) nounwind {
+entry:
+  %r10 = alloca i64, align 8
+  %r11 = alloca [3 x i64]
+  %r13 = alloca i64, align 8
+  %r42 = alloca i64, align 8
+  %r44 = alloca i64, align 8
+  %r1 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4, !tbaa !8
+  %r2 = icmp ne i32 %r1, 0
+  br i1 %r2, label %gc.sp.slow.1, label %gc.sp.cont.2, !prof !10
+
+gc.sp.slow.1:
+  call void @gc_safepoint_slow()
+  br label %gc.sp.cont.2
+
+gc.sp.cont.2:
+  %r3 = and i64 63, 63
+  %r4 = shl i64 1, %r3
+  %r5 = icmp eq i64 %arg1, 0
+  br i1 %r5, label %if.then.3, label %if.else.4
+
+if.then.3:
+  call fastcc void @std.bytes.bytesPushByte(ptr %arg0, i64 48)
+  br label %if.cont.29
+
+if.else.4:
+  %r6 = icmp eq i64 %arg1, %r4
+  br i1 %r6, label %if.then.5, label %if.else.6
+
+if.then.5:
+  call fastcc void @std.bytes.bytesPushStr(ptr %arg0, ptr @.str.8)
+  br label %if.cont.28
+
+if.else.6:
+  %r7 = icmp slt i64 %arg1, 0
+  br i1 %r7, label %if.then.7, label %if.cont.9
+
+if.then.7:
+  call fastcc void @std.bytes.bytesPushByte(ptr %arg0, i64 45)
+  %r8 = sub i64 0, %arg1
+  br label %if.cont.9
+
+if.cont.9:
+  %r9 = phi i64 [ %r8, %if.then.7 ], [ %arg1, %if.else.6 ]
+  store i64 %r9, ptr %r10, !tbaa !19
+  %r12 = call ptr @llvm.launder.invariant.group.p0(ptr %r11)
+  store i64 0, ptr %r13, !tbaa !19
+  br label %while.cond.10
+
+while.cond.10:
+  %r14 = load i64, ptr %r10, !tbaa !19
+  %r15 = icmp sgt i64 %r14, 0
+  br i1 %r15, label %and.rhs.13, label %and.end.14
+
+while.body.11:
+  %r19 = load i64, ptr %r10, !tbaa !19
+  %r20 = load i64, ptr %r13, !tbaa !19
+  %r21 = icmp eq i64 10, 0
+  br i1 %r21, label %rem.zero.15, label %rem.nonzero.16, !prof !10
+
+while.end.12:
+  %r37 = load i64, ptr %r13, !tbaa !19
+  call fastcc void @std.bytes.ensureExtra(ptr %arg0, i64 %r37)
+  %r38 = getelementptr inbounds { i32, [3 x i64] }, ptr %arg0, i32 0, i32 1
+  %r39 = getelementptr inbounds { ptr, i64, i64 }, ptr %r38, i32 0, i32 1
+  %r40 = load ptr, ptr %r38, !tbaa !22
+  %r41 = load i64, ptr %r39, !tbaa !19
+  store i64 %r41, ptr %r42, !tbaa !19
+  %r43 = sub i64 %r37, 1
+  store i64 %r43, ptr %r44, !tbaa !19
+  br label %while.cond.25
+
+and.rhs.13:
+  %r16 = load i64, ptr %r13, !tbaa !19
+  %r17 = icmp slt i64 %r16, 24
+  br label %and.end.14
+
+and.end.14:
+  %r18 = phi i1 [ false, %while.cond.10 ], [ %r17, %and.rhs.13 ]
+  br i1 %r18, label %while.body.11, label %while.end.12
+
+rem.zero.15:
+  call void @sdr_div_zero_fail()
+  unreachable
+
+rem.nonzero.16:
+  %r22 = icmp eq i64 %r19, -9223372036854775808
+  %r23 = icmp eq i64 10, -1
+  %r24 = and i1 %r22, %r23
+  br i1 %r24, label %rem.ov.17, label %rem.normal.18, !prof !10
+
+rem.ov.17:
+  br label %rem.done.19
+
+rem.normal.18:
+  %r25 = srem i64 %r19, 10
+  br label %rem.done.19
+
+rem.done.19:
+  %r26 = phi i64 [ 0, %rem.ov.17 ], [ %r25, %rem.normal.18 ]
+  %r27 = add i64 48, %r26
+  %r28 = trunc i64 %r27 to i8
+  %r29 = getelementptr i8, ptr %r12, i64 %r20
+  store i8 %r28, ptr %r29
+  %r30 = add i64 %r20, 1
+  store i64 %r30, ptr %r13, !tbaa !19
+  %r31 = icmp eq i64 10, 0
+  br i1 %r31, label %div.zero.20, label %div.nonzero.21, !prof !10
+
+div.zero.20:
+  call void @sdr_div_zero_fail()
+  unreachable
+
+div.nonzero.21:
+  %r32 = icmp eq i64 %r19, -9223372036854775808
+  %r33 = icmp eq i64 10, -1
+  %r34 = and i1 %r32, %r33
+  br i1 %r34, label %div.ov.22, label %div.normal.23, !prof !10
+
+div.ov.22:
+  br label %div.done.24
+
+div.normal.23:
+  %r35 = sdiv i64 %r19, 10
+  br label %div.done.24
+
+div.done.24:
+  %r36 = phi i64 [ -9223372036854775808, %div.ov.22 ], [ %r35, %div.normal.23 ]
+  store i64 %r36, ptr %r10, !tbaa !19
+  br label %while.cond.10
+
+while.cond.25:
+  %r45 = load i64, ptr %r44, !tbaa !19
+  %r46 = icmp sge i64 %r45, 0
+  br i1 %r46, label %while.body.26, label %while.end.27
+
+while.body.26:
+  %r47 = load i64, ptr %r44, !tbaa !19
+  %r48 = load i64, ptr %r42, !tbaa !19
+  %r49 = getelementptr i8, ptr %r12, i64 %r47
+  %r50 = load i8, ptr %r49
+  %r51 = zext i8 %r50 to i64
+  %r52 = trunc i64 %r51 to i8
+  %r53 = getelementptr i8, ptr %r40, i64 %r48
+  store i8 %r52, ptr %r53
+  %r54 = add i64 %r48, 1
+  store i64 %r54, ptr %r42, !tbaa !19
+  %r55 = sub i64 %r47, 1
+  store i64 %r55, ptr %r44, !tbaa !19
+  br label %while.cond.25
+
+while.end.27:
+  %r56 = load i64, ptr %r42, !tbaa !19
+  store i64 %r56, ptr %r39, !tbaa !19
+  br label %if.cont.28
+
+if.cont.28:
+  %r57 = phi i8 [ 0, %if.then.5 ], [ 0, %while.end.27 ]
+  br label %if.cont.29
+
+if.cont.29:
+  %r58 = phi i8 [ 0, %if.then.3 ], [ %r57, %if.cont.28 ]
+  ret void
+}
+
+define internal fastcc void @std.bytes.bytesPushLine(ptr noundef nonnull dereferenceable(24) align 8 %arg0, ptr noundef dereferenceable_or_null(8) align 8 readonly %arg1) nounwind {
+entry:
+  call fastcc void @std.bytes.bytesPushStr(ptr %arg0, ptr %arg1)
+  tail call fastcc void @std.bytes.bytesPushByte(ptr %arg0, i64 10)
+  ret void
+}
+
+define internal fastcc void @std.bytes.bytesPushPtr(ptr noundef nonnull dereferenceable(24) align 8 %arg0, ptr %arg1, i64 noundef %arg2) nounwind {
+entry:
+  %r1 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4, !tbaa !8
+  %r2 = icmp ne i32 %r1, 0
+  br i1 %r2, label %gc.sp.slow.1, label %gc.sp.cont.2, !prof !10
+
+gc.sp.slow.1:
+  call void @gc_safepoint_slow()
+  br label %gc.sp.cont.2
+
+gc.sp.cont.2:
+  %r3 = icmp sgt i64 %arg2, 0
+  br i1 %r3, label %if.then.3, label %if.cont.5
+
+if.then.3:
+  call fastcc void @std.bytes.ensureExtra(ptr %arg0, i64 %arg2)
+  %r4 = getelementptr inbounds { i32, [3 x i64] }, ptr %arg0, i32 0, i32 1
+  %r5 = getelementptr inbounds { ptr, i64, i64 }, ptr %r4, i32 0, i32 1
+  %r6 = load i64, ptr %r5, !tbaa !19
+  %r7 = load ptr, ptr %r4, !tbaa !22
+  %r8 = getelementptr i8, ptr %r7, i64 %r6
+  call void @llvm.memmove.p0.p0.i64(ptr %r8, ptr %arg1, i64 %arg2, i1 false)
+  %r9 = add i64 %r6, %arg2
+  store i64 %r9, ptr %r5, !tbaa !19
+  br label %if.cont.5
+
+if.cont.5:
+  %r10 = phi i8 [ 0, %if.then.3 ], [ 0, %gc.sp.cont.2 ]
+  ret void
+}
+
+define internal fastcc void @std.bytes.bytesPushSlice(ptr noundef nonnull dereferenceable(24) align 8 %arg0, ptr noundef nonnull dereferenceable(24) align 8 %arg1, i64 noundef %arg2, i64 noundef %arg3) nounwind {
+entry:
+  %r1 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4, !tbaa !8
+  %r2 = icmp ne i32 %r1, 0
+  br i1 %r2, label %gc.sp.slow.1, label %gc.sp.cont.2, !prof !10
+
+gc.sp.slow.1:
+  call void @gc_safepoint_slow()
+  br label %gc.sp.cont.2
+
+gc.sp.cont.2:
+  %r3 = getelementptr inbounds { i32, [3 x i64] }, ptr %arg1, i32 0, i32 1
+  %r4 = getelementptr inbounds { ptr, i64, i64 }, ptr %r3, i32 0, i32 1
+  %r5 = load i64, ptr %r4, !tbaa !19
+  %r6 = icmp slt i64 %arg2, 0
+  br i1 %r6, label %or.end.4, label %or.rhs.3
+
+or.rhs.3:
+  %r7 = icmp slt i64 %arg3, 0
+  br label %or.end.4
+
+or.end.4:
+  %r8 = phi i1 [ true, %gc.sp.cont.2 ], [ %r7, %or.rhs.3 ]
+  br i1 %r8, label %or.end.6, label %or.rhs.5
+
+or.rhs.5:
+  %r9 = sub i64 %r5, %arg3
+  %r10 = icmp sgt i64 %arg2, %r9
+  br label %or.end.6
+
+or.end.6:
+  %r11 = phi i1 [ true, %or.end.4 ], [ %r10, %or.rhs.5 ]
+  br i1 %r11, label %if.then.7, label %if.else.9
+
+if.then.7:
+  call void @sdr_panic_len(ptr @.str.9)
+  unreachable
+
+panic.after.8:
+  br label %if.cont.13
+
+if.else.9:
+  %r12 = icmp sgt i64 %arg3, 0
+  br i1 %r12, label %if.then.10, label %if.cont.12
+
+if.then.10:
+  %r13 = load ptr, ptr %r3, !tbaa !22
+  call fastcc void @std.bytes.ensureExtra(ptr %arg0, i64 %arg3)
+  %r14 = getelementptr inbounds { i32, [3 x i64] }, ptr %arg0, i32 0, i32 1
+  %r15 = getelementptr inbounds { ptr, i64, i64 }, ptr %r14, i32 0, i32 1
+  %r16 = load i64, ptr %r15, !tbaa !19
+  %r17 = load ptr, ptr %r14, !tbaa !22
+  %r18 = getelementptr i8, ptr %r17, i64 %r16
+  %r19 = getelementptr i8, ptr %r13, i64 %arg2
+  call void @llvm.memmove.p0.p0.i64(ptr %r18, ptr %r19, i64 %arg3, i1 false)
+  %r20 = add i64 %r16, %arg3
+  store i64 %r20, ptr %r15, !tbaa !19
+  br label %if.cont.12
+
+if.cont.12:
+  %r21 = phi i8 [ 0, %if.then.10 ], [ 0, %if.else.9 ]
+  br label %if.cont.13
+
+if.cont.13:
+  %r22 = phi i8 [ 0, %panic.after.8 ], [ %r21, %if.cont.12 ]
+  ret void
+}
+
+define internal fastcc void @std.bytes.bytesPushStr(ptr noundef nonnull dereferenceable(24) align 8 %arg0, ptr noundef dereferenceable_or_null(8) align 8 readonly %arg1) nounwind {
+entry:
+  %r1 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4, !tbaa !8
+  %r2 = icmp ne i32 %r1, 0
+  br i1 %r2, label %gc.sp.slow.1, label %gc.sp.cont.2, !prof !10
+
+gc.sp.slow.1:
+  call void @gc_safepoint_slow()
+  br label %gc.sp.cont.2
+
+gc.sp.cont.2:
+  %r3 = load i64, ptr %arg1, !invariant.group !0, !tbaa !4, !range !9
+  %r4 = icmp sgt i64 %r3, 0
+  br i1 %r4, label %if.then.3, label %if.cont.5
+
+if.then.3:
+  call fastcc void @std.bytes.ensureExtra(ptr %arg0, i64 %r3)
+  %r5 = getelementptr inbounds { i32, [3 x i64] }, ptr %arg0, i32 0, i32 1
+  %r6 = getelementptr inbounds { ptr, i64, i64 }, ptr %r5, i32 0, i32 1
+  %r7 = load i64, ptr %r6, !tbaa !19
+  %r8 = load ptr, ptr %r5, !tbaa !22
+  %r9 = getelementptr i8, ptr %arg1, i64 8
+  %r10 = getelementptr i8, ptr %r8, i64 %r7
+  call void @llvm.memcpy.p0.p0.i64(ptr %r10, ptr %r9, i64 %r3, i1 false)
+  %r11 = add i64 %r7, %r3
+  store i64 %r11, ptr %r6, !tbaa !19
+  br label %if.cont.5
+
+if.cont.5:
+  %r12 = phi i8 [ 0, %if.then.3 ], [ 0, %gc.sp.cont.2 ]
+  ret void
+}
+
+define internal fastcc void @std.bytes.bytesSet(ptr noundef nonnull dereferenceable(24) align 8 %arg0, i64 noundef %arg1, i64 noundef %arg2) nounwind {
+entry:
+  %r1 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4, !tbaa !8
+  %r2 = icmp ne i32 %r1, 0
+  br i1 %r2, label %gc.sp.slow.1, label %gc.sp.cont.2, !prof !10
+
+gc.sp.slow.1:
+  call void @gc_safepoint_slow()
+  br label %gc.sp.cont.2
+
+gc.sp.cont.2:
+  %r3 = getelementptr inbounds { i32, [3 x i64] }, ptr %arg0, i32 0, i32 1
+  %r4 = getelementptr inbounds { ptr, i64, i64 }, ptr %r3, i32 0, i32 1
+  %r5 = load i64, ptr %r4, !tbaa !19
+  %r6 = icmp slt i64 %arg1, 0
+  br i1 %r6, label %or.end.4, label %or.rhs.3
+
+or.rhs.3:
+  %r7 = icmp sge i64 %arg1, %r5
+  br label %or.end.4
+
+or.end.4:
+  %r8 = phi i1 [ true, %gc.sp.cont.2 ], [ %r7, %or.rhs.3 ]
+  br i1 %r8, label %if.then.5, label %if.else.7
+
+if.then.5:
+  call void @sdr_panic_len(ptr @.str.7)
+  unreachable
+
+panic.after.6:
+  br label %if.cont.8
+
+if.else.7:
+  %r9 = load ptr, ptr %r3, !tbaa !22
+  %r10 = trunc i64 %arg2 to i8
+  %r11 = getelementptr i8, ptr %r9, i64 %arg1
+  store i8 %r10, ptr %r11
+  br label %if.cont.8
+
+if.cont.8:
+  %r12 = phi i8 [ 0, %panic.after.6 ], [ 0, %if.else.7 ]
+  ret void
+}
+
+define internal fastcc noundef nonnull dereferenceable(24) align 8 ptr @std.bytes.bytesSlice(ptr noundef nonnull dereferenceable(24) align 8 %arg0, i64 noundef %arg1, i64 noundef %arg2) nounwind {
+entry:
+  %r1 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4, !tbaa !8
+  %r2 = icmp ne i32 %r1, 0
+  br i1 %r2, label %gc.sp.slow.1, label %gc.sp.cont.2, !prof !10
+
+gc.sp.slow.1:
+  call void @gc_safepoint_slow()
+  br label %gc.sp.cont.2
+
+gc.sp.cont.2:
+  %r3 = getelementptr inbounds { i32, [3 x i64] }, ptr %arg0, i32 0, i32 1
+  %r4 = getelementptr inbounds { ptr, i64, i64 }, ptr %r3, i32 0, i32 1
+  %r5 = load i64, ptr %r4, !tbaa !19
+  %r6 = icmp slt i64 %arg1, 0
+  br i1 %r6, label %or.end.4, label %or.rhs.3
+
+or.rhs.3:
+  %r7 = icmp slt i64 %arg2, %arg1
+  br label %or.end.4
+
+or.end.4:
+  %r8 = phi i1 [ true, %gc.sp.cont.2 ], [ %r7, %or.rhs.3 ]
+  br i1 %r8, label %or.end.6, label %or.rhs.5
+
+or.rhs.5:
+  %r9 = icmp sgt i64 %arg2, %r5
+  br label %or.end.6
+
+or.end.6:
+  %r10 = phi i1 [ true, %or.end.4 ], [ %r9, %or.rhs.5 ]
+  br i1 %r10, label %if.then.7, label %if.else.9
+
+if.then.7:
+  call void @sdr_panic_len(ptr @.str.9)
+  unreachable
+
+panic.after.8:
+  br label %if.cont.13
+
+if.else.9:
+  %r11 = sub i64 %arg2, %arg1
+  %r12 = icmp eq i64 %r11, 0
+  br i1 %r12, label %if.then.10, label %if.else.11
+
+if.then.10:
+  %r13 = call ptr @gc_alloc_atomic_uninit(i64 1)
+  %r14 = call ptr @__sdr_tlab_alloc_masked(i64 40, i64 33554468, i64 32, i64 2)
+  store i32 0, ptr %r14, !invariant.group !0, !tbaa !24
+  %r15 = getelementptr inbounds { i32, [3 x i64] }, ptr %r14, i32 0, i32 1
+  store atomic ptr %r13, ptr %r15 monotonic, align 8, !tbaa !22
+  %r16 = getelementptr inbounds { ptr, i64, i64 }, ptr %r15, i32 0, i32 1
+  store i64 0, ptr %r16, !tbaa !19
+  %r17 = getelementptr inbounds { ptr, i64, i64 }, ptr %r15, i32 0, i32 2
+  store i64 1, ptr %r17, !tbaa !19
+  br label %if.cont.12
+
+if.else.11:
+  %r18 = call ptr @gc_alloc_atomic_uninit(i64 %r11)
+  %r19 = load ptr, ptr %r3, !tbaa !22
+  %r20 = getelementptr i8, ptr %r19, i64 %arg1
+  call void @llvm.memmove.p0.p0.i64(ptr %r18, ptr %r20, i64 %r11, i1 false)
+  %r21 = call ptr @__sdr_tlab_alloc_masked(i64 40, i64 33554468, i64 32, i64 2)
+  store i32 0, ptr %r21, !invariant.group !0, !tbaa !24
+  %r22 = getelementptr inbounds { i32, [3 x i64] }, ptr %r21, i32 0, i32 1
+  store atomic ptr %r18, ptr %r22 monotonic, align 8, !tbaa !22
+  %r23 = getelementptr inbounds { ptr, i64, i64 }, ptr %r22, i32 0, i32 1
+  store i64 %r11, ptr %r23, !tbaa !19
+  %r24 = getelementptr inbounds { ptr, i64, i64 }, ptr %r22, i32 0, i32 2
+  store i64 %r11, ptr %r24, !tbaa !19
+  br label %if.cont.12
+
+if.cont.12:
+  %r25 = phi ptr [ %r14, %if.then.10 ], [ %r21, %if.else.11 ]
+  br label %if.cont.13
+
+if.cont.13:
+  %r26 = phi ptr [ null, %panic.after.8 ], [ %r25, %if.cont.12 ]
+  ret ptr %r26
+}
+
+define internal fastcc noundef dereferenceable_or_null(8) align 8 ptr @std.bytes.bytesSliceToString(ptr noundef nonnull dereferenceable(24) align 8 %arg0, i64 noundef %arg1, i64 noundef %arg2) nounwind {
+entry:
+  %r1 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4, !tbaa !8
+  %r2 = icmp ne i32 %r1, 0
+  br i1 %r2, label %gc.sp.slow.1, label %gc.sp.cont.2, !prof !10
+
+gc.sp.slow.1:
+  call void @gc_safepoint_slow()
+  br label %gc.sp.cont.2
+
+gc.sp.cont.2:
+  %r3 = getelementptr inbounds { i32, [3 x i64] }, ptr %arg0, i32 0, i32 1
+  %r4 = getelementptr inbounds { ptr, i64, i64 }, ptr %r3, i32 0, i32 1
+  %r5 = load i64, ptr %r4, !tbaa !19
+  %r6 = icmp slt i64 %arg1, 0
+  br i1 %r6, label %or.end.4, label %or.rhs.3
+
+or.rhs.3:
+  %r7 = icmp slt i64 %arg2, 0
+  br label %or.end.4
+
+or.end.4:
+  %r8 = phi i1 [ true, %gc.sp.cont.2 ], [ %r7, %or.rhs.3 ]
+  br i1 %r8, label %or.end.6, label %or.rhs.5
+
+or.rhs.5:
+  %r9 = sub i64 %r5, %arg2
+  %r10 = icmp sgt i64 %arg1, %r9
+  br label %or.end.6
+
+or.end.6:
+  %r11 = phi i1 [ true, %or.end.4 ], [ %r10, %or.rhs.5 ]
+  br i1 %r11, label %if.then.7, label %if.else.9
+
+if.then.7:
+  call void @sdr_panic_len(ptr @.str.9)
+  unreachable
+
+panic.after.8:
+  br label %if.cont.13
+
+if.else.9:
+  %r12 = icmp eq i64 %arg2, 0
+  br i1 %r12, label %if.cont.12, label %if.else.11
+
+if.else.11:
+  %r13 = load ptr, ptr %r3, !tbaa !22
+  %r14 = getelementptr i8, ptr %r13, i64 %arg1
+  %r15 = add i64 %arg2, 9
+  %r16 = call ptr @gc_alloc_atomic_uninit(i64 %r15)
+  store i64 %arg2, ptr %r16, !invariant.group !0, !tbaa !4
+  %r17 = getelementptr i8, ptr %r16, i64 8
+  call void @llvm.memcpy.p0.p0.i64(ptr %r17, ptr %r14, i64 %arg2, i1 false)
+  %r18 = getelementptr i8, ptr %r17, i64 %arg2
+  store i8 0, ptr %r18, !tbaa !6
+  br label %if.cont.12
+
+if.cont.12:
+  %r19 = phi ptr [ @.str.10, %if.else.9 ], [ %r16, %if.else.11 ]
+  br label %if.cont.13
+
+if.cont.13:
+  %r20 = phi ptr [ null, %panic.after.8 ], [ %r19, %if.cont.12 ]
+  ret ptr %r20
+}
+
+define internal fastcc noundef dereferenceable_or_null(8) align 8 ptr @std.bytes.bytesToString(ptr noundef nonnull dereferenceable(24) align 8 %arg0) nounwind {
+entry:
+  %r1 = getelementptr inbounds { i32, [3 x i64] }, ptr %arg0, i32 0, i32 1
+  %r2 = getelementptr inbounds { ptr, i64, i64 }, ptr %r1, i32 0, i32 1
+  %r3 = load ptr, ptr %r1, !tbaa !22
+  %r4 = load i64, ptr %r2, !tbaa !19
+  %r5 = add i64 %r4, 9
+  %r6 = call ptr @gc_alloc_atomic_uninit(i64 %r5)
+  store i64 %r4, ptr %r6, !invariant.group !0, !tbaa !4
+  %r7 = getelementptr i8, ptr %r6, i64 8
+  call void @llvm.memcpy.p0.p0.i64(ptr %r7, ptr %r3, i64 %r4, i1 false)
+  %r8 = getelementptr i8, ptr %r7, i64 %r4
+  store i8 0, ptr %r8, !tbaa !6
+  ret ptr %r6
+}
+
+define internal fastcc noundef nonnull dereferenceable(24) align 8 ptr @std.bytes.bytesWithCap(i64 noundef %arg0) nounwind {
+entry:
+  %r1 = icmp slt i64 %arg0, 32
+  %r2 = select i1 %r1, i64 32, i64 %arg0
+  %r3 = call ptr @gc_alloc_atomic_uninit(i64 %r2)
+  %r4 = call ptr @__sdr_tlab_alloc_masked(i64 40, i64 33554468, i64 32, i64 2)
+  store i32 0, ptr %r4, !invariant.group !0, !tbaa !24
+  %r5 = getelementptr inbounds { i32, [3 x i64] }, ptr %r4, i32 0, i32 1
+  store atomic ptr %r3, ptr %r5 monotonic, align 8, !tbaa !22
+  %r6 = getelementptr inbounds { ptr, i64, i64 }, ptr %r5, i32 0, i32 1
+  store i64 0, ptr %r6, !tbaa !19
+  %r7 = getelementptr inbounds { ptr, i64, i64 }, ptr %r5, i32 0, i32 2
+  store i64 %r2, ptr %r7, !tbaa !19
+  ret ptr %r4
+}
+
+define internal fastcc noundef nonnull dereferenceable(24) align 8 ptr @std.bytes.bytesZeroed(i64 noundef %arg0) nounwind {
+entry:
+  %r11 = alloca i64, align 8
+  %r1 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4, !tbaa !8
+  %r2 = icmp ne i32 %r1, 0
+  br i1 %r2, label %gc.sp.slow.1, label %gc.sp.cont.2, !prof !10
+
+gc.sp.slow.1:
+  call void @gc_safepoint_slow()
+  br label %gc.sp.cont.2
+
+gc.sp.cont.2:
+  %r3 = icmp slt i64 %arg0, 0
+  br i1 %r3, label %if.then.3, label %if.else.5
+
+if.then.3:
+  call void @sdr_panic_len(ptr @.str.11)
+  unreachable
+
+panic.after.4:
+  br label %if.cont.12
+
+if.else.5:
+  %r4 = icmp eq i64 %arg0, 0
+  br i1 %r4, label %if.then.6, label %if.else.7
+
+if.then.6:
+  %r5 = call ptr @gc_alloc_atomic_uninit(i64 1)
+  %r6 = call ptr @__sdr_tlab_alloc_masked(i64 40, i64 33554468, i64 32, i64 2)
+  store i32 0, ptr %r6, !invariant.group !0, !tbaa !24
+  %r7 = getelementptr inbounds { i32, [3 x i64] }, ptr %r6, i32 0, i32 1
+  store atomic ptr %r5, ptr %r7 monotonic, align 8, !tbaa !22
+  %r8 = getelementptr inbounds { ptr, i64, i64 }, ptr %r7, i32 0, i32 1
+  store i64 0, ptr %r8, !tbaa !19
+  %r9 = getelementptr inbounds { ptr, i64, i64 }, ptr %r7, i32 0, i32 2
+  store i64 1, ptr %r9, !tbaa !19
+  br label %if.cont.11
+
+if.else.7:
+  %r10 = call ptr @gc_alloc_atomic_uninit(i64 %arg0)
+  store i64 0, ptr %r11, !tbaa !19
+  br label %while.cond.8
+
+while.cond.8:
+  %r12 = load i64, ptr %r11, !tbaa !19
+  %r13 = icmp slt i64 %r12, %arg0
+  br i1 %r13, label %while.body.9, label %while.end.10
+
+while.body.9:
+  %r14 = load i64, ptr %r11, !tbaa !19
+  %r15 = trunc i64 0 to i8
+  %r16 = getelementptr i8, ptr %r10, i64 %r14
+  store i8 %r15, ptr %r16
+  %r17 = add i64 %r14, 1
+  store i64 %r17, ptr %r11, !tbaa !19
+  br label %while.cond.8
+
+while.end.10:
+  %r18 = call ptr @__sdr_tlab_alloc_masked(i64 40, i64 33554468, i64 32, i64 2)
+  store i32 0, ptr %r18, !invariant.group !0, !tbaa !24
+  %r19 = getelementptr inbounds { i32, [3 x i64] }, ptr %r18, i32 0, i32 1
+  store atomic ptr %r10, ptr %r19 monotonic, align 8, !tbaa !22
+  %r20 = getelementptr inbounds { ptr, i64, i64 }, ptr %r19, i32 0, i32 1
+  store i64 %arg0, ptr %r20, !tbaa !19
+  %r21 = getelementptr inbounds { ptr, i64, i64 }, ptr %r19, i32 0, i32 2
+  store i64 %arg0, ptr %r21, !tbaa !19
+  br label %if.cont.11
+
+if.cont.11:
+  %r22 = phi ptr [ %r6, %if.then.6 ], [ %r18, %while.end.10 ]
+  br label %if.cont.12
+
+if.cont.12:
+  %r23 = phi ptr [ null, %panic.after.4 ], [ %r22, %if.cont.11 ]
+  ret ptr %r23
+}
+
+define internal fastcc void @std.bytes.ensureExtra(ptr noundef nonnull dereferenceable(24) align 8 %arg0, i64 noundef %arg1) nounwind {
+entry:
+  %r28 = alloca i64, align 8
+  %r1 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4, !tbaa !8
+  %r2 = icmp ne i32 %r1, 0
+  br i1 %r2, label %gc.sp.slow.1, label %gc.sp.cont.2, !prof !10
+
+gc.sp.slow.1:
+  call void @gc_safepoint_slow()
+  br label %gc.sp.cont.2
+
+gc.sp.cont.2:
+  %r3 = getelementptr inbounds { i32, [3 x i64] }, ptr %arg0, i32 0, i32 1
+  %r4 = getelementptr inbounds { ptr, i64, i64 }, ptr %r3, i32 0, i32 1
+  %r5 = getelementptr inbounds { ptr, i64, i64 }, ptr %r3, i32 0, i32 2
+  %r6 = load i64, ptr %r4, !tbaa !19
+  %r7 = load i64, ptr %r5, !tbaa !19
+  %r8 = and i64 62, 63
+  %r9 = shl i64 1, %r8
+  %r10 = sub i64 %r9, 1
+  %r11 = icmp eq i64 2, 0
+  br i1 %r11, label %div.zero.3, label %div.nonzero.4, !prof !10
+
+div.zero.3:
+  call void @sdr_div_zero_fail()
+  unreachable
+
+div.nonzero.4:
+  %r12 = icmp eq i64 %r10, -9223372036854775808
+  %r13 = icmp eq i64 2, -1
+  %r14 = and i1 %r12, %r13
+  br i1 %r14, label %div.ov.5, label %div.normal.6, !prof !10
+
+div.ov.5:
+  br label %div.done.7
+
+div.normal.6:
+  %r15 = sdiv i64 %r10, 2
+  br label %div.done.7
+
+div.done.7:
+  %r16 = phi i64 [ -9223372036854775808, %div.ov.5 ], [ %r15, %div.normal.6 ]
+  %r17 = icmp slt i64 %arg1, 0
+  br i1 %r17, label %or.end.9, label %or.rhs.8
+
+or.rhs.8:
+  %r18 = sub i64 %r10, %r6
+  %r19 = icmp sgt i64 %arg1, %r18
+  br label %or.end.9
+
+or.end.9:
+  %r20 = phi i1 [ true, %div.done.7 ], [ %r19, %or.rhs.8 ]
+  br i1 %r20, label %if.then.10, label %if.else.12
+
+if.then.10:
+  call void @sdr_panic_len(ptr @.str.12)
+  unreachable
+
+panic.after.11:
+  br label %if.cont.33
+
+if.else.12:
+  %r21 = add i64 %r6, %arg1
+  %r22 = icmp sgt i64 %r21, %r7
+  br i1 %r22, label %if.then.13, label %if.cont.32
+
+if.then.13:
+  %r23 = icmp slt i64 %r7, 32
+  br i1 %r23, label %if.cont.19, label %if.else.15
+
+if.else.15:
+  %r24 = icmp sge i64 %r7, %r16
+  br i1 %r24, label %if.cont.18, label %if.else.17
+
+if.else.17:
+  %r25 = mul i64 %r7, 2
+  br label %if.cont.18
+
+if.cont.18:
+  %r26 = phi i64 [ %r10, %if.else.15 ], [ %r25, %if.else.17 ]
+  br label %if.cont.19
+
+if.cont.19:
+  %r27 = phi i64 [ 32, %if.then.13 ], [ %r26, %if.cont.18 ]
+  store i64 %r27, ptr %r28, !tbaa !19
+  br label %while.cond.20
+
+while.cond.20:
+  %r29 = load i64, ptr %r28, !tbaa !19
+  %r30 = icmp slt i64 %r29, %r21
+  br i1 %r30, label %while.body.21, label %while.end.22
+
+while.body.21:
+  %r31 = load i64, ptr %r28, !tbaa !19
+  %r32 = icmp sge i64 %r31, %r16
+  br i1 %r32, label %if.cont.25, label %if.else.24
+
+while.end.22:
+  %r35 = load i64, ptr %r28, !tbaa !19
+  %r36 = call ptr @gc_alloc_atomic_uninit(i64 %r35)
+  %r37 = icmp sgt i64 %r6, 0
+  br i1 %r37, label %if.then.26, label %if.cont.28
+
+if.else.24:
+  %r33 = mul i64 %r31, 2
+  br label %if.cont.25
+
+if.cont.25:
+  %r34 = phi i64 [ %r10, %while.body.21 ], [ %r33, %if.else.24 ]
+  store i64 %r34, ptr %r28, !tbaa !19
+  br label %while.cond.20
+
+if.then.26:
+  %r38 = load ptr, ptr %r3, !tbaa !22
+  call void @llvm.memmove.p0.p0.i64(ptr %r36, ptr %r38, i64 %r6, i1 false)
+  br label %if.cont.28
+
+if.cont.28:
+  %r39 = phi i8 [ 0, %if.then.26 ], [ 0, %while.end.22 ]
+  store atomic ptr %r36, ptr %r3 monotonic, align 8, !tbaa !22
+  %r40 = getelementptr i8, ptr %arg0, i64 -8
+  %r41 = load atomic i64, ptr %r40 monotonic, align 8, !tbaa !8
+  %r42 = and i64 %r41, 8388610
+  %r43 = icmp eq i64 %r42, 8388608
+  br i1 %r43, label %wb.slow.29, label %wb.done.30, !prof !10
+
+wb.slow.29:
+  call void @gc_write_barrier_slot(ptr %arg0, ptr %r3, i64 8)
+  br label %wb.done.30
+
+wb.done.30:
+  store i64 %r35, ptr %r5, !tbaa !19
+  br label %if.cont.32
+
+if.cont.32:
+  %r44 = phi i8 [ 0, %wb.done.30 ], [ 0, %if.else.12 ]
+  br label %if.cont.33
+
+if.cont.33:
+  %r45 = phi i8 [ 0, %panic.after.11 ], [ %r44, %if.cont.32 ]
+  ret void
+}
+
+define internal fastcc noundef ptr @std.list.listRev_String(ptr noundef readonly %arg0) nounwind {
+entry:
+  %r1 = tail call fastcc ptr @std.list.revLoop_String(ptr %arg0, ptr null)
+  ret ptr %r1
+}
+
+define internal fastcc noundef ptr @std.list.revLoop_String(ptr noundef readonly %arg0, ptr noundef readonly %arg1) nounwind {
+entry:
+  %r1 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4, !tbaa !8
+  %r2 = icmp ne i32 %r1, 0
+  br i1 %r2, label %gc.sp.slow.1, label %gc.sp.cont.2, !prof !10
+
+gc.sp.slow.1:
+  call void @gc_safepoint_slow()
+  br label %gc.sp.cont.2
+
+gc.sp.cont.2:
+  %r3 = icmp eq ptr %arg0, null
+  br i1 %r3, label %br.cont.5, label %br.some.4
+
+br.some.4:
+  %r4 = load ptr, ptr %arg0, !tbaa !26
+  %r5 = getelementptr inbounds { ptr, ptr }, ptr %arg0, i32 0, i32 1
+  %r6 = load ptr, ptr %r5, !tbaa !26
+  %r7 = call ptr @__sdr_tlab_alloc_masked(i64 24, i64 50331668, i64 16, i64 3)
+  store ptr %r4, ptr %r7, !tbaa !26
+  %r8 = getelementptr inbounds { ptr, ptr }, ptr %r7, i32 0, i32 1
+  store ptr %arg1, ptr %r8, !tbaa !26
+  %r9 = tail call fastcc ptr @std.list.revLoop_String(ptr %r6, ptr %r7)
+  br label %br.cont.5
+
+br.cont.5:
+  %r10 = phi ptr [ %arg1, %gc.sp.cont.2 ], [ %r9, %br.some.4 ]
+  ret ptr %r10
+}
+
+define internal fastcc noundef dereferenceable_or_null(8) align 8 ptr @std.str.boolToStr(i1 noundef %arg0) nounwind willreturn memory(none) {
+entry:
+  %r1 = select i1 %arg0, ptr @.str.13, ptr @.str.14
+  ret ptr %r1
+}
+
+define internal fastcc noundef dereferenceable_or_null(8) align 8 ptr @std.str.floatToHex16(double noundef %arg0) nounwind {
+entry:
+  %r1 = bitcast double %arg0 to i64
+  %r2 = tail call fastcc ptr @std.str.i64ToHex16(i64 %r1)
+  ret ptr %r2
+}
+
+define internal fastcc noundef dereferenceable_or_null(8) align 8 ptr @std.str.floatToStr(double noundef %arg0) nounwind {
+entry:
+  %r3 = alloca [64 x i8]
+  %r1 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4, !tbaa !8
+  %r2 = icmp ne i32 %r1, 0
+  br i1 %r2, label %gc.sp.slow.1, label %gc.sp.cont.2, !prof !10
+
+gc.sp.slow.1:
+  call void @gc_safepoint_slow()
+  br label %gc.sp.cont.2
+
+gc.sp.cont.2:
+  %r4 = call i32 @sdr_fmt_f64(double %arg0, ptr %r3, i32 64)
+  %r5 = icmp slt i32 %r4, 0
+  %r6 = select i1 %r5, i32 0, i32 %r4
+  %r7 = icmp sgt i32 %r6, 64
+  %r8 = select i1 %r7, i32 64, i32 %r6
+  %r9 = zext i32 %r8 to i64
+  %r10 = add i64 %r9, 9
+  %r11 = call ptr @gc_alloc_atomic_uninit(i64 %r10)
+  store i64 %r9, ptr %r11, !invariant.group !0, !tbaa !4
+  %r12 = getelementptr i8, ptr %r11, i64 8
+  call void @llvm.memcpy.p0.p0.i64(ptr %r12, ptr %r3, i64 %r9, i1 false)
+  %r13 = getelementptr i8, ptr %r12, i64 %r9
+  store i8 0, ptr %r13, !tbaa !6
+  ret ptr %r11
+}
+
+define internal fastcc noundef i64 @std.str.hexDigitByte(i64 noundef %arg0) nounwind willreturn memory(none) {
+entry:
+  %r1 = icmp slt i64 %arg0, 10
+  br i1 %r1, label %if.then.1, label %if.else.2
+
+if.then.1:
+  %r2 = add i64 48, %arg0
+  br label %if.cont.3
+
+if.else.2:
+  %r3 = add i64 55, %arg0
+  br label %if.cont.3
+
+if.cont.3:
+  %r4 = phi i64 [ %r2, %if.then.1 ], [ %r3, %if.else.2 ]
+  ret i64 %r4
+}
+
+define internal fastcc noundef dereferenceable_or_null(8) align 8 ptr @std.str.i32ToStr(i32 noundef %arg0) nounwind {
+entry:
+  %r4 = alloca [24 x i8], align 1
+  %r1 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4, !tbaa !8
+  %r2 = icmp ne i32 %r1, 0
+  br i1 %r2, label %gc.sp.slow.1, label %gc.sp.cont.2, !prof !10
+
+gc.sp.slow.1:
+  call void @gc_safepoint_slow()
+  br label %gc.sp.cont.2
+
+gc.sp.cont.2:
+  %r3 = sext i32 %arg0 to i64
+  %r5 = getelementptr inbounds [24 x i8], ptr %r4, i64 0, i64 24
+  %r6 = call fastcc i64 @__sdr_fmt_i64_tail(i64 %r3, ptr %r5), !range !20
+  %r7 = add i64 %r6, 9
+  %r8 = call ptr @gc_alloc_atomic_uninit(i64 %r7)
+  store i64 %r6, ptr %r8, !invariant.group !0, !tbaa !4
+  %r9 = getelementptr i8, ptr %r8, i64 8
+  %r10 = sub i64 0, %r6
+  %r11 = getelementptr inbounds i8, ptr %r5, i64 %r10
+  call void @llvm.memcpy.p0.p0.i64(ptr %r9, ptr %r11, i64 %r6, i1 false)
+  %r12 = getelementptr i8, ptr %r9, i64 %r6
+  store i8 0, ptr %r12, !tbaa !6
+  ret ptr %r8
+}
+
+define internal fastcc noundef dereferenceable_or_null(8) align 8 ptr @std.str.i64ToHex16(i64 noundef %arg0) nounwind {
+entry:
+  %r1 = alloca %st.0
+  %r13 = alloca { ptr, ptr, ptr }, align 8
+  %r16 = alloca i64, align 8
+  %r2 = getelementptr inbounds { i64, ptr }, ptr %r1, i32 0, i32 1
+  %r3 = getelementptr i8, ptr %r2, i64 -8
+  store i64 0, ptr %r3
+  %r4 = getelementptr inbounds %st.0, ptr %r1, i32 0, i32 1
+  %r5 = getelementptr inbounds { i64, i64 }, ptr %r4, i32 0, i32 1
+  %r6 = getelementptr i8, ptr %r5, i64 -8
+  store i64 0, ptr %r6
+  %r7 = getelementptr inbounds %st.0, ptr %r1, i32 0, i32 2
+  %r8 = getelementptr inbounds { i64, i64 }, ptr %r7, i32 0, i32 1
+  %r9 = getelementptr i8, ptr %r8, i64 -8
+  store i64 0, ptr %r9
+  %r10 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4, !tbaa !8
+  %r11 = icmp ne i32 %r10, 0
+  br i1 %r11, label %gc.sp.slow.1, label %gc.sp.cont.2, !prof !10
+
+gc.sp.slow.1:
+  call void @gc_safepoint_slow()
+  br label %gc.sp.cont.2
+
+gc.sp.cont.2:
+  %r12 = call ptr @gc_alloc_atomic_uninit(i64 32)
+  store ptr %r12, ptr %r2, !tbaa !22
+  store i64 0, ptr %r5, !tbaa !19
+  store i64 32, ptr %r8, !tbaa !19
+  store ptr %r2, ptr %r13, !tbaa !28
+  %r14 = getelementptr inbounds { ptr, ptr, ptr }, ptr %r13, i32 0, i32 1
+  store ptr %r5, ptr %r14, !tbaa !28
+  %r15 = getelementptr inbounds { ptr, ptr, ptr }, ptr %r13, i32 0, i32 2
+  store ptr %r8, ptr %r15, !tbaa !28
+  call fastcc void @"$gs$borrow$0$std.bytes.bytesPushStr"(ptr %r13, ptr @.str.15)
+  store i64 60, ptr %r16, !tbaa !19
+  br label %while.cond.3
+
+while.cond.3:
+  %r17 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4, !tbaa !8
+  %r18 = icmp ne i32 %r17, 0
+  br i1 %r18, label %gc.sp.slow.6, label %gc.sp.cont.7, !prof !10
+
+while.body.4:
+  %r21 = load i64, ptr %r16, !tbaa !19
+  %r22 = and i64 %r21, 63
+  %r23 = lshr i64 %arg0, %r22
+  %r24 = and i64 %r23, 15
+  %r25 = icmp slt i64 %r24, 10
+  br i1 %r25, label %if.then.8, label %if.else.9
+
+while.end.5:
+  %r30 = load ptr, ptr %r2, !tbaa !22
+  %r31 = load i64, ptr %r5, !tbaa !19
+  %r32 = add i64 %r31, 9
+  %r33 = call ptr @gc_alloc_atomic_uninit(i64 %r32)
+  store i64 %r31, ptr %r33, !invariant.group !0, !tbaa !4
+  %r34 = getelementptr i8, ptr %r33, i64 8
+  call void @llvm.memcpy.p0.p0.i64(ptr %r34, ptr %r30, i64 %r31, i1 false)
+  %r35 = getelementptr i8, ptr %r34, i64 %r31
+  store i8 0, ptr %r35, !tbaa !6
+  ret ptr %r33
+
+gc.sp.slow.6:
+  call void @gc_safepoint_slow()
+  br label %gc.sp.cont.7
+
+gc.sp.cont.7:
+  %r19 = load i64, ptr %r16, !tbaa !19
+  %r20 = icmp sge i64 %r19, 0
+  br i1 %r20, label %while.body.4, label %while.end.5
+
+if.then.8:
+  %r26 = add i64 48, %r24
+  br label %if.cont.10
+
+if.else.9:
+  %r27 = add i64 55, %r24
+  br label %if.cont.10
+
+if.cont.10:
+  %r28 = phi i64 [ %r26, %if.then.8 ], [ %r27, %if.else.9 ]
+  call fastcc void @"$gs$borrow$0$std.bytes.bytesPushByte"(ptr %r13, i64 %r28)
+  %r29 = sub i64 %r21, 4
+  store i64 %r29, ptr %r16, !tbaa !19
+  br label %while.cond.3
+}
+
+define internal fastcc noundef dereferenceable_or_null(8) align 8 ptr @std.str.i64ToStr(i64 noundef %arg0) nounwind {
+entry:
+  %r3 = alloca [24 x i8], align 1
+  %r1 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4, !tbaa !8
+  %r2 = icmp ne i32 %r1, 0
+  br i1 %r2, label %gc.sp.slow.1, label %gc.sp.cont.2, !prof !10
+
+gc.sp.slow.1:
+  call void @gc_safepoint_slow()
+  br label %gc.sp.cont.2
+
+gc.sp.cont.2:
+  %r4 = getelementptr inbounds [24 x i8], ptr %r3, i64 0, i64 24
+  %r5 = call fastcc i64 @__sdr_fmt_i64_tail(i64 %arg0, ptr %r4), !range !20
+  %r6 = add i64 %r5, 9
+  %r7 = call ptr @gc_alloc_atomic_uninit(i64 %r6)
+  store i64 %r5, ptr %r7, !invariant.group !0, !tbaa !4
+  %r8 = getelementptr i8, ptr %r7, i64 8
+  %r9 = sub i64 0, %r5
+  %r10 = getelementptr inbounds i8, ptr %r4, i64 %r9
+  call void @llvm.memcpy.p0.p0.i64(ptr %r8, ptr %r10, i64 %r5, i1 false)
+  %r11 = getelementptr i8, ptr %r8, i64 %r5
+  store i8 0, ptr %r11, !tbaa !6
+  ret ptr %r7
+}
+
+define internal fastcc noundef dereferenceable_or_null(8) align 8 ptr @std.str.intToStr(i64 noundef %arg0) nounwind {
+entry:
+  %r3 = alloca [24 x i8], align 1
+  %r1 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4, !tbaa !8
+  %r2 = icmp ne i32 %r1, 0
+  br i1 %r2, label %gc.sp.slow.1, label %gc.sp.cont.2, !prof !10
+
+gc.sp.slow.1:
+  call void @gc_safepoint_slow()
+  br label %gc.sp.cont.2
+
+gc.sp.cont.2:
+  %r4 = getelementptr inbounds [24 x i8], ptr %r3, i64 0, i64 24
+  %r5 = call fastcc i64 @__sdr_fmt_i64_tail(i64 %arg0, ptr %r4), !range !20
+  %r6 = add i64 %r5, 9
+  %r7 = call ptr @gc_alloc_atomic_uninit(i64 %r6)
+  store i64 %r5, ptr %r7, !invariant.group !0, !tbaa !4
+  %r8 = getelementptr i8, ptr %r7, i64 8
+  %r9 = sub i64 0, %r5
+  %r10 = getelementptr inbounds i8, ptr %r4, i64 %r9
+  call void @llvm.memcpy.p0.p0.i64(ptr %r8, ptr %r10, i64 %r5, i1 false)
+  %r11 = getelementptr i8, ptr %r8, i64 %r5
+  store i8 0, ptr %r11, !tbaa !6
+  ret ptr %r7
+}
+
+define internal fastcc noundef i1 @std.str.isAlpha(i8 noundef %arg0) nounwind willreturn memory(none) {
+entry:
+  %r1 = zext i8 %arg0 to i64
+  %r2 = icmp sge i64 %r1, 65
+  br i1 %r2, label %and.rhs.1, label %and.end.2
+
+and.rhs.1:
+  %r3 = icmp sle i64 %r1, 90
+  br label %and.end.2
+
+and.end.2:
+  %r4 = phi i1 [ false, %entry ], [ %r3, %and.rhs.1 ]
+  br i1 %r4, label %or.end.4, label %or.rhs.3
+
+or.rhs.3:
+  %r5 = icmp sge i64 %r1, 97
+  br i1 %r5, label %and.rhs.5, label %and.end.6
+
+or.end.4:
+  %r8 = phi i1 [ true, %and.end.2 ], [ %r7, %and.end.6 ]
+  ret i1 %r8
+
+and.rhs.5:
+  %r6 = icmp sle i64 %r1, 122
+  br label %and.end.6
+
+and.end.6:
+  %r7 = phi i1 [ false, %or.rhs.3 ], [ %r6, %and.rhs.5 ]
+  br label %or.end.4
+}
+
+define internal fastcc noundef i1 @std.str.isAlphaByte(i64 noundef %arg0) nounwind willreturn memory(none) {
+entry:
+  %r1 = icmp sge i64 %arg0, 65
+  br i1 %r1, label %and.rhs.1, label %and.end.2
+
+and.rhs.1:
+  %r2 = icmp sle i64 %arg0, 90
+  br label %and.end.2
+
+and.end.2:
+  %r3 = phi i1 [ false, %entry ], [ %r2, %and.rhs.1 ]
+  br i1 %r3, label %or.end.4, label %or.rhs.3
+
+or.rhs.3:
+  %r4 = icmp sge i64 %arg0, 97
+  br i1 %r4, label %and.rhs.5, label %and.end.6
+
+or.end.4:
+  %r7 = phi i1 [ true, %and.end.2 ], [ %r6, %and.end.6 ]
+  ret i1 %r7
+
+and.rhs.5:
+  %r5 = icmp sle i64 %arg0, 122
+  br label %and.end.6
+
+and.end.6:
+  %r6 = phi i1 [ false, %or.rhs.3 ], [ %r5, %and.rhs.5 ]
+  br label %or.end.4
+}
+
+define internal fastcc noundef i1 @std.str.isAlphaNumByte(i64 noundef %arg0) nounwind willreturn memory(none) {
+entry:
+  %r1 = icmp sge i64 %arg0, 65
+  br i1 %r1, label %and.rhs.1, label %and.end.2
+
+and.rhs.1:
+  %r2 = icmp sle i64 %arg0, 90
+  br label %and.end.2
+
+and.end.2:
+  %r3 = phi i1 [ false, %entry ], [ %r2, %and.rhs.1 ]
+  br i1 %r3, label %or.end.4, label %or.rhs.3
+
+or.rhs.3:
+  %r4 = icmp sge i64 %arg0, 97
+  br i1 %r4, label %and.rhs.5, label %and.end.6
+
+or.end.4:
+  %r7 = phi i1 [ true, %and.end.2 ], [ %r6, %and.end.6 ]
+  br i1 %r7, label %or.end.8, label %or.rhs.7
+
+and.rhs.5:
+  %r5 = icmp sle i64 %arg0, 122
+  br label %and.end.6
+
+and.end.6:
+  %r6 = phi i1 [ false, %or.rhs.3 ], [ %r5, %and.rhs.5 ]
+  br label %or.end.4
+
+or.rhs.7:
+  %r8 = icmp sge i64 %arg0, 48
+  br i1 %r8, label %and.rhs.9, label %and.end.10
+
+or.end.8:
+  %r11 = phi i1 [ true, %or.end.4 ], [ %r10, %and.end.10 ]
+  ret i1 %r11
+
+and.rhs.9:
+  %r9 = icmp sle i64 %arg0, 57
+  br label %and.end.10
+
+and.end.10:
+  %r10 = phi i1 [ false, %or.rhs.7 ], [ %r9, %and.rhs.9 ]
+  br label %or.end.8
+}
+
+define internal fastcc noundef i1 @std.str.isDigit(i8 noundef %arg0) nounwind willreturn memory(none) {
+entry:
+  %r1 = zext i8 %arg0 to i64
+  %r2 = icmp sge i64 %r1, 48
+  br i1 %r2, label %and.rhs.1, label %and.end.2
+
+and.rhs.1:
+  %r3 = icmp sle i64 %r1, 57
+  br label %and.end.2
+
+and.end.2:
+  %r4 = phi i1 [ false, %entry ], [ %r3, %and.rhs.1 ]
+  ret i1 %r4
+}
+
+define internal fastcc noundef i1 @std.str.isDigitByte(i64 noundef %arg0) nounwind willreturn memory(none) {
+entry:
+  %r1 = icmp sge i64 %arg0, 48
+  br i1 %r1, label %and.rhs.1, label %and.end.2
+
+and.rhs.1:
+  %r2 = icmp sle i64 %arg0, 57
+  br label %and.end.2
+
+and.end.2:
+  %r3 = phi i1 [ false, %entry ], [ %r2, %and.rhs.1 ]
+  ret i1 %r3
+}
+
+define internal fastcc noundef i1 @std.str.isIdentContByte(i64 noundef %arg0) nounwind willreturn memory(none) {
+entry:
+  %r1 = icmp sge i64 %arg0, 65
+  br i1 %r1, label %and.rhs.1, label %and.end.2
+
+and.rhs.1:
+  %r2 = icmp sle i64 %arg0, 90
+  br label %and.end.2
+
+and.end.2:
+  %r3 = phi i1 [ false, %entry ], [ %r2, %and.rhs.1 ]
+  br i1 %r3, label %or.end.4, label %or.rhs.3
+
+or.rhs.3:
+  %r4 = icmp sge i64 %arg0, 97
+  br i1 %r4, label %and.rhs.5, label %and.end.6
+
+or.end.4:
+  %r7 = phi i1 [ true, %and.end.2 ], [ %r6, %and.end.6 ]
+  br i1 %r7, label %or.end.8, label %or.rhs.7
+
+and.rhs.5:
+  %r5 = icmp sle i64 %arg0, 122
+  br label %and.end.6
+
+and.end.6:
+  %r6 = phi i1 [ false, %or.rhs.3 ], [ %r5, %and.rhs.5 ]
+  br label %or.end.4
+
+or.rhs.7:
+  %r8 = icmp sge i64 %arg0, 48
+  br i1 %r8, label %and.rhs.9, label %and.end.10
+
+or.end.8:
+  %r11 = phi i1 [ true, %or.end.4 ], [ %r10, %and.end.10 ]
+  br i1 %r11, label %or.end.12, label %or.rhs.11
+
+and.rhs.9:
+  %r9 = icmp sle i64 %arg0, 57
+  br label %and.end.10
+
+and.end.10:
+  %r10 = phi i1 [ false, %or.rhs.7 ], [ %r9, %and.rhs.9 ]
+  br label %or.end.8
+
+or.rhs.11:
+  %r12 = icmp eq i64 %arg0, 95
+  br label %or.end.12
+
+or.end.12:
+  %r13 = phi i1 [ true, %or.end.8 ], [ %r12, %or.rhs.11 ]
+  ret i1 %r13
+}
+
+define internal fastcc noundef i1 @std.str.isIdentStartByte(i64 noundef %arg0) nounwind willreturn memory(none) {
+entry:
+  %r1 = icmp sge i64 %arg0, 65
+  br i1 %r1, label %and.rhs.1, label %and.end.2
+
+and.rhs.1:
+  %r2 = icmp sle i64 %arg0, 90
+  br label %and.end.2
+
+and.end.2:
+  %r3 = phi i1 [ false, %entry ], [ %r2, %and.rhs.1 ]
+  br i1 %r3, label %or.end.4, label %or.rhs.3
+
+or.rhs.3:
+  %r4 = icmp sge i64 %arg0, 97
+  br i1 %r4, label %and.rhs.5, label %and.end.6
+
+or.end.4:
+  %r7 = phi i1 [ true, %and.end.2 ], [ %r6, %and.end.6 ]
+  br i1 %r7, label %or.end.8, label %or.rhs.7
+
+and.rhs.5:
+  %r5 = icmp sle i64 %arg0, 122
+  br label %and.end.6
+
+and.end.6:
+  %r6 = phi i1 [ false, %or.rhs.3 ], [ %r5, %and.rhs.5 ]
+  br label %or.end.4
+
+or.rhs.7:
+  %r8 = icmp eq i64 %arg0, 95
+  br label %or.end.8
+
+or.end.8:
+  %r9 = phi i1 [ true, %or.end.4 ], [ %r8, %or.rhs.7 ]
+  ret i1 %r9
+}
+
+define internal fastcc noundef i1 @std.str.isLowerByte(i64 noundef %arg0) nounwind willreturn memory(none) {
+entry:
+  %r1 = icmp sge i64 %arg0, 97
+  br i1 %r1, label %and.rhs.1, label %and.end.2
+
+and.rhs.1:
+  %r2 = icmp sle i64 %arg0, 122
+  br label %and.end.2
+
+and.end.2:
+  %r3 = phi i1 [ false, %entry ], [ %r2, %and.rhs.1 ]
+  ret i1 %r3
+}
+
+define internal fastcc noundef i1 @std.str.isSpace(i8 noundef %arg0) nounwind willreturn memory(none) {
+entry:
+  %r1 = zext i8 %arg0 to i64
+  %r2 = icmp eq i64 %r1, 32
+  br i1 %r2, label %or.end.2, label %or.rhs.1
+
+or.rhs.1:
+  %r3 = icmp eq i64 %r1, 9
+  br label %or.end.2
+
+or.end.2:
+  %r4 = phi i1 [ true, %entry ], [ %r3, %or.rhs.1 ]
+  br i1 %r4, label %or.end.4, label %or.rhs.3
+
+or.rhs.3:
+  %r5 = icmp eq i64 %r1, 10
+  br label %or.end.4
+
+or.end.4:
+  %r6 = phi i1 [ true, %or.end.2 ], [ %r5, %or.rhs.3 ]
+  br i1 %r6, label %or.end.6, label %or.rhs.5
+
+or.rhs.5:
+  %r7 = icmp eq i64 %r1, 13
+  br label %or.end.6
+
+or.end.6:
+  %r8 = phi i1 [ true, %or.end.4 ], [ %r7, %or.rhs.5 ]
+  ret i1 %r8
+}
+
+define internal fastcc noundef i1 @std.str.isSpaceByte(i64 noundef %arg0) nounwind willreturn memory(none) {
+entry:
+  %r1 = icmp eq i64 %arg0, 32
+  br i1 %r1, label %or.end.2, label %or.rhs.1
+
+or.rhs.1:
+  %r2 = icmp eq i64 %arg0, 9
+  br label %or.end.2
+
+or.end.2:
+  %r3 = phi i1 [ true, %entry ], [ %r2, %or.rhs.1 ]
+  br i1 %r3, label %or.end.4, label %or.rhs.3
+
+or.rhs.3:
+  %r4 = icmp eq i64 %arg0, 10
+  br label %or.end.4
+
+or.end.4:
+  %r5 = phi i1 [ true, %or.end.2 ], [ %r4, %or.rhs.3 ]
+  br i1 %r5, label %or.end.6, label %or.rhs.5
+
+or.rhs.5:
+  %r6 = icmp eq i64 %arg0, 13
+  br label %or.end.6
+
+or.end.6:
+  %r7 = phi i1 [ true, %or.end.4 ], [ %r6, %or.rhs.5 ]
+  ret i1 %r7
+}
+
+define internal fastcc noundef i1 @std.str.isUpperByte(i64 noundef %arg0) nounwind willreturn memory(none) {
+entry:
+  %r1 = icmp sge i64 %arg0, 65
+  br i1 %r1, label %and.rhs.1, label %and.end.2
+
+and.rhs.1:
+  %r2 = icmp sle i64 %arg0, 90
+  br label %and.end.2
+
+and.end.2:
+  %r3 = phi i1 [ false, %entry ], [ %r2, %and.rhs.1 ]
+  ret i1 %r3
+}
+
+define internal fastcc noundef { i32, double, ptr } @std.str.parseFloat(ptr noundef dereferenceable_or_null(8) align 8 readonly %arg0) nounwind {
+entry:
+  %r8 = alloca i64, align 8
+  %r17 = alloca i64, align 8
+  %r37 = alloca i64, align 8
+  %r116 = alloca i64, align 8
+  %r1 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4, !tbaa !8
+  %r2 = icmp ne i32 %r1, 0
+  br i1 %r2, label %gc.sp.slow.1, label %gc.sp.cont.2, !prof !10
+
+gc.sp.slow.1:
+  call void @gc_safepoint_slow()
+  br label %gc.sp.cont.2
+
+gc.sp.cont.2:
+  %r3 = call fastcc ptr @std.str.strTrim(ptr %arg0)
+  %r4 = load i64, ptr %r3, !invariant.group !0, !tbaa !4, !range !9
+  %r5 = icmp eq i64 %r4, 0
+  br i1 %r5, label %if.then.3, label %if.else.4
+
+if.then.3:
+  %r6 = insertvalue { i32, double, ptr } zeroinitializer, i32 1, 0
+  %r7 = insertvalue { i32, double, ptr } %r6, ptr @.str.16, 2
+  br label %if.cont.89
+
+if.else.4:
+  store i64 0, ptr %r8, !tbaa !19
+  %r9 = add i64 0, 8
+  %r10 = getelementptr i8, ptr %r3, i64 %r9
+  %r11 = load i8, ptr %r10, !tbaa !6
+  %r12 = zext i8 %r11 to i64
+  %r13 = icmp eq i64 %r12, 45
+  br i1 %r13, label %or.end.6, label %or.rhs.5
+
+or.rhs.5:
+  %r14 = icmp eq i64 %r12, 43
+  br label %or.end.6
+
+or.end.6:
+  %r15 = phi i1 [ true, %if.else.4 ], [ %r14, %or.rhs.5 ]
+  br i1 %r15, label %if.then.7, label %if.cont.9
+
+if.then.7:
+  store i64 1, ptr %r8, !tbaa !19
+  br label %if.cont.9
+
+if.cont.9:
+  %r16 = phi i8 [ 0, %if.then.7 ], [ 0, %or.end.6 ]
+  store i64 0, ptr %r17, !tbaa !19
+  br label %while.cond.10
+
+while.cond.10:
+  %r18 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4, !tbaa !8
+  %r19 = icmp ne i32 %r18, 0
+  br i1 %r19, label %gc.sp.slow.13, label %gc.sp.cont.14, !prof !10
+
+while.body.11:
+  %r33 = load i64, ptr %r17, !tbaa !19
+  %r34 = add i64 %r33, 1
+  store i64 %r34, ptr %r17, !tbaa !19
+  %r35 = load i64, ptr %r8, !tbaa !19
+  %r36 = add i64 %r35, 1
+  store i64 %r36, ptr %r8, !tbaa !19
+  br label %while.cond.10
+
+while.end.12:
+  store i64 0, ptr %r37, !tbaa !19
+  %r38 = load i64, ptr %r8, !tbaa !19
+  %r39 = icmp slt i64 %r38, %r4
+  br i1 %r39, label %and.rhs.21, label %and.end.22
+
+gc.sp.slow.13:
+  call void @gc_safepoint_slow()
+  br label %gc.sp.cont.14
+
+gc.sp.cont.14:
+  %r20 = load i64, ptr %r8, !tbaa !19
+  %r21 = icmp slt i64 %r20, %r4
+  br i1 %r21, label %and.rhs.15, label %and.end.16
+
+and.rhs.15:
+  %r22 = load i64, ptr %r8, !tbaa !19
+  %r23 = load i64, ptr %r3, !invariant.group !0, !tbaa !4, !range !9
+  %r24 = icmp uge i64 %r22, %r23
+  br i1 %r24, label %str.oob_trap.17, label %str.ok.18, !prof !10
+
+and.end.16:
+  %r32 = phi i1 [ false, %gc.sp.cont.14 ], [ %r31, %and.end.20 ]
+  br i1 %r32, label %while.body.11, label %while.end.12
+
+str.oob_trap.17:
+  call void @sdr_bounds_fail64(i64 %r22, i64 %r23)
+  unreachable
+
+str.ok.18:
+  %r25 = add i64 %r22, 8
+  %r26 = getelementptr i8, ptr %r3, i64 %r25
+  %r27 = load i8, ptr %r26, !tbaa !6
+  %r28 = zext i8 %r27 to i64
+  %r29 = icmp sge i64 %r28, 48
+  br i1 %r29, label %and.rhs.19, label %and.end.20
+
+and.rhs.19:
+  %r30 = icmp sle i64 %r28, 57
+  br label %and.end.20
+
+and.end.20:
+  %r31 = phi i1 [ false, %str.ok.18 ], [ %r30, %and.rhs.19 ]
+  br label %and.end.16
+
+and.rhs.21:
+  %r40 = load i64, ptr %r8, !tbaa !19
+  %r41 = load i64, ptr %r3, !invariant.group !0, !tbaa !4, !range !9
+  %r42 = icmp uge i64 %r40, %r41
+  br i1 %r42, label %str.oob_trap.23, label %str.ok.24, !prof !10
+
+and.end.22:
+  %r48 = phi i1 [ false, %while.end.12 ], [ %r47, %str.ok.24 ]
+  br i1 %r48, label %if.then.25, label %if.cont.38
+
+str.oob_trap.23:
+  call void @sdr_bounds_fail64(i64 %r40, i64 %r41)
+  unreachable
+
+str.ok.24:
+  %r43 = add i64 %r40, 8
+  %r44 = getelementptr i8, ptr %r3, i64 %r43
+  %r45 = load i8, ptr %r44, !tbaa !6
+  %r46 = zext i8 %r45 to i64
+  %r47 = icmp eq i64 %r46, 46
+  br label %and.end.22
+
+if.then.25:
+  %r49 = load i64, ptr %r8, !tbaa !19
+  %r50 = add i64 %r49, 1
+  store i64 %r50, ptr %r8, !tbaa !19
+  br label %while.cond.26
+
+while.cond.26:
+  %r51 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4, !tbaa !8
+  %r52 = icmp ne i32 %r51, 0
+  br i1 %r52, label %gc.sp.slow.29, label %gc.sp.cont.30, !prof !10
+
+while.body.27:
+  %r66 = load i64, ptr %r37, !tbaa !19
+  %r67 = add i64 %r66, 1
+  store i64 %r67, ptr %r37, !tbaa !19
+  %r68 = load i64, ptr %r8, !tbaa !19
+  %r69 = add i64 %r68, 1
+  store i64 %r69, ptr %r8, !tbaa !19
+  br label %while.cond.26
+
+while.end.28:
+  br label %if.cont.38
+
+gc.sp.slow.29:
+  call void @gc_safepoint_slow()
+  br label %gc.sp.cont.30
+
+gc.sp.cont.30:
+  %r53 = load i64, ptr %r8, !tbaa !19
+  %r54 = icmp slt i64 %r53, %r4
+  br i1 %r54, label %and.rhs.31, label %and.end.32
+
+and.rhs.31:
+  %r55 = load i64, ptr %r8, !tbaa !19
+  %r56 = load i64, ptr %r3, !invariant.group !0, !tbaa !4, !range !9
+  %r57 = icmp uge i64 %r55, %r56
+  br i1 %r57, label %str.oob_trap.33, label %str.ok.34, !prof !10
+
+and.end.32:
+  %r65 = phi i1 [ false, %gc.sp.cont.30 ], [ %r64, %and.end.36 ]
+  br i1 %r65, label %while.body.27, label %while.end.28
+
+str.oob_trap.33:
+  call void @sdr_bounds_fail64(i64 %r55, i64 %r56)
+  unreachable
+
+str.ok.34:
+  %r58 = add i64 %r55, 8
+  %r59 = getelementptr i8, ptr %r3, i64 %r58
+  %r60 = load i8, ptr %r59, !tbaa !6
+  %r61 = zext i8 %r60 to i64
+  %r62 = icmp sge i64 %r61, 48
+  br i1 %r62, label %and.rhs.35, label %and.end.36
+
+and.rhs.35:
+  %r63 = icmp sle i64 %r61, 57
+  br label %and.end.36
+
+and.end.36:
+  %r64 = phi i1 [ false, %str.ok.34 ], [ %r63, %and.rhs.35 ]
+  br label %and.end.32
+
+if.cont.38:
+  %r70 = phi i1 [ true, %while.end.28 ], [ false, %and.end.22 ]
+  %r71 = load i64, ptr %r8, !tbaa !19
+  %r72 = icmp slt i64 %r71, %r4
+  br i1 %r72, label %and.rhs.39, label %and.end.40
+
+and.rhs.39:
+  %r73 = load i64, ptr %r8, !tbaa !19
+  %r74 = load i64, ptr %r3, !invariant.group !0, !tbaa !4, !range !9
+  %r75 = icmp uge i64 %r73, %r74
+  br i1 %r75, label %str.oob_trap.41, label %str.ok.42, !prof !10
+
+and.end.40:
+  %r90 = phi i1 [ false, %if.cont.38 ], [ %r89, %or.end.44 ]
+  br i1 %r90, label %if.then.47, label %if.cont.71
+
+str.oob_trap.41:
+  call void @sdr_bounds_fail64(i64 %r73, i64 %r74)
+  unreachable
+
+str.ok.42:
+  %r76 = add i64 %r73, 8
+  %r77 = getelementptr i8, ptr %r3, i64 %r76
+  %r78 = load i8, ptr %r77, !tbaa !6
+  %r79 = zext i8 %r78 to i64
+  %r80 = icmp eq i64 %r79, 101
+  br i1 %r80, label %or.end.44, label %or.rhs.43
+
+or.rhs.43:
+  %r81 = load i64, ptr %r8, !tbaa !19
+  %r82 = load i64, ptr %r3, !invariant.group !0, !tbaa !4, !range !9
+  %r83 = icmp uge i64 %r81, %r82
+  br i1 %r83, label %str.oob_trap.45, label %str.ok.46, !prof !10
+
+or.end.44:
+  %r89 = phi i1 [ true, %str.ok.42 ], [ %r88, %str.ok.46 ]
+  br label %and.end.40
+
+str.oob_trap.45:
+  call void @sdr_bounds_fail64(i64 %r81, i64 %r82)
+  unreachable
+
+str.ok.46:
+  %r84 = add i64 %r81, 8
+  %r85 = getelementptr i8, ptr %r3, i64 %r84
+  %r86 = load i8, ptr %r85, !tbaa !6
+  %r87 = zext i8 %r86 to i64
+  %r88 = icmp eq i64 %r87, 69
+  br label %or.end.44
+
+if.then.47:
+  %r91 = load i64, ptr %r8, !tbaa !19
+  %r92 = add i64 %r91, 1
+  store i64 %r92, ptr %r8, !tbaa !19
+  %r93 = load i64, ptr %r8, !tbaa !19
+  %r94 = icmp slt i64 %r93, %r4
+  br i1 %r94, label %and.rhs.48, label %and.end.49
+
+and.rhs.48:
+  %r95 = load i64, ptr %r8, !tbaa !19
+  %r96 = load i64, ptr %r3, !invariant.group !0, !tbaa !4, !range !9
+  %r97 = icmp uge i64 %r95, %r96
+  br i1 %r97, label %str.oob_trap.50, label %str.ok.51, !prof !10
+
+and.end.49:
+  %r112 = phi i1 [ false, %if.then.47 ], [ %r111, %or.end.53 ]
+  br i1 %r112, label %if.then.56, label %if.cont.58
+
+str.oob_trap.50:
+  call void @sdr_bounds_fail64(i64 %r95, i64 %r96)
+  unreachable
+
+str.ok.51:
+  %r98 = add i64 %r95, 8
+  %r99 = getelementptr i8, ptr %r3, i64 %r98
+  %r100 = load i8, ptr %r99, !tbaa !6
+  %r101 = zext i8 %r100 to i64
+  %r102 = icmp eq i64 %r101, 45
+  br i1 %r102, label %or.end.53, label %or.rhs.52
+
+or.rhs.52:
+  %r103 = load i64, ptr %r8, !tbaa !19
+  %r104 = load i64, ptr %r3, !invariant.group !0, !tbaa !4, !range !9
+  %r105 = icmp uge i64 %r103, %r104
+  br i1 %r105, label %str.oob_trap.54, label %str.ok.55, !prof !10
+
+or.end.53:
+  %r111 = phi i1 [ true, %str.ok.51 ], [ %r110, %str.ok.55 ]
+  br label %and.end.49
+
+str.oob_trap.54:
+  call void @sdr_bounds_fail64(i64 %r103, i64 %r104)
+  unreachable
+
+str.ok.55:
+  %r106 = add i64 %r103, 8
+  %r107 = getelementptr i8, ptr %r3, i64 %r106
+  %r108 = load i8, ptr %r107, !tbaa !6
+  %r109 = zext i8 %r108 to i64
+  %r110 = icmp eq i64 %r109, 43
+  br label %or.end.53
+
+if.then.56:
+  %r113 = load i64, ptr %r8, !tbaa !19
+  %r114 = add i64 %r113, 1
+  store i64 %r114, ptr %r8, !tbaa !19
+  br label %if.cont.58
+
+if.cont.58:
+  %r115 = phi i8 [ 0, %if.then.56 ], [ 0, %and.end.49 ]
+  store i64 0, ptr %r116, !tbaa !19
+  br label %while.cond.59
+
+while.cond.59:
+  %r117 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4, !tbaa !8
+  %r118 = icmp ne i32 %r117, 0
+  br i1 %r118, label %gc.sp.slow.62, label %gc.sp.cont.63, !prof !10
+
+while.body.60:
+  %r132 = load i64, ptr %r116, !tbaa !19
+  %r133 = add i64 %r132, 1
+  store i64 %r133, ptr %r116, !tbaa !19
+  %r134 = load i64, ptr %r8, !tbaa !19
+  %r135 = add i64 %r134, 1
+  store i64 %r135, ptr %r8, !tbaa !19
+  br label %while.cond.59
+
+while.end.61:
+  %r136 = load i64, ptr %r116, !tbaa !19
+  %r137 = icmp sgt i64 %r136, 0
+  br label %if.cont.71
+
+gc.sp.slow.62:
+  call void @gc_safepoint_slow()
+  br label %gc.sp.cont.63
+
+gc.sp.cont.63:
+  %r119 = load i64, ptr %r8, !tbaa !19
+  %r120 = icmp slt i64 %r119, %r4
+  br i1 %r120, label %and.rhs.64, label %and.end.65
+
+and.rhs.64:
+  %r121 = load i64, ptr %r8, !tbaa !19
+  %r122 = load i64, ptr %r3, !invariant.group !0, !tbaa !4, !range !9
+  %r123 = icmp uge i64 %r121, %r122
+  br i1 %r123, label %str.oob_trap.66, label %str.ok.67, !prof !10
+
+and.end.65:
+  %r131 = phi i1 [ false, %gc.sp.cont.63 ], [ %r130, %and.end.69 ]
+  br i1 %r131, label %while.body.60, label %while.end.61
+
+str.oob_trap.66:
+  call void @sdr_bounds_fail64(i64 %r121, i64 %r122)
+  unreachable
+
+str.ok.67:
+  %r124 = add i64 %r121, 8
+  %r125 = getelementptr i8, ptr %r3, i64 %r124
+  %r126 = load i8, ptr %r125, !tbaa !6
+  %r127 = zext i8 %r126 to i64
+  %r128 = icmp sge i64 %r127, 48
+  br i1 %r128, label %and.rhs.68, label %and.end.69
+
+and.rhs.68:
+  %r129 = icmp sle i64 %r127, 57
+  br label %and.end.69
+
+and.end.69:
+  %r130 = phi i1 [ false, %str.ok.67 ], [ %r129, %and.rhs.68 ]
+  br label %and.end.65
+
+if.cont.71:
+  %r138 = phi i1 [ %r137, %while.end.61 ], [ true, %and.end.40 ]
+  %r139 = load i64, ptr %r8, !tbaa !19
+  %r140 = icmp eq i64 %r139, %r4
+  br i1 %r140, label %and.rhs.72, label %and.end.73
+
+and.rhs.72:
+  %r141 = load i64, ptr %r17, !tbaa !19
+  %r142 = icmp sgt i64 %r141, 0
+  br i1 %r142, label %or.end.75, label %or.rhs.74
+
+and.end.73:
+  %r147 = phi i1 [ false, %if.cont.71 ], [ %r146, %or.end.75 ]
+  br i1 %r147, label %and.rhs.78, label %and.end.79
+
+or.rhs.74:
+  br i1 %r70, label %and.rhs.76, label %and.end.77
+
+or.end.75:
+  %r146 = phi i1 [ true, %and.rhs.72 ], [ %r145, %and.end.77 ]
+  br label %and.end.73
+
+and.rhs.76:
+  %r143 = load i64, ptr %r37, !tbaa !19
+  %r144 = icmp sgt i64 %r143, 0
+  br label %and.end.77
+
+and.end.77:
+  %r145 = phi i1 [ false, %or.rhs.74 ], [ %r144, %and.rhs.76 ]
+  br label %or.end.75
+
+and.rhs.78:
+  %r148 = xor i1 %r70, true
+  br i1 %r148, label %or.end.81, label %or.rhs.80
+
+and.end.79:
+  %r155 = phi i1 [ false, %and.end.73 ], [ %r154, %or.end.83 ]
+  br i1 %r155, label %and.rhs.84, label %and.end.85
+
+or.rhs.80:
+  %r149 = load i64, ptr %r37, !tbaa !19
+  %r150 = icmp sgt i64 %r149, 0
+  br label %or.end.81
+
+or.end.81:
+  %r151 = phi i1 [ true, %and.rhs.78 ], [ %r150, %or.rhs.80 ]
+  br i1 %r151, label %or.end.83, label %or.rhs.82
+
+or.rhs.82:
+  %r152 = load i64, ptr %r17, !tbaa !19
+  %r153 = icmp sgt i64 %r152, 0
+  br label %or.end.83
+
+or.end.83:
+  %r154 = phi i1 [ true, %or.end.81 ], [ %r153, %or.rhs.82 ]
+  br label %and.end.79
+
+and.rhs.84:
+  br label %and.end.85
+
+and.end.85:
+  %r156 = phi i1 [ false, %and.end.79 ], [ %r138, %and.rhs.84 ]
+  br i1 %r156, label %if.then.86, label %if.else.87
+
+if.then.86:
+  %r157 = getelementptr i8, ptr %r3, i64 8
+  %r158 = call double @strtod(ptr %r157, ptr null)
+  %r159 = insertvalue { i32, double, ptr } zeroinitializer, double %r158, 1
+  br label %if.cont.88
+
+if.else.87:
+  %r160 = load i64, ptr %arg0, !invariant.group !0, !tbaa !4, !range !9
+  %r161 = add i64 %r160, 15
+  %r162 = add i64 %r161, 9
+  %r163 = call ptr @gc_alloc_atomic_uninit(i64 %r162)
+  store i64 %r161, ptr %r163, !invariant.group !0, !tbaa !4
+  %r164 = getelementptr i8, ptr %r163, i64 8
+  call void @llvm.memcpy.p0.p0.i64(ptr %r164, ptr getelementptr inbounds (i8, ptr @.str.17, i64 8), i64 15, i1 false)
+  %r165 = getelementptr i8, ptr %r163, i64 23
+  %r166 = getelementptr i8, ptr %arg0, i64 8
+  call void @llvm.memcpy.p0.p0.i64(ptr %r165, ptr %r166, i64 %r160, i1 false)
+  %r167 = getelementptr i8, ptr %r165, i64 %r160
+  store i8 0, ptr %r167, !tbaa !6
+  %r168 = insertvalue { i32, double, ptr } zeroinitializer, i32 1, 0
+  %r169 = insertvalue { i32, double, ptr } %r168, ptr %r163, 2
+  br label %if.cont.88
+
+if.cont.88:
+  %r170 = phi { i32, double, ptr } [ %r159, %if.then.86 ], [ %r169, %if.else.87 ]
+  br label %if.cont.89
+
+if.cont.89:
+  %r171 = phi { i32, double, ptr } [ %r7, %if.then.3 ], [ %r170, %if.cont.88 ]
+  ret { i32, double, ptr } %r171
+}
+
+define internal fastcc noundef { i32, i64, ptr } @std.str.parseInt(ptr noundef dereferenceable_or_null(8) align 8 readonly %arg0) nounwind {
+entry:
+  %r27 = alloca i64, align 8
+  %r28 = alloca i64, align 8
+  %r29 = alloca i1, align 8
+  %r30 = alloca i1, align 8
+  %r1 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4, !tbaa !8
+  %r2 = icmp ne i32 %r1, 0
+  br i1 %r2, label %gc.sp.slow.1, label %gc.sp.cont.2, !prof !10
+
+gc.sp.slow.1:
+  call void @gc_safepoint_slow()
+  br label %gc.sp.cont.2
+
+gc.sp.cont.2:
+  %r3 = call fastcc ptr @std.str.strTrim(ptr %arg0)
+  %r4 = load i64, ptr %r3, !invariant.group !0, !tbaa !4, !range !9
+  %r5 = icmp eq i64 %r4, 0
+  br i1 %r5, label %if.then.3, label %if.else.4
+
+if.then.3:
+  %r6 = insertvalue { i32, i64, ptr } zeroinitializer, i32 1, 0
+  %r7 = insertvalue { i32, i64, ptr } %r6, ptr @.str.18, 2
+  br label %if.cont.57
+
+if.else.4:
+  %r8 = add i64 0, 8
+  %r9 = getelementptr i8, ptr %r3, i64 %r8
+  %r10 = load i8, ptr %r9, !tbaa !6
+  %r11 = zext i8 %r10 to i64
+  %r12 = icmp eq i64 %r11, 45
+  br i1 %r12, label %or.end.6, label %or.rhs.5
+
+or.rhs.5:
+  %r13 = icmp eq i64 %r11, 43
+  br label %or.end.6
+
+or.end.6:
+  %r14 = phi i1 [ true, %if.else.4 ], [ %r13, %or.rhs.5 ]
+  %r15 = select i1 %r14, i64 1, i64 0
+  %r16 = icmp sge i64 %r15, %r4
+  br i1 %r16, label %if.then.9, label %if.else.10
+
+if.then.9:
+  %r17 = load i64, ptr %arg0, !invariant.group !0, !tbaa !4, !range !9
+  %r18 = add i64 %r17, 17
+  %r19 = add i64 %r18, 9
+  %r20 = call ptr @gc_alloc_atomic_uninit(i64 %r19)
+  store i64 %r18, ptr %r20, !invariant.group !0, !tbaa !4
+  %r21 = getelementptr i8, ptr %r20, i64 8
+  call void @llvm.memcpy.p0.p0.i64(ptr %r21, ptr getelementptr inbounds (i8, ptr @.str.19, i64 8), i64 17, i1 false)
+  %r22 = getelementptr i8, ptr %r20, i64 25
+  %r23 = getelementptr i8, ptr %arg0, i64 8
+  call void @llvm.memcpy.p0.p0.i64(ptr %r22, ptr %r23, i64 %r17, i1 false)
+  %r24 = getelementptr i8, ptr %r22, i64 %r17
+  store i8 0, ptr %r24, !tbaa !6
+  %r25 = insertvalue { i32, i64, ptr } zeroinitializer, i32 1, 0
+  %r26 = insertvalue { i32, i64, ptr } %r25, ptr %r20, 2
+  br label %if.cont.56
+
+if.else.10:
+  store i64 0, ptr %r27, !tbaa !19
+  store i64 %r15, ptr %r28, !tbaa !19
+  store i1 false, ptr %r29, !tbaa !19
+  store i1 false, ptr %r30, !tbaa !19
+  %r31 = icmp eq i64 10, 0
+  br i1 %r31, label %div.zero.11, label %div.nonzero.12, !prof !10
+
+div.zero.11:
+  call void @sdr_div_zero_fail()
+  unreachable
+
+div.nonzero.12:
+  %r32 = icmp eq i64 9223372036854775807, -9223372036854775808
+  %r33 = icmp eq i64 10, -1
+  %r34 = and i1 %r32, %r33
+  br i1 %r34, label %div.ov.13, label %div.normal.14, !prof !10
+
+div.ov.13:
+  br label %div.done.15
+
+div.normal.14:
+  %r35 = sdiv i64 9223372036854775807, 10
+  br label %div.done.15
+
+div.done.15:
+  %r36 = phi i64 [ -9223372036854775808, %div.ov.13 ], [ %r35, %div.normal.14 ]
+  %r37 = sub i64 0, %r36
   br label %while.cond.16
 
+while.cond.16:
+  %r38 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4, !tbaa !8
+  %r39 = icmp ne i32 %r38, 0
+  br i1 %r39, label %gc.sp.slow.19, label %gc.sp.cont.20, !prof !10
+
+while.body.17:
+  %r45 = load i64, ptr %r28, !tbaa !19
+  %r46 = load i64, ptr %r3, !invariant.group !0, !tbaa !4, !range !9
+  %r47 = icmp uge i64 %r45, %r46
+  br i1 %r47, label %str.oob_trap.23, label %str.ok.24, !prof !10
+
 while.end.18:
-  %r76 = load ptr, ptr %r1
-  %r77 = load ptr, ptr %r6
-  %r78 = load i64, ptr %r77
-  %r79 = load ptr, ptr %r41
-  %r80 = load i64, ptr %r79
-  %r81 = load i64, ptr %r76
-  %r82 = icmp slt i64 %r78, 0
-  %r83 = icmp slt i64 %r80, %r78
-  %r84 = icmp sgt i64 %r80, %r81
-  %r85 = or i1 %r82, %r83
-  %r86 = or i1 %r85, %r84
-  br i1 %r86, label %sl.oob.31, label %sl.ok.32
+  %r81 = load i1, ptr %r29, !tbaa !19
+  br i1 %r81, label %if.then.50, label %if.else.51
 
 gc.sp.slow.19:
   call void @gc_safepoint_slow()
   br label %gc.sp.cont.20
 
 gc.sp.cont.20:
-  %r44 = load ptr, ptr %r41
-  %r45 = load i64, ptr %r44
-  %r46 = load ptr, ptr %r6
-  %r47 = load i64, ptr %r46
-  %r48 = icmp sgt i64 %r45, %r47
-  br i1 %r48, label %and.rhs.21, label %and.end.22
+  %r40 = load i64, ptr %r28, !tbaa !19
+  %r41 = icmp slt i64 %r40, %r4
+  br i1 %r41, label %and.rhs.21, label %and.end.22
 
 and.rhs.21:
-  %r49 = load ptr, ptr %r1
-  %r50 = load ptr, ptr %r41
-  %r51 = load i64, ptr %r50
-  %r52 = sub i64 %r51, 1
-  %r53 = load i64, ptr %r49
-  %r54 = icmp uge i64 %r52, %r53
-  br i1 %r54, label %str.oob_trap.23, label %str.ok.24
+  %r42 = load i1, ptr %r29, !tbaa !19
+  %r43 = xor i1 %r42, true
+  br label %and.end.22
 
 and.end.22:
-  %r71 = phi i1 [ false, %gc.sp.cont.20 ], [ %r70, %or.end.30 ]
-  br i1 %r71, label %while.body.17, label %while.end.18
+  %r44 = phi i1 [ false, %gc.sp.cont.20 ], [ %r43, %and.rhs.21 ]
+  br i1 %r44, label %while.body.17, label %while.end.18
 
 str.oob_trap.23:
-  call void @sdr_bounds_fail64(i64 %r52, i64 %r53)
+  call void @sdr_bounds_fail64(i64 %r45, i64 %r46)
   unreachable
 
 str.ok.24:
-  %r55 = add i64 %r52, 8
-  %r56 = getelementptr i8, ptr %r49, i64 %r55
-  %r57 = load i8, ptr %r56
-  %r58 = zext i8 %r57 to i64
-  store i64 %r58, ptr %r59
-  %r60 = load i64, ptr %r59
-  %r61 = icmp eq i64 %r60, 32
-  br i1 %r61, label %or.end.26, label %or.rhs.25
+  %r48 = add i64 %r45, 8
+  %r49 = getelementptr i8, ptr %r3, i64 %r48
+  %r50 = load i8, ptr %r49, !tbaa !6
+  %r51 = zext i8 %r50 to i64
+  %r52 = icmp sge i64 %r51, 48
+  br i1 %r52, label %and.rhs.25, label %and.end.26
 
-or.rhs.25:
-  %r62 = load i64, ptr %r59
-  %r63 = icmp eq i64 %r62, 9
-  br label %or.end.26
+and.rhs.25:
+  %r53 = icmp sle i64 %r51, 57
+  br label %and.end.26
 
-or.end.26:
-  %r64 = phi i1 [ true, %str.ok.24 ], [ %r63, %or.rhs.25 ]
-  br i1 %r64, label %or.end.28, label %or.rhs.27
+and.end.26:
+  %r54 = phi i1 [ false, %str.ok.24 ], [ %r53, %and.rhs.25 ]
+  %r55 = xor i1 %r54, true
+  br i1 %r55, label %if.then.27, label %if.else.28
 
-or.rhs.27:
-  %r65 = load i64, ptr %r59
-  %r66 = icmp eq i64 %r65, 10
-  br label %or.end.28
+if.then.27:
+  store i1 true, ptr %r29, !tbaa !19
+  br label %if.cont.49
 
-or.end.28:
-  %r67 = phi i1 [ true, %or.end.26 ], [ %r66, %or.rhs.27 ]
-  br i1 %r67, label %or.end.30, label %or.rhs.29
-
-or.rhs.29:
-  %r68 = load i64, ptr %r59
-  %r69 = icmp eq i64 %r68, 13
-  br label %or.end.30
-
-or.end.30:
-  %r70 = phi i1 [ true, %or.end.28 ], [ %r69, %or.rhs.29 ]
-  br label %and.end.22
-
-sl.oob.31:
-  call void @sdr_bounds_fail64(i64 %r80, i64 %r81)
-  unreachable
-
-sl.ok.32:
-  %r87 = sub i64 %r80, %r78
-  %r88 = add i64 %r87, 9
-  %r89 = call ptr @gc_alloc_atomic_uninit(i64 %r88)
-  store i64 %r87, ptr %r89
-  %r90 = getelementptr i8, ptr %r89, i64 8
-  %r91 = add i64 %r78, 8
-  %r92 = getelementptr i8, ptr %r76, i64 %r91
-  call void @llvm.memcpy.p0.p0.i64(ptr %r90, ptr %r92, i64 %r87, i1 false)
-  %r93 = getelementptr i8, ptr %r90, i64 %r87
-  store i8 0, ptr %r93
-  ret ptr %r89
-}
-
-define internal void @"$gs$borrow$0$std.buf.ensureExtra"({ ptr, ptr, ptr } %arg0, i64 %arg1, ptr %fvs) nounwind {
-entry:
-  %r1 = alloca { ptr, ptr, ptr }
-  %r2 = alloca i64
-  %r7 = alloca ptr
-  %r9 = alloca ptr
-  %r11 = alloca ptr
-  %r14 = alloca i64
-  %r17 = alloca i64
-  %r21 = alloca i64
-  %r29 = alloca i64
-  %r46 = alloca i64
-  %r57 = alloca i64
-  %r59 = alloca i64
-  %r60 = alloca ptr
-  %r67 = alloca i64
-  %r78 = alloca i64
-  %r81 = alloca ptr
-  store { ptr, ptr, ptr } %arg0, ptr %r1
-  store i64 %arg1, ptr %r2
-  %r3 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4
-  %r4 = icmp ne i32 %r3, 0
-  br i1 %r4, label %gc.sp.slow.1, label %gc.sp.cont.2
-
-gc.sp.slow.1:
-  call void @gc_safepoint_slow()
-  br label %gc.sp.cont.2
-
-gc.sp.cont.2:
-  %r5 = load { ptr, ptr, ptr }, ptr %r1
-  br label %match.test.5
-
-match.cont.3:
-  %r97 = phi i8 [ %r96, %if.cont.15 ]
-  ret void
-
-match.fail.4:
-  call void @sdr_match_fail()
-  unreachable
-
-match.test.5:
-  %r6 = extractvalue { ptr, ptr, ptr } %r5, 0
-  store ptr %r6, ptr %r7
-  %r8 = extractvalue { ptr, ptr, ptr } %r5, 1
-  store ptr %r8, ptr %r9
-  %r10 = extractvalue { ptr, ptr, ptr } %r5, 2
-  store ptr %r10, ptr %r11
-  %r12 = load ptr, ptr %r9
-  %r13 = load i64, ptr %r12
-  store i64 %r13, ptr %r14
-  %r15 = load ptr, ptr %r11
-  %r16 = load i64, ptr %r15
-  store i64 %r16, ptr %r17
-  %r18 = and i64 62, 63
-  %r19 = shl i64 1, %r18
-  %r20 = sub i64 %r19, 1
-  store i64 %r20, ptr %r21
-  %r22 = load i64, ptr %r21
-  %r23 = icmp eq i64 2, 0
-  br i1 %r23, label %div.zero.6, label %div.nonzero.7
-
-div.zero.6:
-  call void @sdr_div_zero_fail()
-  unreachable
-
-div.nonzero.7:
-  %r24 = icmp eq i64 %r22, -9223372036854775808
-  %r25 = icmp eq i64 2, -1
-  %r26 = and i1 %r24, %r25
-  br i1 %r26, label %div.ov.8, label %div.normal.9
-
-div.ov.8:
-  br label %div.done.10
-
-div.normal.9:
-  %r27 = sdiv i64 %r22, 2
-  br label %div.done.10
-
-div.done.10:
-  %r28 = phi i64 [ -9223372036854775808, %div.ov.8 ], [ %r27, %div.normal.9 ]
-  store i64 %r28, ptr %r29
-  %r30 = load i64, ptr %r2
-  %r31 = icmp slt i64 %r30, 0
-  br i1 %r31, label %or.end.12, label %or.rhs.11
-
-or.rhs.11:
-  %r32 = load i64, ptr %r2
-  %r33 = load i64, ptr %r21
-  %r34 = load i64, ptr %r14
-  %r35 = sub i64 %r33, %r34
-  %r36 = icmp sgt i64 %r32, %r35
-  br label %or.end.12
-
-or.end.12:
-  %r37 = phi i1 [ true, %div.done.10 ], [ %r36, %or.rhs.11 ]
-  br i1 %r37, label %if.then.13, label %if.else.14
-
-if.then.13:
-  call void @sdr_panic_len(ptr @.str.11)
-  unreachable
-
-if.else.14:
-  %r38 = load i64, ptr %r14
-  %r39 = load i64, ptr %r2
-  %r40 = add i64 %r38, %r39
-  %r41 = load i64, ptr %r17
-  %r42 = icmp sgt i64 %r40, %r41
-  br i1 %r42, label %if.then.17, label %if.else.18
-
-if.cont.15:
-  %r96 = phi i8 [ 0, %panic.after.16 ], [ %r95, %if.cont.19 ]
-  br label %match.cont.3
-
-panic.after.16:
-  br label %if.cont.15
-
-if.then.17:
-  %r43 = load i64, ptr %r14
-  %r44 = load i64, ptr %r2
-  %r45 = add i64 %r43, %r44
-  store i64 %r45, ptr %r46
-  %r47 = load i64, ptr %r17
-  %r48 = icmp slt i64 %r47, 32
-  br i1 %r48, label %if.then.20, label %if.else.21
-
-if.else.18:
-  br label %if.cont.19
-
-if.cont.19:
-  %r95 = phi i8 [ 0, %if.cont.34 ], [ 0, %if.else.18 ]
-  br label %if.cont.15
-
-if.then.20:
-  br label %if.cont.22
-
-if.else.21:
-  %r49 = load i64, ptr %r17
-  %r50 = load i64, ptr %r29
-  %r51 = icmp sge i64 %r49, %r50
-  br i1 %r51, label %if.then.23, label %if.else.24
-
-if.cont.22:
-  %r56 = phi i64 [ 32, %if.then.20 ], [ %r55, %if.cont.25 ]
-  store i64 %r56, ptr %r57
-  %r58 = load i64, ptr %r57
-  store i64 %r58, ptr %r59
-  store ptr %r59, ptr %r60
-  br label %while.cond.26
-
-if.then.23:
-  %r52 = load i64, ptr %r21
-  br label %if.cont.25
-
-if.else.24:
-  %r53 = load i64, ptr %r17
-  %r54 = mul i64 %r53, 2
-  br label %if.cont.25
-
-if.cont.25:
-  %r55 = phi i64 [ %r52, %if.then.23 ], [ %r54, %if.else.24 ]
-  br label %if.cont.22
-
-while.cond.26:
-  %r61 = load ptr, ptr %r60
-  %r62 = load i64, ptr %r61
-  %r63 = load i64, ptr %r46
-  %r64 = icmp slt i64 %r62, %r63
-  br i1 %r64, label %while.body.27, label %while.end.28
-
-while.body.27:
-  %r65 = load ptr, ptr %r60
-  %r66 = load i64, ptr %r65
-  store i64 %r66, ptr %r67
-  %r68 = load ptr, ptr %r60
-  %r69 = load i64, ptr %r67
-  %r70 = load i64, ptr %r29
-  %r71 = icmp sge i64 %r69, %r70
-  br i1 %r71, label %if.then.29, label %if.else.30
-
-while.end.28:
-  %r76 = load ptr, ptr %r60
-  %r77 = load i64, ptr %r76
-  store i64 %r77, ptr %r78
-  %r79 = load i64, ptr %r78
-  %r80 = call ptr @gc_alloc_atomic_uninit(i64 %r79)
-  store ptr %r80, ptr %r81
-  %r82 = load i64, ptr %r14
-  %r83 = icmp sgt i64 %r82, 0
-  br i1 %r83, label %if.then.32, label %if.else.33
+if.else.28:
+  %r56 = load i1, ptr %r30, !tbaa !19
+  %r57 = xor i1 %r56, true
+  br i1 %r57, label %if.then.29, label %if.cont.48
 
 if.then.29:
-  %r72 = load i64, ptr %r21
-  br label %if.cont.31
+  %r58 = sub i64 %r51, 48
+  %r59 = load i64, ptr %r27, !tbaa !19
+  br i1 %r12, label %if.then.30, label %if.else.38
 
-if.else.30:
-  %r73 = load i64, ptr %r67
-  %r74 = mul i64 %r73, 2
-  br label %if.cont.31
+if.then.30:
+  %r60 = icmp slt i64 %r59, %r37
+  br i1 %r60, label %or.end.32, label %or.rhs.31
 
-if.cont.31:
-  %r75 = phi i64 [ %r72, %if.then.29 ], [ %r74, %if.else.30 ]
-  store i64 %r75, ptr %r68
-  br label %while.cond.26
+or.rhs.31:
+  %r61 = icmp eq i64 %r59, %r37
+  br i1 %r61, label %and.rhs.33, label %and.end.34
 
-if.then.32:
-  %r84 = load ptr, ptr %r81
-  %r85 = load ptr, ptr %r7
-  %r86 = load ptr, ptr %r85
-  %r87 = load i64, ptr %r14
-  %r88 = getelementptr i8, ptr %r84, i64 0
-  %r89 = getelementptr i8, ptr %r86, i64 0
-  call void @llvm.memmove.p0.p0.i64(ptr %r88, ptr %r89, i64 %r87, i1 false)
-  br label %if.cont.34
+or.end.32:
+  %r64 = phi i1 [ true, %if.then.30 ], [ %r63, %and.end.34 ]
+  br i1 %r64, label %if.then.35, label %if.else.36
 
-if.else.33:
-  br label %if.cont.34
+and.rhs.33:
+  %r62 = icmp sgt i64 %r58, 8
+  br label %and.end.34
 
-if.cont.34:
-  %r90 = phi i8 [ 0, %if.then.32 ], [ 0, %if.else.33 ]
-  %r91 = load ptr, ptr %r7
-  %r92 = load ptr, ptr %r81
-  store ptr %r92, ptr %r91
-  %r93 = load ptr, ptr %r11
-  %r94 = load i64, ptr %r78
-  store i64 %r94, ptr %r93
-  br label %if.cont.19
+and.end.34:
+  %r63 = phi i1 [ false, %or.rhs.31 ], [ %r62, %and.rhs.33 ]
+  br label %or.end.32
+
+if.then.35:
+  store i1 true, ptr %r30, !tbaa !19
+  br label %if.cont.37
+
+if.else.36:
+  %r65 = mul i64 %r59, 10
+  %r66 = sub i64 %r65, %r58
+  store i64 %r66, ptr %r27, !tbaa !19
+  br label %if.cont.37
+
+if.cont.37:
+  %r67 = phi i8 [ 0, %if.then.35 ], [ 0, %if.else.36 ]
+  br label %if.cont.46
+
+if.else.38:
+  %r68 = icmp sgt i64 %r59, %r36
+  br i1 %r68, label %or.end.40, label %or.rhs.39
+
+or.rhs.39:
+  %r69 = icmp eq i64 %r59, %r36
+  br i1 %r69, label %and.rhs.41, label %and.end.42
+
+or.end.40:
+  %r72 = phi i1 [ true, %if.else.38 ], [ %r71, %and.end.42 ]
+  br i1 %r72, label %if.then.43, label %if.else.44
+
+and.rhs.41:
+  %r70 = icmp sgt i64 %r58, 7
+  br label %and.end.42
+
+and.end.42:
+  %r71 = phi i1 [ false, %or.rhs.39 ], [ %r70, %and.rhs.41 ]
+  br label %or.end.40
+
+if.then.43:
+  store i1 true, ptr %r30, !tbaa !19
+  br label %if.cont.45
+
+if.else.44:
+  %r73 = mul i64 %r59, 10
+  %r74 = add i64 %r73, %r58
+  store i64 %r74, ptr %r27, !tbaa !19
+  br label %if.cont.45
+
+if.cont.45:
+  %r75 = phi i8 [ 0, %if.then.43 ], [ 0, %if.else.44 ]
+  br label %if.cont.46
+
+if.cont.46:
+  %r76 = phi i8 [ %r67, %if.cont.37 ], [ %r75, %if.cont.45 ]
+  br label %if.cont.48
+
+if.cont.48:
+  %r77 = phi i8 [ %r76, %if.cont.46 ], [ 0, %if.else.28 ]
+  %r78 = load i64, ptr %r28, !tbaa !19
+  %r79 = add i64 %r78, 1
+  store i64 %r79, ptr %r28, !tbaa !19
+  br label %if.cont.49
+
+if.cont.49:
+  %r80 = phi i8 [ 0, %if.then.27 ], [ 0, %if.cont.48 ]
+  br label %while.cond.16
+
+if.then.50:
+  %r82 = load i64, ptr %arg0, !invariant.group !0, !tbaa !4, !range !9
+  %r83 = add i64 %r82, 17
+  %r84 = add i64 %r83, 9
+  %r85 = call ptr @gc_alloc_atomic_uninit(i64 %r84)
+  store i64 %r83, ptr %r85, !invariant.group !0, !tbaa !4
+  %r86 = getelementptr i8, ptr %r85, i64 8
+  call void @llvm.memcpy.p0.p0.i64(ptr %r86, ptr getelementptr inbounds (i8, ptr @.str.19, i64 8), i64 17, i1 false)
+  %r87 = getelementptr i8, ptr %r85, i64 25
+  %r88 = getelementptr i8, ptr %arg0, i64 8
+  call void @llvm.memcpy.p0.p0.i64(ptr %r87, ptr %r88, i64 %r82, i1 false)
+  %r89 = getelementptr i8, ptr %r87, i64 %r82
+  store i8 0, ptr %r89, !tbaa !6
+  %r90 = insertvalue { i32, i64, ptr } zeroinitializer, i32 1, 0
+  %r91 = insertvalue { i32, i64, ptr } %r90, ptr %r85, 2
+  br label %if.cont.55
+
+if.else.51:
+  %r92 = load i1, ptr %r30, !tbaa !19
+  br i1 %r92, label %if.then.52, label %if.else.53
+
+if.then.52:
+  %r93 = load i64, ptr %arg0, !invariant.group !0, !tbaa !4, !range !9
+  %r94 = add i64 %r93, 18
+  %r95 = add i64 %r94, 9
+  %r96 = call ptr @gc_alloc_atomic_uninit(i64 %r95)
+  store i64 %r94, ptr %r96, !invariant.group !0, !tbaa !4
+  %r97 = getelementptr i8, ptr %r96, i64 8
+  call void @llvm.memcpy.p0.p0.i64(ptr %r97, ptr getelementptr inbounds (i8, ptr @.str.20, i64 8), i64 18, i1 false)
+  %r98 = getelementptr i8, ptr %r96, i64 26
+  %r99 = getelementptr i8, ptr %arg0, i64 8
+  call void @llvm.memcpy.p0.p0.i64(ptr %r98, ptr %r99, i64 %r93, i1 false)
+  %r100 = getelementptr i8, ptr %r98, i64 %r93
+  store i8 0, ptr %r100, !tbaa !6
+  %r101 = insertvalue { i32, i64, ptr } zeroinitializer, i32 1, 0
+  %r102 = insertvalue { i32, i64, ptr } %r101, ptr %r96, 2
+  br label %if.cont.54
+
+if.else.53:
+  %r103 = load i64, ptr %r27, !tbaa !19
+  %r104 = insertvalue { i32, i64, ptr } zeroinitializer, i64 %r103, 1
+  br label %if.cont.54
+
+if.cont.54:
+  %r105 = phi { i32, i64, ptr } [ %r102, %if.then.52 ], [ %r104, %if.else.53 ]
+  br label %if.cont.55
+
+if.cont.55:
+  %r106 = phi { i32, i64, ptr } [ %r91, %if.then.50 ], [ %r105, %if.cont.54 ]
+  br label %if.cont.56
+
+if.cont.56:
+  %r107 = phi { i32, i64, ptr } [ %r26, %if.then.9 ], [ %r106, %if.cont.55 ]
+  br label %if.cont.57
+
+if.cont.57:
+  %r108 = phi { i32, i64, ptr } [ %r7, %if.then.3 ], [ %r107, %if.cont.56 ]
+  ret { i32, i64, ptr } %r108
 }
 
-define internal void @"$gs$borrow$0$std.buf.bufPushStr"({ ptr, ptr, ptr } %arg0, ptr %arg1, ptr %fvs) nounwind {
+define internal fastcc noundef { i32, i32, ptr } @std.str.parseInt32(ptr noundef dereferenceable_or_null(8) align 8 readonly %arg0) nounwind {
 entry:
-  %r1 = alloca { ptr, ptr, ptr }
-  %r2 = alloca ptr
-  %r7 = alloca i64
-  %r14 = alloca ptr
-  %r16 = alloca ptr
-  %r19 = alloca i64
-  store { ptr, ptr, ptr } %arg0, ptr %r1
-  store ptr %arg1, ptr %r2
-  %r3 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4
-  %r4 = icmp ne i32 %r3, 0
-  br i1 %r4, label %gc.sp.slow.1, label %gc.sp.cont.2
+  %r1 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4, !tbaa !8
+  %r2 = icmp ne i32 %r1, 0
+  br i1 %r2, label %gc.sp.slow.1, label %gc.sp.cont.2, !prof !10
 
 gc.sp.slow.1:
   call void @gc_safepoint_slow()
   br label %gc.sp.cont.2
 
 gc.sp.cont.2:
-  %r5 = load ptr, ptr %r2
-  %r6 = load i64, ptr %r5
-  store i64 %r6, ptr %r7
-  %r8 = load i64, ptr %r7
-  %r9 = icmp sgt i64 %r8, 0
-  br i1 %r9, label %if.then.3, label %if.else.4
+  %r3 = call fastcc { i32, i64, ptr } @std.str.parseInt(ptr %arg0)
+  %r4 = extractvalue { i32, i64, ptr } %r3, 0
+  switch i32 %r4, label %sw.arm.4 [ i32 1, label %sw.arm.3 ]
 
-if.then.3:
-  %r10 = load { ptr, ptr, ptr }, ptr %r1
-  %r11 = load i64, ptr %r7
-  call void @"$gs$borrow$0$std.buf.ensureExtra"({ ptr, ptr, ptr } %r10, i64 %r11, ptr null)
-  %r12 = load { ptr, ptr, ptr }, ptr %r1
-  br label %match.test.8
+sw.arm.3:
+  %r5 = extractvalue { i32, i64, ptr } %r3, 2
+  %r6 = insertvalue { i32, i32, ptr } zeroinitializer, i32 1, 0
+  %r7 = insertvalue { i32, i32, ptr } %r6, ptr %r5, 2
+  br label %sw.cont.10
+
+sw.arm.4:
+  %r8 = extractvalue { i32, i64, ptr } %r3, 1
+  %r9 = icmp slt i64 %r8, -2147483648
+  br i1 %r9, label %or.end.6, label %or.rhs.5
+
+or.rhs.5:
+  %r10 = icmp sgt i64 %r8, 2147483647
+  br label %or.end.6
+
+or.end.6:
+  %r11 = phi i1 [ true, %sw.arm.4 ], [ %r10, %or.rhs.5 ]
+  br i1 %r11, label %if.then.7, label %if.else.8
+
+if.then.7:
+  %r12 = load i64, ptr %arg0, !invariant.group !0, !tbaa !4, !range !9
+  %r13 = add i64 %r12, 18
+  %r14 = add i64 %r13, 9
+  %r15 = call ptr @gc_alloc_atomic_uninit(i64 %r14)
+  store i64 %r13, ptr %r15, !invariant.group !0, !tbaa !4
+  %r16 = getelementptr i8, ptr %r15, i64 8
+  call void @llvm.memcpy.p0.p0.i64(ptr %r16, ptr getelementptr inbounds (i8, ptr @.str.20, i64 8), i64 18, i1 false)
+  %r17 = getelementptr i8, ptr %r15, i64 26
+  %r18 = getelementptr i8, ptr %arg0, i64 8
+  call void @llvm.memcpy.p0.p0.i64(ptr %r17, ptr %r18, i64 %r12, i1 false)
+  %r19 = getelementptr i8, ptr %r17, i64 %r12
+  store i8 0, ptr %r19, !tbaa !6
+  %r20 = insertvalue { i32, i32, ptr } zeroinitializer, i32 1, 0
+  %r21 = insertvalue { i32, i32, ptr } %r20, ptr %r15, 2
+  br label %if.cont.9
+
+if.else.8:
+  %r22 = trunc i64 %r8 to i32
+  %r23 = insertvalue { i32, i32, ptr } zeroinitializer, i32 %r22, 1
+  br label %if.cont.9
+
+if.cont.9:
+  %r24 = phi { i32, i32, ptr } [ %r21, %if.then.7 ], [ %r23, %if.else.8 ]
+  br label %sw.cont.10
+
+sw.cont.10:
+  %r25 = phi { i32, i32, ptr } [ %r7, %sw.arm.3 ], [ %r24, %if.cont.9 ]
+  ret { i32, i32, ptr } %r25
+}
+
+define internal fastcc noundef { i32, i64, ptr } @std.str.parseInt64(ptr noundef dereferenceable_or_null(8) align 8 readonly %arg0) nounwind {
+entry:
+  %r1 = tail call fastcc { i32, i64, ptr } @std.str.parseInt(ptr %arg0)
+  ret { i32, i64, ptr } %r1
+}
+
+define internal fastcc noundef i1 @std.str.strContains(ptr noundef dereferenceable_or_null(8) align 8 readonly nocapture %arg0, ptr noundef dereferenceable_or_null(8) align 8 readonly nocapture %arg1) nounwind {
+entry:
+  %r5 = alloca i64, align 8
+  %r6 = alloca i1, align 8
+  %r16 = alloca i64, align 8
+  %r17 = alloca i1, align 8
+  %r1 = load i64, ptr %arg0, !invariant.group !0, !tbaa !4, !range !9
+  %r2 = load i64, ptr %arg1, !invariant.group !0, !tbaa !4, !range !9
+  %r3 = icmp eq i64 %r2, 0
+  br i1 %r3, label %if.cont.28, label %if.else.2
+
+if.else.2:
+  %r4 = icmp sgt i64 %r2, %r1
+  br i1 %r4, label %if.cont.27, label %if.else.4
 
 if.else.4:
+  store i64 0, ptr %r5, !tbaa !19
+  store i1 false, ptr %r6, !tbaa !19
+  %r7 = sub i64 %r1, %r2
+  br label %while.cond.5
+
+while.cond.5:
+  %r8 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4, !tbaa !8
+  %r9 = icmp ne i32 %r8, 0
+  br i1 %r9, label %gc.sp.slow.8, label %gc.sp.cont.9, !prof !10
+
+while.body.6:
+  %r15 = load i64, ptr %r5, !tbaa !19
+  store i64 0, ptr %r16, !tbaa !19
+  store i1 true, ptr %r17, !tbaa !19
+  br label %while.cond.12
+
+while.end.7:
+  %r44 = load i1, ptr %r6, !tbaa !19
+  br label %if.cont.27
+
+gc.sp.slow.8:
+  call void @gc_safepoint_slow()
+  br label %gc.sp.cont.9
+
+gc.sp.cont.9:
+  %r10 = load i64, ptr %r5, !tbaa !19
+  %r11 = icmp sle i64 %r10, %r7
+  br i1 %r11, label %and.rhs.10, label %and.end.11
+
+and.rhs.10:
+  %r12 = load i1, ptr %r6, !tbaa !19
+  %r13 = xor i1 %r12, true
+  br label %and.end.11
+
+and.end.11:
+  %r14 = phi i1 [ false, %gc.sp.cont.9 ], [ %r13, %and.rhs.10 ]
+  br i1 %r14, label %while.body.6, label %while.end.7
+
+while.cond.12:
+  %r18 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4, !tbaa !8
+  %r19 = icmp ne i32 %r18, 0
+  br i1 %r19, label %gc.sp.slow.15, label %gc.sp.cont.16, !prof !10
+
+while.body.13:
+  %r24 = load i64, ptr %r16, !tbaa !19
+  %r25 = add i64 %r15, %r24
+  %r26 = load i64, ptr %arg0, !invariant.group !0, !tbaa !4, !range !9
+  %r27 = icmp uge i64 %r25, %r26
+  br i1 %r27, label %str.oob_trap.19, label %str.ok.20, !prof !10
+
+while.end.14:
+  %r41 = load i1, ptr %r17, !tbaa !19
+  br i1 %r41, label %if.then.24, label %if.else.25
+
+gc.sp.slow.15:
+  call void @gc_safepoint_slow()
+  br label %gc.sp.cont.16
+
+gc.sp.cont.16:
+  %r20 = load i64, ptr %r16, !tbaa !19
+  %r21 = icmp slt i64 %r20, %r2
+  br i1 %r21, label %and.rhs.17, label %and.end.18
+
+and.rhs.17:
+  %r22 = load i1, ptr %r17, !tbaa !19
+  br label %and.end.18
+
+and.end.18:
+  %r23 = phi i1 [ false, %gc.sp.cont.16 ], [ %r22, %and.rhs.17 ]
+  br i1 %r23, label %while.body.13, label %while.end.14
+
+str.oob_trap.19:
+  call void @sdr_bounds_fail64(i64 %r25, i64 %r26)
+  unreachable
+
+str.ok.20:
+  %r28 = add i64 %r25, 8
+  %r29 = getelementptr i8, ptr %arg0, i64 %r28
+  %r30 = load i8, ptr %r29, !tbaa !6
+  %r31 = zext i8 %r30 to i64
+  %r32 = load i64, ptr %r16, !tbaa !19
+  %r33 = add i64 %r32, 8
+  %r34 = getelementptr i8, ptr %arg1, i64 %r33
+  %r35 = load i8, ptr %r34, !tbaa !6
+  %r36 = zext i8 %r35 to i64
+  %r37 = icmp ne i64 %r31, %r36
+  br i1 %r37, label %if.then.21, label %if.cont.23
+
+if.then.21:
+  store i1 false, ptr %r17, !tbaa !19
+  br label %if.cont.23
+
+if.cont.23:
+  %r38 = phi i8 [ 0, %if.then.21 ], [ 0, %str.ok.20 ]
+  %r39 = load i64, ptr %r16, !tbaa !19
+  %r40 = add i64 %r39, 1
+  store i64 %r40, ptr %r16, !tbaa !19
+  br label %while.cond.12
+
+if.then.24:
+  store i1 true, ptr %r6, !tbaa !19
+  br label %if.cont.26
+
+if.else.25:
+  %r42 = add i64 %r15, 1
+  store i64 %r42, ptr %r5, !tbaa !19
+  br label %if.cont.26
+
+if.cont.26:
+  %r43 = phi i8 [ 0, %if.then.24 ], [ 0, %if.else.25 ]
+  br label %while.cond.5
+
+if.cont.27:
+  %r45 = phi i1 [ false, %if.else.2 ], [ %r44, %while.end.7 ]
+  br label %if.cont.28
+
+if.cont.28:
+  %r46 = phi i1 [ true, %entry ], [ %r45, %if.cont.27 ]
+  ret i1 %r46
+}
+
+define internal fastcc noundef i1 @std.str.strEndsWith(ptr noundef dereferenceable_or_null(8) align 8 readonly nocapture %arg0, ptr noundef dereferenceable_or_null(8) align 8 readonly nocapture %arg1) nounwind {
+entry:
+  %r5 = alloca i64, align 8
+  %r6 = alloca i1, align 8
+  %r1 = load i64, ptr %arg0, !invariant.group !0, !tbaa !4, !range !9
+  %r2 = load i64, ptr %arg1, !invariant.group !0, !tbaa !4, !range !9
+  %r3 = icmp sgt i64 %r2, %r1
+  br i1 %r3, label %if.cont.15, label %if.else.2
+
+if.else.2:
+  %r4 = sub i64 %r1, %r2
+  store i64 0, ptr %r5, !tbaa !19
+  store i1 true, ptr %r6, !tbaa !19
+  br label %while.cond.3
+
+while.cond.3:
+  %r7 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4, !tbaa !8
+  %r8 = icmp ne i32 %r7, 0
+  br i1 %r8, label %gc.sp.slow.6, label %gc.sp.cont.7, !prof !10
+
+while.body.4:
+  %r13 = load i64, ptr %r5, !tbaa !19
+  %r14 = add i64 %r4, %r13
+  %r15 = load i64, ptr %arg0, !invariant.group !0, !tbaa !4, !range !9
+  %r16 = icmp uge i64 %r14, %r15
+  br i1 %r16, label %str.oob_trap.10, label %str.ok.11, !prof !10
+
+while.end.5:
+  %r28 = load i1, ptr %r6, !tbaa !19
+  br label %if.cont.15
+
+gc.sp.slow.6:
+  call void @gc_safepoint_slow()
+  br label %gc.sp.cont.7
+
+gc.sp.cont.7:
+  %r9 = load i64, ptr %r5, !tbaa !19
+  %r10 = icmp slt i64 %r9, %r2
+  br i1 %r10, label %and.rhs.8, label %and.end.9
+
+and.rhs.8:
+  %r11 = load i1, ptr %r6, !tbaa !19
+  br label %and.end.9
+
+and.end.9:
+  %r12 = phi i1 [ false, %gc.sp.cont.7 ], [ %r11, %and.rhs.8 ]
+  br i1 %r12, label %while.body.4, label %while.end.5
+
+str.oob_trap.10:
+  call void @sdr_bounds_fail64(i64 %r14, i64 %r15)
+  unreachable
+
+str.ok.11:
+  %r17 = add i64 %r14, 8
+  %r18 = getelementptr i8, ptr %arg0, i64 %r17
+  %r19 = load i8, ptr %r18, !tbaa !6
+  %r20 = zext i8 %r19 to i64
+  %r21 = add i64 %r13, 8
+  %r22 = getelementptr i8, ptr %arg1, i64 %r21
+  %r23 = load i8, ptr %r22, !tbaa !6
+  %r24 = zext i8 %r23 to i64
+  %r25 = icmp ne i64 %r20, %r24
+  br i1 %r25, label %if.then.12, label %if.cont.14
+
+if.then.12:
+  store i1 false, ptr %r6, !tbaa !19
+  br label %if.cont.14
+
+if.cont.14:
+  %r26 = phi i8 [ 0, %if.then.12 ], [ 0, %str.ok.11 ]
+  %r27 = add i64 %r13, 1
+  store i64 %r27, ptr %r5, !tbaa !19
+  br label %while.cond.3
+
+if.cont.15:
+  %r29 = phi i1 [ false, %entry ], [ %r28, %while.end.5 ]
+  ret i1 %r29
+}
+
+define internal fastcc noundef i64 @std.str.strHash(ptr noundef dereferenceable_or_null(8) align 8 readonly nocapture %arg0) nounwind {
+entry:
+  %r2 = alloca i64, align 8
+  %r3 = alloca i64, align 8
+  %r1 = load i64, ptr %arg0, !invariant.group !0, !tbaa !4, !range !9
+  store i64 5381, ptr %r2, !tbaa !19
+  store i64 0, ptr %r3, !tbaa !19
+  br label %while.cond.1
+
+while.cond.1:
+  %r4 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4, !tbaa !8
+  %r5 = icmp ne i32 %r4, 0
+  br i1 %r5, label %gc.sp.slow.4, label %gc.sp.cont.5, !prof !10
+
+while.body.2:
+  %r8 = load i64, ptr %r3, !tbaa !19
+  %r9 = load i64, ptr %r2, !tbaa !19
+  %r10 = mul i64 %r9, 33
+  %r11 = add i64 %r8, 8
+  %r12 = getelementptr i8, ptr %arg0, i64 %r11
+  %r13 = load i8, ptr %r12, !tbaa !6
+  %r14 = zext i8 %r13 to i64
+  %r15 = xor i64 %r10, %r14
+  %r16 = and i64 %r15, 2147483647
+  store i64 %r16, ptr %r2, !tbaa !19
+  %r17 = add i64 %r8, 1
+  store i64 %r17, ptr %r3, !tbaa !19
+  br label %while.cond.1
+
+while.end.3:
+  %r18 = load i64, ptr %r2, !tbaa !19
+  %r19 = and i64 %r18, 2147483647
+  ret i64 %r19
+
+gc.sp.slow.4:
+  call void @gc_safepoint_slow()
+  br label %gc.sp.cont.5
+
+gc.sp.cont.5:
+  %r6 = load i64, ptr %r3, !tbaa !19
+  %r7 = icmp slt i64 %r6, %r1
+  br i1 %r7, label %while.body.2, label %while.end.3
+}
+
+define internal fastcc noundef { i32, i64 } @std.str.strIndexOfByte(ptr noundef dereferenceable_or_null(8) align 8 readonly nocapture %arg0, i64 noundef %arg1, i64 noundef %arg2) nounwind {
+entry:
+  %r6 = alloca i64, align 8
+  %r7 = alloca i64, align 8
+  %r1 = load i64, ptr %arg0, !invariant.group !0, !tbaa !4, !range !9
+  %r2 = icmp slt i64 %arg2, 0
+  br i1 %r2, label %if.cont.5, label %if.else.2
+
+if.else.2:
+  %r3 = icmp sgt i64 %arg2, %r1
+  %r4 = select i1 %r3, i64 %r1, i64 %arg2
   br label %if.cont.5
 
 if.cont.5:
-  %r32 = phi i8 [ %r31, %match.cont.6 ], [ 0, %if.else.4 ]
-  ret void
+  %r5 = phi i64 [ 0, %entry ], [ %r4, %if.else.2 ]
+  store i64 %r5, ptr %r6, !tbaa !19
+  store i64 -1, ptr %r7, !tbaa !19
+  br label %while.cond.6
 
-match.cont.6:
-  %r31 = phi i8 [ 0, %match.test.8 ]
-  br label %if.cont.5
+while.cond.6:
+  %r8 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4, !tbaa !8
+  %r9 = icmp ne i32 %r8, 0
+  br i1 %r9, label %gc.sp.slow.9, label %gc.sp.cont.10, !prof !10
 
-match.fail.7:
-  call void @sdr_match_fail()
+while.body.7:
+  %r15 = load i64, ptr %r6, !tbaa !19
+  %r16 = load i64, ptr %arg0, !invariant.group !0, !tbaa !4, !range !9
+  %r17 = icmp uge i64 %r15, %r16
+  br i1 %r17, label %str.oob_trap.13, label %str.ok.14, !prof !10
+
+while.end.8:
+  %r25 = load i64, ptr %r7, !tbaa !19
+  %r26 = icmp sge i64 %r25, 0
+  br i1 %r26, label %if.then.18, label %if.cont.20
+
+gc.sp.slow.9:
+  call void @gc_safepoint_slow()
+  br label %gc.sp.cont.10
+
+gc.sp.cont.10:
+  %r10 = load i64, ptr %r6, !tbaa !19
+  %r11 = icmp slt i64 %r10, %r1
+  br i1 %r11, label %and.rhs.11, label %and.end.12
+
+and.rhs.11:
+  %r12 = load i64, ptr %r7, !tbaa !19
+  %r13 = icmp slt i64 %r12, 0
+  br label %and.end.12
+
+and.end.12:
+  %r14 = phi i1 [ false, %gc.sp.cont.10 ], [ %r13, %and.rhs.11 ]
+  br i1 %r14, label %while.body.7, label %while.end.8
+
+str.oob_trap.13:
+  call void @sdr_bounds_fail64(i64 %r15, i64 %r16)
   unreachable
 
-match.test.8:
-  %r13 = extractvalue { ptr, ptr, ptr } %r12, 0
-  store ptr %r13, ptr %r14
-  %r15 = extractvalue { ptr, ptr, ptr } %r12, 1
-  store ptr %r15, ptr %r16
-  %r17 = load ptr, ptr %r16
-  %r18 = load i64, ptr %r17
-  store i64 %r18, ptr %r19
-  %r20 = load ptr, ptr %r14
-  %r21 = load ptr, ptr %r20
-  %r22 = load i64, ptr %r19
-  %r23 = load ptr, ptr %r2
-  %r24 = load i64, ptr %r7
-  %r25 = getelementptr i8, ptr %r23, i64 8
-  %r26 = getelementptr i8, ptr %r21, i64 %r22
-  call void @llvm.memcpy.p0.p0.i64(ptr %r26, ptr %r25, i64 %r24, i1 false)
-  %r27 = load ptr, ptr %r16
-  %r28 = load i64, ptr %r19
-  %r29 = load i64, ptr %r7
-  %r30 = add i64 %r28, %r29
-  store i64 %r30, ptr %r27
-  br label %match.cont.6
+str.ok.14:
+  %r18 = add i64 %r15, 8
+  %r19 = getelementptr i8, ptr %arg0, i64 %r18
+  %r20 = load i8, ptr %r19, !tbaa !6
+  %r21 = zext i8 %r20 to i64
+  %r22 = icmp eq i64 %r21, %arg1
+  br i1 %r22, label %if.then.15, label %if.else.16
+
+if.then.15:
+  store i64 %r15, ptr %r7, !tbaa !19
+  br label %if.cont.17
+
+if.else.16:
+  %r23 = add i64 %r15, 1
+  store i64 %r23, ptr %r6, !tbaa !19
+  br label %if.cont.17
+
+if.cont.17:
+  %r24 = phi i8 [ 0, %if.then.15 ], [ 0, %if.else.16 ]
+  br label %while.cond.6
+
+if.then.18:
+  %r27 = load i64, ptr %r7, !tbaa !19
+  %r28 = insertvalue { i32, i64 } zeroinitializer, i32 1, 0
+  %r29 = insertvalue { i32, i64 } %r28, i64 %r27, 1
+  br label %if.cont.20
+
+if.cont.20:
+  %r30 = phi { i32, i64 } [ %r29, %if.then.18 ], [ zeroinitializer, %while.end.8 ]
+  ret { i32, i64 } %r30
 }
 
+define internal fastcc noundef i1 @std.str.strIsEmpty(ptr noundef dereferenceable_or_null(8) align 8 readonly nocapture %arg0) nounwind willreturn memory(read) {
+entry:
+  %r1 = load i64, ptr %arg0, !invariant.group !0, !tbaa !4, !range !9
+  %r2 = icmp eq i64 %r1, 0
+  ret i1 %r2
+}
+
+define internal fastcc noundef dereferenceable_or_null(8) align 8 ptr @std.str.strJoin(ptr noundef readonly %arg0, ptr noundef dereferenceable_or_null(8) align 8 readonly %arg1) nounwind {
+entry:
+  %r1 = alloca %st.0
+  %r13 = alloca { ptr, ptr, ptr }, align 8
+  %r16 = alloca ptr, align 8
+  store ptr null, ptr %r16, align 8
+  %r17 = alloca i1, align 8
+  %r18 = alloca i1, align 8
+  %r2 = getelementptr inbounds { i64, ptr }, ptr %r1, i32 0, i32 1
+  %r3 = getelementptr i8, ptr %r2, i64 -8
+  store i64 0, ptr %r3
+  %r4 = getelementptr inbounds %st.0, ptr %r1, i32 0, i32 1
+  %r5 = getelementptr inbounds { i64, i64 }, ptr %r4, i32 0, i32 1
+  %r6 = getelementptr i8, ptr %r5, i64 -8
+  store i64 0, ptr %r6
+  %r7 = getelementptr inbounds %st.0, ptr %r1, i32 0, i32 2
+  %r8 = getelementptr inbounds { i64, i64 }, ptr %r7, i32 0, i32 1
+  %r9 = getelementptr i8, ptr %r8, i64 -8
+  store i64 0, ptr %r9
+  %r10 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4, !tbaa !8
+  %r11 = icmp ne i32 %r10, 0
+  br i1 %r11, label %gc.sp.slow.1, label %gc.sp.cont.2, !prof !10
+
+gc.sp.slow.1:
+  call void @gc_safepoint_slow()
+  br label %gc.sp.cont.2
+
+gc.sp.cont.2:
+  %r12 = call ptr @gc_alloc_atomic_uninit(i64 32)
+  store ptr %r12, ptr %r2, !tbaa !22
+  store i64 0, ptr %r5, !tbaa !19
+  store i64 32, ptr %r8, !tbaa !19
+  store ptr %r2, ptr %r13, !tbaa !28
+  %r14 = getelementptr inbounds { ptr, ptr, ptr }, ptr %r13, i32 0, i32 1
+  store ptr %r5, ptr %r14, !tbaa !28
+  %r15 = getelementptr inbounds { ptr, ptr, ptr }, ptr %r13, i32 0, i32 2
+  store ptr %r8, ptr %r15, !tbaa !28
+  store ptr %arg0, ptr %r16, !tbaa !22
+  store i1 true, ptr %r17, !tbaa !19
+  store i1 true, ptr %r18, !tbaa !19
+  br label %while.cond.3
+
+while.cond.3:
+  %r19 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4, !tbaa !8
+  %r20 = icmp ne i32 %r19, 0
+  br i1 %r20, label %gc.sp.slow.6, label %gc.sp.cont.7, !prof !10
+
+while.body.4:
+  %r22 = load ptr, ptr %r16, !tbaa !22
+  %r23 = icmp eq ptr %r22, null
+  br i1 %r23, label %br.null.8, label %br.some.9
+
+while.end.5:
+  %r31 = load ptr, ptr %r2, !tbaa !22
+  %r32 = load i64, ptr %r5, !tbaa !19
+  %r33 = add i64 %r32, 9
+  %r34 = call ptr @gc_alloc_atomic_uninit(i64 %r33)
+  store i64 %r32, ptr %r34, !invariant.group !0, !tbaa !4
+  %r35 = getelementptr i8, ptr %r34, i64 8
+  call void @llvm.memcpy.p0.p0.i64(ptr %r35, ptr %r31, i64 %r32, i1 false)
+  %r36 = getelementptr i8, ptr %r35, i64 %r32
+  store i8 0, ptr %r36, !tbaa !6
+  ret ptr %r34
+
+gc.sp.slow.6:
+  call void @gc_safepoint_slow()
+  br label %gc.sp.cont.7
+
+gc.sp.cont.7:
+  %r21 = load i1, ptr %r18, !tbaa !19
+  br i1 %r21, label %while.body.4, label %while.end.5
+
+br.null.8:
+  store i1 false, ptr %r18, !tbaa !19
+  br label %br.cont.13
+
+br.some.9:
+  %r24 = load ptr, ptr %r22, !tbaa !26
+  %r25 = getelementptr inbounds { ptr, ptr }, ptr %r22, i32 0, i32 1
+  %r26 = load ptr, ptr %r25, !tbaa !26
+  %r27 = load i1, ptr %r17, !tbaa !19
+  %r28 = xor i1 %r27, true
+  br i1 %r28, label %if.then.10, label %if.else.11
+
+if.then.10:
+  call fastcc void @"$gs$borrow$0$std.bytes.bytesPushStr"(ptr %r13, ptr %arg1)
+  br label %if.cont.12
+
+if.else.11:
+  store i1 false, ptr %r17, !tbaa !19
+  br label %if.cont.12
+
+if.cont.12:
+  %r29 = phi i8 [ 0, %if.then.10 ], [ 0, %if.else.11 ]
+  call fastcc void @"$gs$borrow$0$std.bytes.bytesPushStr"(ptr %r13, ptr %r24)
+  store ptr %r26, ptr %r16, !tbaa !22
+  br label %br.cont.13
+
+br.cont.13:
+  %r30 = phi i8 [ 0, %br.null.8 ], [ 0, %if.cont.12 ]
+  br label %while.cond.3
+}
+
+define internal fastcc noundef ptr @std.str.strSplitChar(ptr noundef dereferenceable_or_null(8) align 8 readonly %arg0, i8 noundef %arg1) nounwind {
+entry:
+  %r5 = alloca i64, align 8
+  %r6 = alloca i64, align 8
+  %r7 = alloca ptr, align 8
+  store ptr null, ptr %r7, align 8
+  %r1 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4, !tbaa !8
+  %r2 = icmp ne i32 %r1, 0
+  br i1 %r2, label %gc.sp.slow.1, label %gc.sp.cont.2, !prof !10
+
+gc.sp.slow.1:
+  call void @gc_safepoint_slow()
+  br label %gc.sp.cont.2
+
+gc.sp.cont.2:
+  %r3 = zext i8 %arg1 to i64
+  %r4 = load i64, ptr %arg0, !invariant.group !0, !tbaa !4, !range !9
+  store i64 0, ptr %r5, !tbaa !19
+  store i64 0, ptr %r6, !tbaa !19
+  store ptr null, ptr %r7, !tbaa !22
+  br label %while.cond.3
+
+while.cond.3:
+  %r8 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4, !tbaa !8
+  %r9 = icmp ne i32 %r8, 0
+  br i1 %r9, label %gc.sp.slow.6, label %gc.sp.cont.7, !prof !10
+
+while.body.4:
+  %r12 = load i64, ptr %r6, !tbaa !19
+  %r13 = add i64 %r12, 8
+  %r14 = getelementptr i8, ptr %arg0, i64 %r13
+  %r15 = load i8, ptr %r14, !tbaa !6
+  %r16 = zext i8 %r15 to i64
+  %r17 = icmp eq i64 %r16, %r3
+  br i1 %r17, label %if.then.8, label %if.cont.12
+
+while.end.5:
+  %r38 = load i64, ptr %r5, !tbaa !19
+  %r39 = load i64, ptr %arg0, !invariant.group !0, !tbaa !4, !range !9
+  %r40 = icmp slt i64 %r38, 0
+  %r41 = icmp slt i64 %r4, %r38
+  %r42 = icmp sgt i64 %r4, %r39
+  %r43 = or i1 %r40, %r41
+  %r44 = or i1 %r43, %r42
+  br i1 %r44, label %sl.oob.13, label %sl.ok.14, !prof !10
+
+gc.sp.slow.6:
+  call void @gc_safepoint_slow()
+  br label %gc.sp.cont.7
+
+gc.sp.cont.7:
+  %r10 = load i64, ptr %r6, !tbaa !19
+  %r11 = icmp slt i64 %r10, %r4
+  br i1 %r11, label %while.body.4, label %while.end.5
+
+if.then.8:
+  %r18 = load i64, ptr %r5, !tbaa !19
+  %r19 = load i64, ptr %arg0, !invariant.group !0, !tbaa !4, !range !9
+  %r20 = icmp slt i64 %r18, 0
+  %r21 = icmp slt i64 %r12, %r18
+  %r22 = icmp sgt i64 %r12, %r19
+  %r23 = or i1 %r20, %r21
+  %r24 = or i1 %r23, %r22
+  br i1 %r24, label %sl.oob.9, label %sl.ok.10, !prof !10
+
+sl.oob.9:
+  call void @sdr_bounds_fail64(i64 %r12, i64 %r19)
+  unreachable
+
+sl.ok.10:
+  %r25 = sub i64 %r12, %r18
+  %r26 = add i64 %r25, 9
+  %r27 = call ptr @gc_alloc_atomic_uninit(i64 %r26)
+  store i64 %r25, ptr %r27, !invariant.group !0, !tbaa !4
+  %r28 = getelementptr i8, ptr %r27, i64 8
+  %r29 = add i64 %r18, 8
+  %r30 = getelementptr i8, ptr %arg0, i64 %r29
+  call void @llvm.memcpy.p0.p0.i64(ptr %r28, ptr %r30, i64 %r25, i1 false)
+  %r31 = getelementptr i8, ptr %r28, i64 %r25
+  store i8 0, ptr %r31, !tbaa !6
+  %r32 = load ptr, ptr %r7, !tbaa !22
+  %r33 = call ptr @__sdr_tlab_alloc_masked(i64 24, i64 50331668, i64 16, i64 3)
+  store ptr %r27, ptr %r33, !tbaa !26
+  %r34 = getelementptr inbounds { ptr, ptr }, ptr %r33, i32 0, i32 1
+  store ptr %r32, ptr %r34, !tbaa !26
+  store ptr %r33, ptr %r7, !tbaa !22
+  %r35 = add i64 %r12, 1
+  store i64 %r35, ptr %r5, !tbaa !19
+  br label %if.cont.12
+
+if.cont.12:
+  %r36 = phi i8 [ 0, %sl.ok.10 ], [ 0, %while.body.4 ]
+  %r37 = add i64 %r12, 1
+  store i64 %r37, ptr %r6, !tbaa !19
+  br label %while.cond.3
+
+sl.oob.13:
+  call void @sdr_bounds_fail64(i64 %r4, i64 %r39)
+  unreachable
+
+sl.ok.14:
+  %r45 = sub i64 %r4, %r38
+  %r46 = add i64 %r45, 9
+  %r47 = call ptr @gc_alloc_atomic_uninit(i64 %r46)
+  store i64 %r45, ptr %r47, !invariant.group !0, !tbaa !4
+  %r48 = getelementptr i8, ptr %r47, i64 8
+  %r49 = add i64 %r38, 8
+  %r50 = getelementptr i8, ptr %arg0, i64 %r49
+  call void @llvm.memcpy.p0.p0.i64(ptr %r48, ptr %r50, i64 %r45, i1 false)
+  %r51 = getelementptr i8, ptr %r48, i64 %r45
+  store i8 0, ptr %r51, !tbaa !6
+  %r52 = load ptr, ptr %r7, !tbaa !22
+  %r53 = call ptr @__sdr_tlab_alloc_masked(i64 24, i64 50331668, i64 16, i64 3)
+  store ptr %r47, ptr %r53, !tbaa !26
+  %r54 = getelementptr inbounds { ptr, ptr }, ptr %r53, i32 0, i32 1
+  store ptr %r52, ptr %r54, !tbaa !26
+  %r55 = call fastcc ptr @std.list.revLoop_String(ptr %r53, ptr null)
+  ret ptr %r55
+}
+
+define internal fastcc noundef i1 @std.str.strStartsWith(ptr noundef dereferenceable_or_null(8) align 8 readonly nocapture %arg0, ptr noundef dereferenceable_or_null(8) align 8 readonly nocapture %arg1) nounwind {
+entry:
+  %r4 = alloca i64, align 8
+  %r5 = alloca i1, align 8
+  %r1 = load i64, ptr %arg0, !invariant.group !0, !tbaa !4, !range !9
+  %r2 = load i64, ptr %arg1, !invariant.group !0, !tbaa !4, !range !9
+  %r3 = icmp sgt i64 %r2, %r1
+  br i1 %r3, label %if.cont.13, label %if.else.2
+
+if.else.2:
+  store i64 0, ptr %r4, !tbaa !19
+  store i1 true, ptr %r5, !tbaa !19
+  br label %while.cond.3
+
+while.cond.3:
+  %r6 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4, !tbaa !8
+  %r7 = icmp ne i32 %r6, 0
+  br i1 %r7, label %gc.sp.slow.6, label %gc.sp.cont.7, !prof !10
+
+while.body.4:
+  %r12 = load i64, ptr %r4, !tbaa !19
+  %r13 = add i64 %r12, 8
+  %r14 = getelementptr i8, ptr %arg0, i64 %r13
+  %r15 = load i8, ptr %r14, !tbaa !6
+  %r16 = zext i8 %r15 to i64
+  %r17 = add i64 %r12, 8
+  %r18 = getelementptr i8, ptr %arg1, i64 %r17
+  %r19 = load i8, ptr %r18, !tbaa !6
+  %r20 = zext i8 %r19 to i64
+  %r21 = icmp ne i64 %r16, %r20
+  br i1 %r21, label %if.then.10, label %if.cont.12
+
+while.end.5:
+  %r24 = load i1, ptr %r5, !tbaa !19
+  br label %if.cont.13
+
+gc.sp.slow.6:
+  call void @gc_safepoint_slow()
+  br label %gc.sp.cont.7
+
+gc.sp.cont.7:
+  %r8 = load i64, ptr %r4, !tbaa !19
+  %r9 = icmp slt i64 %r8, %r2
+  br i1 %r9, label %and.rhs.8, label %and.end.9
+
+and.rhs.8:
+  %r10 = load i1, ptr %r5, !tbaa !19
+  br label %and.end.9
+
+and.end.9:
+  %r11 = phi i1 [ false, %gc.sp.cont.7 ], [ %r10, %and.rhs.8 ]
+  br i1 %r11, label %while.body.4, label %while.end.5
+
+if.then.10:
+  store i1 false, ptr %r5, !tbaa !19
+  br label %if.cont.12
+
+if.cont.12:
+  %r22 = phi i8 [ 0, %if.then.10 ], [ 0, %while.body.4 ]
+  %r23 = add i64 %r12, 1
+  store i64 %r23, ptr %r4, !tbaa !19
+  br label %while.cond.3
+
+if.cont.13:
+  %r25 = phi i1 [ false, %entry ], [ %r24, %while.end.5 ]
+  ret i1 %r25
+}
+
+define internal fastcc noundef dereferenceable_or_null(8) align 8 ptr @std.str.strTrim(ptr noundef dereferenceable_or_null(8) align 8 readonly nocapture %arg0) nounwind {
+entry:
+  %r2 = alloca i64, align 8
+  %r22 = alloca i64, align 8
+  %r1 = load i64, ptr %arg0, !invariant.group !0, !tbaa !4, !range !9
+  store i64 0, ptr %r2, !tbaa !19
+  br label %while.cond.1
+
+while.cond.1:
+  %r3 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4, !tbaa !8
+  %r4 = icmp ne i32 %r3, 0
+  br i1 %r4, label %gc.sp.slow.4, label %gc.sp.cont.5, !prof !10
+
+while.body.2:
+  %r20 = load i64, ptr %r2, !tbaa !19
+  %r21 = add i64 %r20, 1
+  store i64 %r21, ptr %r2, !tbaa !19
+  br label %while.cond.1
+
+while.end.3:
+  store i64 %r1, ptr %r22, !tbaa !19
+  br label %while.cond.14
+
+gc.sp.slow.4:
+  call void @gc_safepoint_slow()
+  br label %gc.sp.cont.5
+
+gc.sp.cont.5:
+  %r5 = load i64, ptr %r2, !tbaa !19
+  %r6 = icmp slt i64 %r5, %r1
+  br i1 %r6, label %and.rhs.6, label %and.end.7
+
+and.rhs.6:
+  %r7 = load i64, ptr %r2, !tbaa !19
+  %r8 = add i64 %r7, 8
+  %r9 = getelementptr i8, ptr %arg0, i64 %r8
+  %r10 = load i8, ptr %r9, !tbaa !6
+  %r11 = zext i8 %r10 to i64
+  %r12 = icmp eq i64 %r11, 32
+  br i1 %r12, label %or.end.9, label %or.rhs.8
+
+and.end.7:
+  %r19 = phi i1 [ false, %gc.sp.cont.5 ], [ %r18, %or.end.13 ]
+  br i1 %r19, label %while.body.2, label %while.end.3
+
+or.rhs.8:
+  %r13 = icmp eq i64 %r11, 9
+  br label %or.end.9
+
+or.end.9:
+  %r14 = phi i1 [ true, %and.rhs.6 ], [ %r13, %or.rhs.8 ]
+  br i1 %r14, label %or.end.11, label %or.rhs.10
+
+or.rhs.10:
+  %r15 = icmp eq i64 %r11, 10
+  br label %or.end.11
+
+or.end.11:
+  %r16 = phi i1 [ true, %or.end.9 ], [ %r15, %or.rhs.10 ]
+  br i1 %r16, label %or.end.13, label %or.rhs.12
+
+or.rhs.12:
+  %r17 = icmp eq i64 %r11, 13
+  br label %or.end.13
+
+or.end.13:
+  %r18 = phi i1 [ true, %or.end.11 ], [ %r17, %or.rhs.12 ]
+  br label %and.end.7
+
+while.cond.14:
+  %r23 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4, !tbaa !8
+  %r24 = icmp ne i32 %r23, 0
+  br i1 %r24, label %gc.sp.slow.17, label %gc.sp.cont.18, !prof !10
+
+while.body.15:
+  %r44 = load i64, ptr %r22, !tbaa !19
+  %r45 = sub i64 %r44, 1
+  store i64 %r45, ptr %r22, !tbaa !19
+  br label %while.cond.14
+
+while.end.16:
+  %r46 = load i64, ptr %r2, !tbaa !19
+  %r47 = load i64, ptr %r22, !tbaa !19
+  %r48 = load i64, ptr %arg0, !invariant.group !0, !tbaa !4, !range !9
+  %r49 = icmp slt i64 %r46, 0
+  %r50 = icmp slt i64 %r47, %r46
+  %r51 = icmp sgt i64 %r47, %r48
+  %r52 = or i1 %r49, %r50
+  %r53 = or i1 %r52, %r51
+  br i1 %r53, label %sl.oob.29, label %sl.ok.30, !prof !10
+
+gc.sp.slow.17:
+  call void @gc_safepoint_slow()
+  br label %gc.sp.cont.18
+
+gc.sp.cont.18:
+  %r25 = load i64, ptr %r22, !tbaa !19
+  %r26 = load i64, ptr %r2, !tbaa !19
+  %r27 = icmp sgt i64 %r25, %r26
+  br i1 %r27, label %and.rhs.19, label %and.end.20
+
+and.rhs.19:
+  %r28 = load i64, ptr %r22, !tbaa !19
+  %r29 = sub i64 %r28, 1
+  %r30 = load i64, ptr %arg0, !invariant.group !0, !tbaa !4, !range !9
+  %r31 = icmp uge i64 %r29, %r30
+  br i1 %r31, label %str.oob_trap.21, label %str.ok.22, !prof !10
+
+and.end.20:
+  %r43 = phi i1 [ false, %gc.sp.cont.18 ], [ %r42, %or.end.28 ]
+  br i1 %r43, label %while.body.15, label %while.end.16
+
+str.oob_trap.21:
+  call void @sdr_bounds_fail64(i64 %r29, i64 %r30)
+  unreachable
+
+str.ok.22:
+  %r32 = add i64 %r29, 8
+  %r33 = getelementptr i8, ptr %arg0, i64 %r32
+  %r34 = load i8, ptr %r33, !tbaa !6
+  %r35 = zext i8 %r34 to i64
+  %r36 = icmp eq i64 %r35, 32
+  br i1 %r36, label %or.end.24, label %or.rhs.23
+
+or.rhs.23:
+  %r37 = icmp eq i64 %r35, 9
+  br label %or.end.24
+
+or.end.24:
+  %r38 = phi i1 [ true, %str.ok.22 ], [ %r37, %or.rhs.23 ]
+  br i1 %r38, label %or.end.26, label %or.rhs.25
+
+or.rhs.25:
+  %r39 = icmp eq i64 %r35, 10
+  br label %or.end.26
+
+or.end.26:
+  %r40 = phi i1 [ true, %or.end.24 ], [ %r39, %or.rhs.25 ]
+  br i1 %r40, label %or.end.28, label %or.rhs.27
+
+or.rhs.27:
+  %r41 = icmp eq i64 %r35, 13
+  br label %or.end.28
+
+or.end.28:
+  %r42 = phi i1 [ true, %or.end.26 ], [ %r41, %or.rhs.27 ]
+  br label %and.end.20
+
+sl.oob.29:
+  call void @sdr_bounds_fail64(i64 %r47, i64 %r48)
+  unreachable
+
+sl.ok.30:
+  %r54 = sub i64 %r47, %r46
+  %r55 = add i64 %r54, 9
+  %r56 = call ptr @gc_alloc_atomic_uninit(i64 %r55)
+  store i64 %r54, ptr %r56, !invariant.group !0, !tbaa !4
+  %r57 = getelementptr i8, ptr %r56, i64 8
+  %r58 = add i64 %r46, 8
+  %r59 = getelementptr i8, ptr %arg0, i64 %r58
+  call void @llvm.memcpy.p0.p0.i64(ptr %r57, ptr %r59, i64 %r54, i1 false)
+  %r60 = getelementptr i8, ptr %r57, i64 %r54
+  store i8 0, ptr %r60, !tbaa !6
+  ret ptr %r56
+}
+
+define internal fastcc void @"$gs$borrow$0$std.bytes.ensureExtra"(ptr noundef nonnull dereferenceable(24) align 8 %arg0, i64 noundef %arg1) nounwind {
+entry:
+  %r30 = alloca i64, align 8
+  %r1 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4, !tbaa !8
+  %r2 = icmp ne i32 %r1, 0
+  br i1 %r2, label %gc.sp.slow.1, label %gc.sp.cont.2, !prof !10
+
+gc.sp.slow.1:
+  call void @gc_safepoint_slow()
+  br label %gc.sp.cont.2
+
+gc.sp.cont.2:
+  %r3 = load ptr, ptr %arg0, !tbaa !28
+  %r4 = getelementptr inbounds { ptr, ptr, ptr }, ptr %arg0, i32 0, i32 1
+  %r5 = load ptr, ptr %r4, !tbaa !28
+  %r6 = getelementptr inbounds { ptr, ptr, ptr }, ptr %arg0, i32 0, i32 2
+  %r7 = load ptr, ptr %r6, !tbaa !28
+  %r8 = load i64, ptr %r5, !tbaa !19
+  %r9 = load i64, ptr %r7, !tbaa !19
+  %r10 = and i64 62, 63
+  %r11 = shl i64 1, %r10
+  %r12 = sub i64 %r11, 1
+  %r13 = icmp eq i64 2, 0
+  br i1 %r13, label %div.zero.3, label %div.nonzero.4, !prof !10
+
+div.zero.3:
+  call void @sdr_div_zero_fail()
+  unreachable
+
+div.nonzero.4:
+  %r14 = icmp eq i64 %r12, -9223372036854775808
+  %r15 = icmp eq i64 2, -1
+  %r16 = and i1 %r14, %r15
+  br i1 %r16, label %div.ov.5, label %div.normal.6, !prof !10
+
+div.ov.5:
+  br label %div.done.7
+
+div.normal.6:
+  %r17 = sdiv i64 %r12, 2
+  br label %div.done.7
+
+div.done.7:
+  %r18 = phi i64 [ -9223372036854775808, %div.ov.5 ], [ %r17, %div.normal.6 ]
+  %r19 = icmp slt i64 %arg1, 0
+  br i1 %r19, label %or.end.9, label %or.rhs.8
+
+or.rhs.8:
+  %r20 = sub i64 %r12, %r8
+  %r21 = icmp sgt i64 %arg1, %r20
+  br label %or.end.9
+
+or.end.9:
+  %r22 = phi i1 [ true, %div.done.7 ], [ %r21, %or.rhs.8 ]
+  br i1 %r22, label %if.then.10, label %if.else.12
+
+if.then.10:
+  call void @sdr_panic_len(ptr @.str.12)
+  unreachable
+
+panic.after.11:
+  br label %if.cont.31
+
+if.else.12:
+  %r23 = add i64 %r8, %arg1
+  %r24 = icmp sgt i64 %r23, %r9
+  br i1 %r24, label %if.then.13, label %if.cont.30
+
+if.then.13:
+  %r25 = icmp slt i64 %r9, 32
+  br i1 %r25, label %if.cont.19, label %if.else.15
+
+if.else.15:
+  %r26 = icmp sge i64 %r9, %r18
+  br i1 %r26, label %if.cont.18, label %if.else.17
+
+if.else.17:
+  %r27 = mul i64 %r9, 2
+  br label %if.cont.18
+
+if.cont.18:
+  %r28 = phi i64 [ %r12, %if.else.15 ], [ %r27, %if.else.17 ]
+  br label %if.cont.19
+
+if.cont.19:
+  %r29 = phi i64 [ 32, %if.then.13 ], [ %r28, %if.cont.18 ]
+  store i64 %r29, ptr %r30, !tbaa !19
+  br label %while.cond.20
+
+while.cond.20:
+  %r31 = load i64, ptr %r30, !tbaa !19
+  %r32 = icmp slt i64 %r31, %r23
+  br i1 %r32, label %while.body.21, label %while.end.22
+
+while.body.21:
+  %r33 = load i64, ptr %r30, !tbaa !19
+  %r34 = icmp sge i64 %r33, %r18
+  br i1 %r34, label %if.cont.25, label %if.else.24
+
+while.end.22:
+  %r37 = load i64, ptr %r30, !tbaa !19
+  %r38 = call ptr @gc_alloc_atomic_uninit(i64 %r37)
+  %r39 = icmp sgt i64 %r8, 0
+  br i1 %r39, label %if.then.26, label %if.cont.28
+
+if.else.24:
+  %r35 = mul i64 %r33, 2
+  br label %if.cont.25
+
+if.cont.25:
+  %r36 = phi i64 [ %r12, %while.body.21 ], [ %r35, %if.else.24 ]
+  store i64 %r36, ptr %r30, !tbaa !19
+  br label %while.cond.20
+
+if.then.26:
+  %r40 = load ptr, ptr %r3, !tbaa !22
+  call void @llvm.memmove.p0.p0.i64(ptr %r38, ptr %r40, i64 %r8, i1 false)
+  br label %if.cont.28
+
+if.cont.28:
+  %r41 = phi i8 [ 0, %if.then.26 ], [ 0, %while.end.22 ]
+  store ptr %r38, ptr %r3, !tbaa !22
+  store i64 %r37, ptr %r7, !tbaa !19
+  br label %if.cont.30
+
+if.cont.30:
+  %r42 = phi i8 [ 0, %if.cont.28 ], [ 0, %if.else.12 ]
+  br label %if.cont.31
+
+if.cont.31:
+  %r43 = phi i8 [ 0, %panic.after.11 ], [ %r42, %if.cont.30 ]
+  ret void
+}
+
+define internal fastcc void @"$gs$borrow$0$std.bytes.bytesPushStr"(ptr noundef nonnull dereferenceable(24) align 8 %arg0, ptr noundef dereferenceable_or_null(8) align 8 readonly %arg1) nounwind {
+entry:
+  %r1 = load atomic i32, ptr @__sdr_gc_stw_requested monotonic, align 4, !tbaa !8
+  %r2 = icmp ne i32 %r1, 0
+  br i1 %r2, label %gc.sp.slow.1, label %gc.sp.cont.2, !prof !10
+
+gc.sp.slow.1:
+  call void @gc_safepoint_slow()
+  br label %gc.sp.cont.2
+
+gc.sp.cont.2:
+  %r3 = load i64, ptr %arg1, !invariant.group !0, !tbaa !4, !range !9
+  %r4 = icmp sgt i64 %r3, 0
+  br i1 %r4, label %if.then.3, label %if.cont.5
+
+if.then.3:
+  call fastcc void @"$gs$borrow$0$std.bytes.ensureExtra"(ptr %arg0, i64 %r3)
+  %r5 = load ptr, ptr %arg0, !tbaa !28
+  %r6 = getelementptr inbounds { ptr, ptr, ptr }, ptr %arg0, i32 0, i32 1
+  %r7 = load ptr, ptr %r6, !tbaa !28
+  %r8 = load i64, ptr %r7, !tbaa !19
+  %r9 = load ptr, ptr %r5, !tbaa !22
+  %r10 = getelementptr i8, ptr %arg1, i64 8
+  %r11 = getelementptr i8, ptr %r9, i64 %r8
+  call void @llvm.memcpy.p0.p0.i64(ptr %r11, ptr %r10, i64 %r3, i1 false)
+  %r12 = add i64 %r8, %r3
+  store i64 %r12, ptr %r7, !tbaa !19
+  br label %if.cont.5
+
+if.cont.5:
+  %r13 = phi i8 [ 0, %if.then.3 ], [ 0, %gc.sp.cont.2 ]
+  ret void
+}
+
+define internal fastcc void @"$gs$borrow$0$std.bytes.bytesPushByte"(ptr noundef nonnull dereferenceable(24) align 8 %arg0, i64 noundef %arg1) nounwind {
+entry:
+  call fastcc void @"$gs$borrow$0$std.bytes.ensureExtra"(ptr %arg0, i64 1)
+  %r1 = load ptr, ptr %arg0, !tbaa !28
+  %r2 = getelementptr inbounds { ptr, ptr, ptr }, ptr %arg0, i32 0, i32 1
+  %r3 = load ptr, ptr %r2, !tbaa !28
+  %r4 = load i64, ptr %r3, !tbaa !19
+  %r5 = load ptr, ptr %r1, !tbaa !22
+  %r6 = trunc i64 %arg1 to i8
+  %r7 = getelementptr i8, ptr %r5, i64 %r4
+  store i8 %r6, ptr %r7
+  %r8 = add i64 %r4, 1
+  store i64 %r8, ptr %r3, !tbaa !19
+  ret void
+}
+
+!0 = !{}
+!1 = !{!"Sidra TBAA"}
+!2 = !{!"omnipotent char", !1, i64 0}
+!3 = !{!"sidra_str_len", !2, i64 0}
+!4 = !{!3, !3, i64 0}
+!5 = !{!"sidra_str_bytes", !2, i64 0}
+!6 = !{!5, !5, i64 0}
+!7 = !{!"sidra_gc_flag", !2, i64 0}
+!8 = !{!7, !7, i64 0}
+!9 = !{i64 0, i64 -9223372036854775808}
+!10 = !{!"branch_weights", i32 1, i32 2000}
+!11 = !{!"branch_weights", i32 2000, i32 1}
+!12 = !{!"sidra_arr_len", !2, i64 0}
+!13 = !{!12, !12, i64 0}
+!14 = !{!"sidra_cls_field", !2, i64 0}
+!15 = !{!14, !14, i64 0}
+!16 = !{!"sidra_arr_elem_scalar", !2, i64 0}
+!17 = !{!16, !16, i64 0}
+!18 = !{!"sidra_cell_scalar", !2, i64 0}
+!19 = !{!18, !18, i64 0}
+!20 = !{i64 1, i64 21}
+!21 = !{!"sidra_cell_ptr", !2, i64 0}
+!22 = !{!21, !21, i64 0}
+!23 = !{!"sidra_adt_tag", !2, i64 0}
+!24 = !{!23, !23, i64 0}
+!25 = !{!"sidra_adt_field_ptr", !2, i64 0}
+!26 = !{!25, !25, i64 0}
+!27 = !{!"sidra_adt_field_scalar", !2, i64 0}
+!28 = !{!27, !27, i64 0}
 

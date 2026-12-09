@@ -47,7 +47,6 @@ function _sdr_strConcat(a, b) { const r = new Uint8Array(a.length + b.length); r
 function _sdr_strEq(a, b) { if (a === b) return true; if (a.length !== b.length) return false; for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false; return true; }
 function _sdr_strByteAt(b, i) { const idx = Number(i); if (idx < 0 || idx >= b.length) throw new RangeError("Sidra string bounds"); return BigInt(b[idx]); }
 function _sdr_strSlice(b, a, e) { const s = Number(a), t = Number(e); if (s < 0 || t < s || t > b.length) throw new RangeError("Sidra string slice bounds"); return b.slice(s, t); }
-function _sdr_strFromBytes(arr, n) { const len = Number(n); if (len < 0 || len > arr.length) throw new RangeError("Sidra strFromBytes bounds"); const u = new Uint8Array(len); for (let i = 0; i < len; i++) u[i] = Number(arr[i]) & 255; return u; }
 function _sdr_strCmp(a, b) { if (a === b) return 0; const m = Math.min(a.length, b.length); for (let i = 0; i < m; i++) { if (a[i] !== b[i]) return a[i] < b[i] ? -1 : 1; } return a.length < b.length ? -1 : (a.length > b.length ? 1 : 0); }
 function _sdr_ptrAlloc(n) { const sz = Math.max(0, Number(n)); return { buf: new Uint8Array(sz), off: 0 }; }
 function _sdr_foreignPtrNew(raw, fin, _ext) { if (fin !== null && fin !== undefined) throw new Error("Sidra JS target does not support non-null C finalizers in foreignPtrNew"); return raw; }
@@ -56,20 +55,21 @@ function _sdr_ptrFromInt(v) { if (v === 0n) return null; throw new Error("ptrFro
 function _sdr_ptrToInt(p) { if (p === null) return 0n; throw new Error("ptrToInt is not supported for non-null JS buffer pointers"); }
 function _sdr_ptrDv(p) { return new DataView(p.buf.buffer, p.buf.byteOffset, p.buf.byteLength); }
 function _sdr_ptrByteAt(p, i) { return BigInt(p.buf[p.off + i]); }
-function _sdr_ptrSetByte(p, i, v) { p.buf[p.off + i] = Number(v) & 255; }
+function _sdr_ptrSetByte(p, i, v) { p.buf[p.off + i] = Number(v & 255n); }
 function _sdr_ptrReadI8(p, i) { return BigInt(_sdr_ptrDv(p).getInt8(p.off + i)); }
 function _sdr_ptrReadU16Le(p, i) { return BigInt(_sdr_ptrDv(p).getUint16(p.off + i, true)); }
+function _sdr_ptrReadU32Le(p, i) { return BigInt(_sdr_ptrDv(p).getUint32(p.off + i, true)); }
 function _sdr_ptrReadI32Le(p, i) { return BigInt(_sdr_ptrDv(p).getInt32(p.off + i, true)); }
 function _sdr_ptrReadI64Le(p, i) { return _sdr_ptrDv(p).getBigInt64(p.off + i, true); }
 function _sdr_ptrReadF32Le(p, i) { return _sdr_ptrDv(p).getFloat32(p.off + i, true); }
 function _sdr_ptrReadF64Le(p, i) { return _sdr_ptrDv(p).getFloat64(p.off + i, true); }
-function _sdr_ptrWriteU16Le(p, i, v) { _sdr_ptrDv(p).setUint16(p.off + i, Number(v) & 0xffff, true); }
+function _sdr_ptrWriteU16Le(p, i, v) { _sdr_ptrDv(p).setUint16(p.off + i, Number(v & 0xffffn), true); }
 function _sdr_ptrWriteI32Le(p, i, v) { _sdr_ptrDv(p).setInt32(p.off + i, Number(BigInt.asIntN(32, v)) | 0, true); }
 function _sdr_ptrWriteI64Le(p, i, v) { _sdr_ptrDv(p).setBigInt64(p.off + i, v, true); }
 function _sdr_ptrWriteF32Le(p, i, v) { _sdr_ptrDv(p).setFloat32(p.off + i, v, true); }
 function _sdr_ptrWriteF64Le(p, i, v) { _sdr_ptrDv(p).setFloat64(p.off + i, v, true); }
 function _sdr_ptrCopyBytes(dst, dOff, src, sOff, len) { if (len <= 0) return; dst.buf.set(src.buf.subarray(src.off + sOff, src.off + sOff + len), dst.off + dOff); }
-function _sdr_ptrCopyFromStr(dst, dOff, s, len) { if (len <= 0) return; dst.buf.set(s.subarray(0, len), dst.off + dOff); }
+function _sdr_ptrCopyFromStr(dst, dOff, s, len) { if (len <= 0) return; if (len > s.length) throw new RangeError("sys.ffi.copyFromStr: length exceeds string length"); dst.buf.set(s.subarray(0, len), dst.off + dOff); }
 function _sdr_ptrSliceFromStr(s, start, len) { return s.slice(start, start + len); }
 function _sdr_ptrSliceToString(p, len) { return p.buf.slice(p.off, p.off + Math.max(0, len | 0)); }
 function _sdr_ptrToString(p) { if (p === null) return _sdr_emptyStr; let e = p.off; while (e < p.buf.length && p.buf[e] !== 0) e++; return p.buf.slice(p.off, e); }
@@ -83,10 +83,13 @@ function _sdr_cstrPtr(s) { const b = _sdr_enc.encode(String(s)); const z = new U
 function _sdr_strtod(s) { const v = Number.parseFloat(_sdr_toJsStr(s)); return Number.isNaN(v) ? 0.0 : v; }
 const _sdr_f64dv = new DataView(new ArrayBuffer(8));
 function _sdr_fmt_g(f, prec) { _sdr_f64dv.setFloat64(0, Math.abs(f), false); const hi = _sdr_f64dv.getUint32(0), lo = _sdr_f64dv.getUint32(4); const re = (hi >>> 20) & 0x7ff; let m = (BigInt(hi & 0xfffff) << 32n) | BigInt(lo); const e2 = re === 0 ? -1074 : (m |= 1n << 52n, re - 1075); let k = Math.floor(Math.log10(Math.abs(f))); const sh = prec - 1 - k; let num = m, den = 1n; if (e2 >= 0) num <<= BigInt(e2); else den <<= BigInt(-e2); if (sh >= 0) num *= 10n ** BigInt(sh); else den *= 10n ** BigInt(-sh); const p10 = 10n ** BigInt(prec - 1), p10h = p10 * 10n; while (num >= den * p10h) { den *= 10n; k++; } while (num < den * p10) { num *= 10n; k--; } let q = num / den, r = num % den; const r2 = r * 2n; if (r2 > den || (r2 === den && (q & 1n) === 1n)) { q += 1n; if (q === p10h) { q = p10; k++; } } const d = q.toString(), sign = f < 0 ? "-" : ""; if (k < -4 || k >= prec) { const mt = (d[0] + (d.length > 1 ? "." + d.slice(1) : "")).replace(/\.?0+$/, ""); return sign + mt + "e" + (k >= 0 ? "+" : "-") + String(Math.abs(k)).padStart(2, "0"); } let s = k >= 0 ? (k + 1 >= d.length ? d + "0".repeat(k + 1 - d.length) : d.slice(0, k + 1) + "." + d.slice(k + 1)) : "0." + "0".repeat(-k - 1) + d; if (s.includes(".")) s = s.replace(/\.?0+$/, ""); return sign + s; }
-function _sdr_fmt_f64(f, p, cap) { if (!p || (cap | 0) <= 0) return 0; let s; if (Number.isNaN(f)) s = "NaN"; else if (f === Infinity) s = "inf"; else if (f === -Infinity) s = "-inf"; else if (Object.is(f, -0)) s = "-0.0"; else if (f === 0) s = "0.0"; else { s = _sdr_fmt_g(f, 15); if (Number(s) !== f) s = _sdr_fmt_g(f, 17); if (!s.includes(".") && !s.includes("e")) s += ".0"; } const b = _sdr_enc.encode(s); const n = Math.min(b.length, cap | 0); p.buf.set(b.subarray(0, n), p.off); return n | 0; }
-let _sdr_seed = 0x243f6a8885a308d3n;
+function _sdr_fmt_f64_str(f) { let s; if (Number.isNaN(f)) s = "NaN"; else if (f === Infinity) s = "inf"; else if (f === -Infinity) s = "-inf"; else if (Object.is(f, -0)) s = "-0.0"; else if (f === 0) s = "0.0"; else { s = _sdr_fmt_g(f, 15); if (Number(s) !== f) s = _sdr_fmt_g(f, 17); if (!s.includes(".") && !s.includes("e")) s += ".0"; } return _sdr_enc.encode(s); }
+function _sdr_fmt_f64(f, p, cap) { if (!p || (cap | 0) <= 0) return 0; const b = _sdr_fmt_f64_str(f); const n = Math.min(b.length, cap | 0); p.buf.set(b.subarray(0, n), p.off); return n | 0; }
+let _sdr_seed = (() => { try { if (globalThis.crypto && typeof globalThis.crypto.getRandomValues === "function") { const b = new Uint32Array(2); globalThis.crypto.getRandomValues(b); return BigInt.asIntN(64, (BigInt(b[0]) << 32n) | BigInt(b[1])); } } catch (_) {} return BigInt.asIntN(64, (BigInt(Date.now()) * 0x9e3779b97f4a7c15n) ^ BigInt(Math.floor(Math.random() * 0xffffffff))); })();
 function _sdr_rand_seed() { _sdr_seed = BigInt.asIntN(64, _sdr_seed + 0x9e3779b97f4a7c15n); return _sdr_seed; }
-function _sdr_host_os() { if (typeof process !== "undefined" && typeof process.platform === "string") { const p = process.platform; return _sdr_cstrPtr(p === "win32" ? "windows" : (p === "darwin" ? "macos" : (p === "linux" ? "linux" : p))); } return _sdr_cstrPtr("js"); }
+function _sdr_host_os_name() { if (typeof process !== "undefined" && typeof process.platform === "string") { const p = process.platform; return p === "win32" ? "windows" : (p === "darwin" ? "macos" : (p === "linux" ? "linux" : p)); } return "js"; }
+function _sdr_host_os_str() { return _sdr_enc.encode(_sdr_host_os_name()); }
+function _sdr_host_os() { return _sdr_cstrPtr(_sdr_host_os_name()); }
 function _sdr_host_arch() { if (typeof process !== "undefined" && typeof process.arch === "string") { const a = process.arch; return _sdr_cstrPtr(a === "x64" ? "x86_64" : a); } return _sdr_cstrPtr("js"); }
 function _sdr_exe_path() { return (typeof process !== "undefined" && Array.isArray(process.argv) && typeof process.argv[1] === "string") ? _sdr_cstrPtr(process.argv[1]) : null; }
 function _sdr_getenv(name) { const k = _sdr_toJsStr(name); if (typeof process !== "undefined" && process.env && Object.prototype.hasOwnProperty.call(process.env, k) && process.env[k] !== undefined) return _sdr_cstrPtr(process.env[k]); return null; }
@@ -137,7 +140,7 @@ function _sdr_hostCall(path, args) { const parts = path.split("."); let obj = gl
 
 
 function $f_main() {
-  _sdr_printLn(_sdr_s("Canvas Wasm module ready — rendering 60fps via sdr_frame(t, w, h)"));
+  _sdr_printLn(_sdr_s("Canvas2D module ready — rendering 60fps via sdr_frame(t, w, h)"));
   return undefined;
 }
 
@@ -154,66 +157,67 @@ function $f_sdr_frame($v_t, $v_w, $v_h) {
   const $v_minDim = $t1;
   const $v_baseR = ($v_minDim * _sdr_bits64ToFloat(0x3FD3D70A3D70A3D7n));
   const $v_ring = { v: 0n };
+  const $v__$licm_$10_$inv = ($v_t * _sdr_bits64ToFloat(0x3FF199999999999An));
   while (true) {
     if (!(($v_ring.v < 5n))) break;
     const $v_k = Number($v_ring.v);
     let $t2;
-    const $t3 = ($v_t * _sdr_bits64ToFloat(0x3FF199999999999An));
-    const $v__$inl_$0_$x = ($t3 - ($v_k * _sdr_bits64ToFloat(0x3FE6666666666666n)));
+    const $v__$inl_$0_$x = ($v__$licm_$10_$inv - ($v_k * _sdr_bits64ToFloat(0x3FE6666666666666n)));
     $t2 = Math.sin($v__$inl_$0_$x);
     const $v_pulse = (_sdr_bits64ToFloat(0x3FE0000000000000n) + (_sdr_bits64ToFloat(0x3FE0000000000000n) * $t2));
-    const $t4 = ($v_baseR * (_sdr_bits64ToFloat(0x3FDAE147AE147AE1n) + ($v_k * _sdr_bits64ToFloat(0x3FCC28F5C28F5C29n))));
-    const $v_rad = ($t4 + ($v_pulse * 5.0));
+    const $t3 = ($v_baseR * (_sdr_bits64ToFloat(0x3FDAE147AE147AE1n) + ($v_k * _sdr_bits64ToFloat(0x3FCC28F5C28F5C29n))));
+    const $v_rad = ($t3 + ($v_pulse * 5.0));
     _sdr_hostCall("sdr_canvas_ring", [$v_cx, $v_cy, $v_rad, 1.0, 23n, 22n, 21n, (_sdr_bits64ToFloat(0x3FB47AE147AE147Bn) + ($v_pulse * _sdr_bits64ToFloat(0x3FA999999999999An)))]);
     $v_ring.v = BigInt.asIntN(64, $v_ring.v + 1n);
   }
   const $v_count = 28n;
-  const $t5 = (2.0 * _sdr_bits64ToFloat(0x400921FB54442D18n));
-  const $v_step = ($t5 / Number($v_count));
+  const $t4 = (2.0 * _sdr_bits64ToFloat(0x400921FB54442D18n));
+  const $v_step = ($t4 / Number($v_count));
   const $v_i = { v: 0n };
+  const $v__$licm_$11_$inv = ($v_t * _sdr_bits64ToFloat(0x3FDCCCCCCCCCCCCDn));
+  const $v__$licm_$12_$inv = ($v_t * _sdr_bits64ToFloat(0x3FFCCCCCCCCCCCCDn));
+  const $v__$licm_$13_$inv = ($v_t * _sdr_bits64ToFloat(0x3FD6666666666666n));
+  const $v__$licm_$14_$inv = ($v_t * _sdr_bits64ToFloat(0x3FF6666666666666n));
+  const $v__$licm_$15_$inv = ($v_t * _sdr_bits64ToFloat(0x4004000000000000n));
   while (true) {
     if (!(($v_i.v < $v_count))) break;
     const $v_idx = $v_i.v;
     const $v_fi = Number($v_idx);
-    const $t6 = ($v_fi * $v_step);
-    const $v_angle = ($t6 + ($v_t * _sdr_bits64ToFloat(0x3FDCCCCCCCCCCCCDn)));
-    let $t7;
-    const $t8 = ($v_fi * 3.0);
-    const $v__$inl_$1_$x = ($t8 - ($v_t * _sdr_bits64ToFloat(0x3FFCCCCCCCCCCCCDn)));
-    $t7 = Math.sin($v__$inl_$1_$x);
-    const $v_wobble = (1.0 + (_sdr_bits64ToFloat(0x3FC999999999999An) * $t7));
+    const $v_angle = (($v_fi * $v_step) + $v__$licm_$11_$inv);
+    let $t5;
+    const $v__$inl_$1_$x = (($v_fi * 3.0) - $v__$licm_$12_$inv);
+    $t5 = Math.sin($v__$inl_$1_$x);
+    const $v_wobble = (1.0 + (_sdr_bits64ToFloat(0x3FC999999999999An) * $t5));
     const $v_x1 = ($v_cx + ((Math.cos($v_angle) * $v_baseR) * $v_wobble));
     const $v_y1 = ($v_cy + ((Math.sin($v_angle) * $v_baseR) * $v_wobble));
-    const $t9 = (($v_fi + 7.0) * $v_step);
-    const $v_nextAngle = ($t9 - ($v_t * _sdr_bits64ToFloat(0x3FD6666666666666n)));
-    let $t10;
-    const $t11 = ($v_fi * 2.0);
-    const $v__$inl_$4_$x = ($t11 + ($v_t * _sdr_bits64ToFloat(0x3FF6666666666666n)));
-    $t10 = Math.cos($v__$inl_$4_$x);
-    const $v_nextWobble = (1.0 + (_sdr_bits64ToFloat(0x3FC47AE147AE147Bn) * $t10));
+    const $v_nextAngle = ((($v_fi + 7.0) * $v_step) - $v__$licm_$13_$inv);
+    let $t6;
+    const $v__$inl_$4_$x = (($v_fi * 2.0) + $v__$licm_$14_$inv);
+    $t6 = Math.cos($v__$inl_$4_$x);
+    const $v_nextWobble = (1.0 + (_sdr_bits64ToFloat(0x3FC47AE147AE147Bn) * $t6));
     const $v_x2 = ($v_cx + (((Math.cos($v_nextAngle) * $v_baseR) * _sdr_bits64ToFloat(0x3FE70A3D70A3D70An)) * $v_nextWobble));
     const $v_y2 = ($v_cy + (((Math.sin($v_nextAngle) * $v_baseR) * _sdr_bits64ToFloat(0x3FE70A3D70A3D70An)) * $v_nextWobble));
     const $v_isAccent = (_sdr_irem64($v_idx, 4n) === 0n);
     if ($v_isAccent) {
       _sdr_hostCall("sdr_canvas_line", [$v_x1, $v_y1, $v_x2, $v_y2, _sdr_bits64ToFloat(0x3FF4CCCCCCCCCCCDn), 201n, 61n, 38n, _sdr_bits64ToFloat(0x3FE199999999999An)]);
-      let $t12;
-      const $v__$inl_$7_$x = (($v_t * _sdr_bits64ToFloat(0x4004000000000000n)) + $v_fi);
-      $t12 = Math.sin($v__$inl_$7_$x);
-      _sdr_hostCall("sdr_canvas_circle", [$v_x1, $v_y1, (_sdr_bits64ToFloat(0x4012666666666666n) + (_sdr_bits64ToFloat(0x3FF999999999999An) * $t12)), 201n, 61n, 38n, _sdr_bits64ToFloat(0x3FED70A3D70A3D71n)]);
+      let $t7;
+      const $v__$inl_$7_$x = ($v__$licm_$15_$inv + $v_fi);
+      $t7 = Math.sin($v__$inl_$7_$x);
+      _sdr_hostCall("sdr_canvas_circle", [$v_x1, $v_y1, (_sdr_bits64ToFloat(0x4012666666666666n) + (_sdr_bits64ToFloat(0x3FF999999999999An) * $t7)), 201n, 61n, 38n, _sdr_bits64ToFloat(0x3FED70A3D70A3D71n)]);
     } else {
       _sdr_hostCall("sdr_canvas_line", [$v_x1, $v_y1, $v_x2, $v_y2, _sdr_bits64ToFloat(0x3FEB333333333333n), 23n, 22n, 21n, _sdr_bits64ToFloat(0x3FC47AE147AE147Bn)]);
       _sdr_hostCall("sdr_canvas_circle", [$v_x1, $v_y1, _sdr_bits64ToFloat(0x4004000000000000n), 23n, 22n, 21n, _sdr_bits64ToFloat(0x3FE6666666666666n)]);
     }
     $v_i.v = BigInt.asIntN(64, $v_idx + 1n);
   }
-  let $t13;
+  let $t8;
   const $v__$inl_$8_$x = ($v_t * 2.0);
-  $t13 = Math.sin($v__$inl_$8_$x);
-  _sdr_hostCall("sdr_canvas_circle", [$v_cx, $v_cy, (_sdr_bits64ToFloat(0x401E000000000000n) + (2.0 * $t13)), 201n, 61n, 38n, _sdr_bits64ToFloat(0x3FED70A3D70A3D71n)]);
-  let $t14;
+  $t8 = Math.sin($v__$inl_$8_$x);
+  _sdr_hostCall("sdr_canvas_circle", [$v_cx, $v_cy, (_sdr_bits64ToFloat(0x401E000000000000n) + (2.0 * $t8)), 201n, 61n, 38n, _sdr_bits64ToFloat(0x3FED70A3D70A3D71n)]);
+  let $t9;
   const $v__$inl_$9_$x = ($v_t * _sdr_bits64ToFloat(0x3FF999999999999An));
-  $t14 = Math.cos($v__$inl_$9_$x);
-  return _sdr_hostCall("sdr_canvas_ring", [$v_cx, $v_cy, (17.0 + (_sdr_bits64ToFloat(0x400C000000000000n) * $t14)), _sdr_bits64ToFloat(0x3FF3333333333333n), 23n, 22n, 21n, _sdr_bits64ToFloat(0x3FD3333333333333n)]);
+  $t9 = Math.cos($v__$inl_$9_$x);
+  return _sdr_hostCall("sdr_canvas_ring", [$v_cx, $v_cy, (17.0 + (_sdr_bits64ToFloat(0x400C000000000000n) * $t9)), _sdr_bits64ToFloat(0x3FF3333333333333n), 23n, 22n, 21n, _sdr_bits64ToFloat(0x3FD3333333333333n)]);
 }
 
 function $f_std$math$abs($v_x) {
