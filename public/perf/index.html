@@ -3,14 +3,14 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Sidra Performance — Geisha → miko → Sidra Compiler &amp; Ecosystem Benchmarks</title>
-  <meta name="description" content="Authentic historical compiler throughput, peak RSS, artifact sizes, GC/runtime evolution, and ecosystem benchmarks for the Sidra programming language." />
+  <title>Sidra Build &amp; Runtime Performance</title>
+  <meta name="description" content="Continuous compiler build speed, peak RSS, artifact footprint, and runtime GC performance tracking for Sidra (Geisha → miko → Sidra)." />
   <link rel="icon" type="image/svg+xml" href="/assets/icon.svg" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/styles.css?v=6" />
-  <link rel="stylesheet" href="./perf.css?v=1" />
+  <link rel="stylesheet" href="./perf.css?v=2" />
 </head>
 <body>
   <header class="topbar">
@@ -35,246 +35,174 @@
   </header>
 
   <main class="perf-wrap">
-    <!-- EDITORIAL HEADER -->
-    <section class="perf-intro">
-      <p class="perf-kicker">Performance Tracker</p>
-      <h1 class="perf-title">
-        Geisha to Sidra, <span class="intro-accent">measured in the open.</span>
-      </h1>
-      <p class="perf-desc">
-        Uninterpolated compiler self-hosting throughput, peak memory, artifact footprint, GC evolution,
-        and real ecosystem library benchmarks—measured directly from historical commits on a single machine.
-      </p>
-      <div id="host-meta" class="perf-meta-line">Loading measurement metadata…</div>
-    </section>
-
-    <!-- OPEN KPI STRIP (NO CARDS / NO BOXES) -->
-    <section id="kpi-strip" class="kpi-strip" aria-label="Headline performance metrics">
-      <div class="kpi-item">
-        <div class="kpi-label">Self-Compile Throughput</div>
-        <div class="kpi-value" id="kpi-lps">—</div>
-        <div class="kpi-sub" id="kpi-lps-sub">Loading…</div>
+    <!-- COMPACT HEADER -->
+    <section class="perf-head">
+      <div>
+        <h1 class="perf-title">Sidra Build &amp; Runtime Performance</h1>
+        <p class="perf-sub">
+          持续追踪 <code>sidra2 build --no-cache -e</code> 自举冷构建耗时、峰值内存、产物体积与运行时 GC 趋势
+        </p>
       </div>
-      <div class="kpi-item">
-        <div class="kpi-label">Self-Compile Wall Time</div>
-        <div class="kpi-value" id="kpi-wall">—</div>
-        <div class="kpi-sub" id="kpi-wall-sub">Loading…</div>
-      </div>
-      <div class="kpi-item">
-        <div class="kpi-label">Compiler Peak RSS</div>
-        <div class="kpi-value" id="kpi-rss">—</div>
-        <div class="kpi-sub" id="kpi-rss-sub">Loading…</div>
-      </div>
-      <div class="kpi-item">
-        <div class="kpi-label">Binary &amp; Runtime</div>
-        <div class="kpi-value" id="kpi-size">—</div>
-        <div class="kpi-sub" id="kpi-size-sub">Loading…</div>
-      </div>
-      <div class="kpi-item">
-        <div class="kpi-label">Ecosystem Check Median</div>
-        <div class="kpi-value" id="kpi-eco">—</div>
-        <div class="kpi-sub" id="kpi-eco-sub">Loading…</div>
+      <div class="perf-head-meta">
+        <div class="perf-head-links">
+          <a href="https://github.com/sidra-lang/sidra.sdr" target="_blank" rel="noreferrer">sidra.sdr ↗</a>
+          <a href="./data/history.json" target="_blank" rel="noreferrer">history.json ↗</a>
+          <a href="./data/ci-history.json" target="_blank" rel="noreferrer">ci-history.json ↗</a>
+        </div>
+        <div id="meta-runner">正在加载基准数据…</div>
       </div>
     </section>
 
-    <!-- COMPILER EVOLUTION (ERA 0 -> ERA 6) -->
-    <section id="compiler-section" class="perf-section no-top-rule" aria-label="Compiler performance history">
-      <div class="section-head">
-        <div>
-          <h2 class="section-title">Compiler Evolution</h2>
-          <p class="section-sub">
-            From Haskell prototype and Rust <code>miko</code> through self-hosting fixed-point, parallel frontends, freestanding pure-Sidra runtime, and Core IR fusion.
-          </p>
+    <!-- TRACK & RANGE TOOLBAR -->
+    <div class="toolbar">
+      <div class="track-tabs" role="tablist" aria-label="Data track">
+        <button id="tab-backfill" class="tab-btn active" data-track="backfill" type="button" role="tab" aria-selected="true">
+          全史回溯 · Apple M5<span id="cnt-backfill" class="tab-count"></span>
+        </button>
+        <button id="tab-ci" class="tab-btn" data-track="ci" type="button" role="tab" aria-selected="false">
+          CI 持续追踪 · ubuntu-24.04<span id="cnt-ci" class="tab-count"></span>
+        </button>
+      </div>
+      <div class="range-tabs" role="group" aria-label="Commit range">
+        <button class="range-btn" data-range="15" type="button">最近 15</button>
+        <button class="range-btn" data-range="30" type="button">最近 30</button>
+        <button class="range-btn active" data-range="all" type="button">全部</button>
+      </div>
+    </div>
+
+    <!-- COMPACT KPI STRIP (WITH % DELTA VS PREVIOUS RECORD) -->
+    <section class="kpi-strip" aria-label="Latest benchmark metrics">
+      <div class="kpi-item">
+        <div class="kpi-label">自举冷构建耗时</div>
+        <div class="kpi-row">
+          <span class="kpi-value" id="kpi-wall">—</span>
+          <span class="kpi-delta" id="kpi-wall-delta"></span>
         </div>
+        <div class="kpi-sub" id="kpi-wall-sub">—</div>
       </div>
-
-      <!-- Era Narrative Strip -->
-      <div id="era-strip" class="era-strip" role="tablist" aria-label="Compiler eras"></div>
-      <div id="era-caption" class="era-caption"></div>
-
-      <!-- Metric Selector -->
-      <div class="tab-bar" role="tablist" aria-label="Compiler metrics">
-        <button class="tab-btn active" data-metric="loc_per_sec" type="button" role="tab" aria-selected="true">Throughput (LOC/s)</button>
-        <button class="tab-btn" data-metric="wall_s" type="button" role="tab" aria-selected="false">Self-Compile Time (s)</button>
-        <button class="tab-btn" data-metric="peak_rss_mb" type="button" role="tab" aria-selected="false">Peak RSS (MB)</button>
-        <button class="tab-btn" data-metric="peak_footprint_mb" type="button" role="tab" aria-selected="false">Footprint (MB)</button>
-        <button class="tab-btn" data-metric="artifacts" type="button" role="tab" aria-selected="false">Artifact Sizes</button>
-        <div id="artifact-sub" class="sub-toggle" style="display: none;">
-          <button class="sub-toggle-btn active" data-art="binary_mb" type="button">Compiler Binary (MB)</button>
-          <button class="sub-toggle-btn" data-art="runtime_a_kb" type="button">Runtime Archive (KB)</button>
-          <button class="sub-toggle-btn" data-art="ir_mb" type="button">LLVM IR (MB)</button>
+      <div class="kpi-item">
+        <div class="kpi-label">编译吞吐</div>
+        <div class="kpi-row">
+          <span class="kpi-value" id="kpi-lps">—</span>
+          <span class="kpi-delta" id="kpi-lps-delta"></span>
         </div>
+        <div class="kpi-sub" id="kpi-lps-sub">—</div>
       </div>
-
-      <!-- Click-to-compare A vs B inline bar -->
-      <div id="compare-bar" class="compare-bar" aria-live="polite"></div>
-
-      <!-- Main Interactive SVG Chart -->
-      <div id="compiler-chart-stage" class="chart-stage">
-        <div class="loading-state">Loading compiler history…</div>
-        <div id="compiler-tooltip" class="chart-tooltip" role="status"></div>
+      <div class="kpi-item">
+        <div class="kpi-label">峰值内存 Peak RSS</div>
+        <div class="kpi-row">
+          <span class="kpi-value" id="kpi-rss">—</span>
+          <span class="kpi-delta" id="kpi-rss-delta"></span>
+        </div>
+        <div class="kpi-sub" id="kpi-rss-sub">—</div>
       </div>
-      <div class="chart-hint">
-        <span>Hover any commit for exact metrics · Click any two points to compare A vs B</span>
-        <span id="compiler-count-note"></span>
+      <div class="kpi-item">
+        <div class="kpi-label">二进制 / LLVM IR</div>
+        <div class="kpi-row">
+          <span class="kpi-value" id="kpi-size">—</span>
+          <span class="kpi-delta" id="kpi-size-delta"></span>
+        </div>
+        <div class="kpi-sub" id="kpi-size-sub">—</div>
+      </div>
+      <div class="kpi-item">
+        <div class="kpi-label">运行时 GC · parsec</div>
+        <div class="kpi-row">
+          <span class="kpi-value" id="kpi-gc">—</span>
+          <span class="kpi-delta" id="kpi-gc-delta"></span>
+        </div>
+        <div class="kpi-sub" id="kpi-gc-sub">—</div>
       </div>
     </section>
 
-    <!-- GC & RUNTIME EVOLUTION -->
-    <section id="gc-section" class="perf-section" aria-label="GC and runtime evolution">
-      <div class="section-head">
-        <div>
-          <h2 class="section-title">GC &amp; Runtime Evolution</h2>
-          <p class="section-sub">
-            5 workloads from <code>scripts/bench_gc</code> tracked from <code>v0.6.0</code> (.sdr rename) through Immix evacuation, concurrent tri-color mark, freestanding Sidra GC, and P5–P8.5 codegen.
-          </p>
+    <!-- 2x2 CORE CHARTS GRID (ALL 4 VISIBLE AT ONCE) -->
+    <section class="charts-grid" aria-label="Core performance trend charts">
+      <!-- 1. Wall Time & Throughput (Dual Axis) -->
+      <div class="chart-panel">
+        <div class="chart-head">
+          <h2 class="chart-title">自举冷构建耗时 (s) &amp; 编译吞吐 (LOC/s)</h2>
+          <div class="chart-legend">
+            <span class="leg-item"><span class="leg-line" style="background:#C93D26"></span>Wall (s)</span>
+            <span class="leg-item"><span class="leg-line" style="background:#2A7B6F"></span>LOC/s</span>
+          </div>
+        </div>
+        <div id="chart-speed" class="chart-stage">
+          <div class="chart-tooltip"></div>
         </div>
       </div>
 
-      <div class="tab-bar" role="tablist" aria-label="GC metrics">
-        <button class="tab-btn active" data-gc-metric="norm_wall" type="button" role="tab" aria-selected="true">Relative Time (v0.6.0 = 1.0×)</button>
-        <button class="tab-btn" data-gc-metric="wall_ms" type="button" role="tab" aria-selected="false">Wall Time (ms)</button>
-        <button class="tab-btn" data-gc-metric="rss_mb" type="button" role="tab" aria-selected="false">Peak RSS (MB)</button>
-        <button class="tab-btn" data-gc-metric="footprint_mb" type="button" role="tab" aria-selected="false">Footprint (MB)</button>
+      <!-- 2. Peak RSS & Footprint -->
+      <div class="chart-panel">
+        <div class="chart-head">
+          <h2 class="chart-title">编译峰值内存 (MiB)</h2>
+          <div class="chart-legend">
+            <span class="leg-item"><span class="leg-line" style="background:#3B66A8"></span>Peak RSS</span>
+            <span class="leg-item" id="leg-footprint"><span class="leg-line dashed" style="color:#8E887F"></span>Footprint</span>
+          </div>
+        </div>
+        <div id="chart-mem" class="chart-stage">
+          <div class="chart-tooltip"></div>
+        </div>
       </div>
 
-      <div id="gc-legend" class="legend-row"></div>
-      <div id="gc-chart-stage" class="chart-stage">
-        <div class="loading-state">Loading GC benchmarks…</div>
-        <div id="gc-tooltip" class="chart-tooltip" role="status"></div>
+      <!-- 3. Artifact Sizes -->
+      <div class="chart-panel">
+        <div class="chart-head">
+          <h2 class="chart-title">产物体积：二进制 / LLVM IR / 运行时</h2>
+          <div class="chart-legend">
+            <span class="leg-item"><span class="leg-line" style="background:#5C6B73"></span>LLVM IR (MiB)</span>
+            <span class="leg-item"><span class="leg-line" style="background:#C93D26"></span>Binary (MiB)</span>
+            <span class="leg-item"><span class="leg-line dashed" style="color:#7E5296"></span>Runtime (KiB)</span>
+          </div>
+        </div>
+        <div id="chart-size" class="chart-stage">
+          <div class="chart-tooltip"></div>
+        </div>
       </div>
 
-      <div class="table-scroll" style="margin-top: 22px;">
-        <table class="perf-table" id="gc-summary-table">
-          <thead>
-            <tr>
-              <th>Workload</th>
-              <th class="num">v0.6.0 Wall</th>
-              <th class="num">HEAD Wall</th>
-              <th class="num">Speedup</th>
-              <th class="num">v0.6.0 RSS</th>
-              <th class="num">HEAD RSS</th>
-              <th class="num">HEAD Footprint</th>
-            </tr>
-          </thead>
-          <tbody id="gc-summary-body"></tbody>
-        </table>
+      <!-- 4. Runtime GC & Frozen Workload -->
+      <div class="chart-panel">
+        <div class="chart-head">
+          <h2 class="chart-title">运行时 GC 与固定项目演进 (ms)</h2>
+          <div class="chart-legend">
+            <span class="leg-item"><span class="leg-line" style="background:#C93D26"></span>GC short</span>
+            <span class="leg-item"><span class="leg-line" style="background:#2A7B6F"></span>GC graph</span>
+            <span class="leg-item"><span class="leg-line" style="background:#7E5296"></span>GC multicore</span>
+            <span class="leg-item"><span class="leg-line dashed" style="color:#3B66A8"></span>parsec check</span>
+          </div>
+        </div>
+        <div id="chart-gc" class="chart-stage">
+          <div class="chart-tooltip"></div>
+        </div>
       </div>
     </section>
 
-    <!-- LIBRARY COMPILE SPEED TREND (shown if >=2 points) -->
-    <section id="lib-trend-section" class="perf-section" style="display: none;" aria-label="Library compile time trend">
-      <div class="section-head">
-        <div>
-          <h2 class="section-title">Real Library Check Speed Over Time</h2>
-          <p class="section-sub">
-            Cold <code>sidra check --no-cache</code> wall time on pure-Sidra libraries across compiler generations.
-          </p>
-        </div>
+    <!-- RECENT RUNS / COMMIT HISTORY TABLE -->
+    <section class="runs-section" aria-label="Commit history">
+      <div class="runs-head">
+        <h2 class="runs-title">提交运行记录</h2>
+        <span id="runs-count-note" class="runs-note"></span>
       </div>
-      <div id="lib-trend-legend" class="legend-row"></div>
-      <div id="lib-trend-stage" class="chart-stage">
-        <div id="lib-trend-tooltip" class="chart-tooltip" role="status"></div>
-      </div>
-    </section>
-
-    <!-- ECOSYSTEM LIBRARIES & LARGE APPS MATRIX -->
-    <section id="ecosystem-section" class="perf-section" aria-label="Ecosystem libraries and applications">
-      <div class="section-head">
-        <div>
-          <h2 class="section-title">Ecosystem Libraries &amp; Large Applications</h2>
-          <p class="section-sub">
-            Cold <code>sidra check --no-cache</code>, test/build time, peak RSS, and WasmGC output sizes measured with the current <code>HEAD</code> compiler.
-          </p>
-        </div>
-      </div>
-
-      <div class="tab-bar" role="tablist" aria-label="Ecosystem filter">
-        <button class="tab-btn active" data-eco-filter="all" type="button" role="tab" aria-selected="true">All</button>
-        <button class="tab-btn" data-eco-filter="library" type="button" role="tab" aria-selected="false">Official Libraries</button>
-        <button class="tab-btn" data-eco-filter="app" type="button" role="tab" aria-selected="false">Large Applications</button>
-      </div>
-
       <div class="table-scroll">
-        <table class="perf-table" id="eco-table">
+        <table class="runs-table">
           <thead>
             <tr>
-              <th class="sortable" data-sort="name">Package</th>
-              <th class="num sortable" data-sort="loc">LOC</th>
-              <th class="num sortable" data-sort="check_ms">Check (ms)</th>
-              <th class="num sortable sort-active" data-sort="check_loc_per_sec">Throughput (LOC/s)</th>
-              <th class="num sortable" data-sort="test_or_build_ms">Test / Build</th>
-              <th class="num sortable" data-sort="peak_rss">Peak RSS</th>
-              <th class="num sortable" data-sort="wasm_kb">WasmGC</th>
+              <th>Commit</th>
+              <th>提交信息</th>
+              <th>日期</th>
+              <th>触发</th>
+              <th class="num">Wall</th>
+              <th class="num">LOC/s</th>
+              <th class="num">Peak RSS</th>
+              <th class="num">Bin / IR</th>
+              <th class="num">GC (short / par)</th>
+              <th class="num">parsec</th>
+              <th class="num">Run</th>
             </tr>
           </thead>
-          <tbody id="eco-body"></tbody>
+          <tbody id="runs-body"></tbody>
         </table>
       </div>
-    </section>
-
-    <!-- MICROBENCHMARKS (std.bench) -->
-    <section id="micro-section" class="perf-section" aria-label="Ecosystem microbenchmarks">
-      <div class="section-head">
-        <div>
-          <h2 class="section-title">Parser &amp; Serialization Microbenchmarks</h2>
-          <p class="section-sub">
-            Measured via <code>sidra bench --rounds 5 --json</code> on official <code>benches/*.sdr</code> suites (SIMD structural indexing, JSON, YAML, TOML, Pratt expressions).
-          </p>
-        </div>
-      </div>
-
-      <div class="tab-bar" id="micro-pkg-tabs" role="tablist" aria-label="Microbenchmark package filter"></div>
-
-      <div class="table-scroll">
-        <table class="perf-table" id="micro-table">
-          <thead>
-            <tr>
-              <th>Package</th>
-              <th>Benchmark</th>
-              <th class="num">Median</th>
-              <th class="num">Min – Max</th>
-              <th class="num">Throughput (ops/s)</th>
-            </tr>
-          </thead>
-          <tbody id="micro-body"></tbody>
-        </table>
-      </div>
-    </section>
-
-    <!-- FULL COMMIT LOG & METHODOLOGY -->
-    <section id="methodology-section" class="perf-section" aria-label="Full commit measurements and methodology">
-      <h2 class="section-title" style="margin-bottom: 12px;">All Measured Commits &amp; Reproducibility</h2>
-      <details class="perf-details">
-        <summary id="commit-log-summary">Inspect every measured commit</summary>
-        <div class="table-scroll" style="margin-top: 12px;">
-          <table class="perf-table" id="commit-table">
-            <thead>
-              <tr>
-                <th>Commit</th>
-                <th>Date</th>
-                <th>Milestone</th>
-                <th class="num">LOC</th>
-                <th class="num">Wall</th>
-                <th class="num">LOC/s</th>
-                <th class="num">Peak RSS</th>
-                <th class="num">Footprint</th>
-                <th class="num">Binary</th>
-                <th class="num">Runtime</th>
-                <th class="num">LLVM IR</th>
-              </tr>
-            </thead>
-            <tbody id="commit-body"></tbody>
-          </table>
-        </div>
-        <div id="skipped-commits-note" class="skipped-note"></div>
-      </details>
-
-      <div class="repro-line">
-        <span>Append the latest <code>sidra.sdr</code> commit locally:</span>
-        <code>python3 scripts/collect_perf.py --append-head</code>
-        <a class="sha-link" href="./data/perf.json" target="_blank" rel="noreferrer">Raw perf.json ↗</a>
-      </div>
+      <div id="origin-footnote" class="origin-footnote"></div>
     </section>
   </main>
 
@@ -285,6 +213,6 @@
     </div>
   </footer>
 
-  <script type="module" src="./perf.js?v=1"></script>
+  <script type="module" src="./perf.js?v=2"></script>
 </body>
 </html>

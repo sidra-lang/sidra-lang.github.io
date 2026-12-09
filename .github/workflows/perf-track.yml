@@ -1,0 +1,127 @@
+name: Track Sidra Build & Runtime Performance
+
+on:
+  schedule:
+    - cron: "0 4 * * *"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Force re-measure even if sidra.sdr HEAD SHA is already recorded"
+        required: false
+        default: "false"
+        type: choice
+        options: ["false", "true"]
+  repository_dispatch:
+    types: [sidra-main-pushed]
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "perf-track"
+  cancel-in-progress: false
+
+jobs:
+  benchmark:
+    name: Measure sidra.sdr main (ubuntu-24.04)
+    runs-on: ubuntu-24.04
+    outputs:
+      updated: ${{ steps.record.outputs.updated }}
+    steps:
+      - name: Checkout sidra-lang.github.io
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Clone sidra.sdr main & frozen parsec.sdr workload
+        run: |
+          git clone --depth 1 https://github.com/sidra-lang/sidra.sdr.git /tmp/sidra-src
+          git clone https://github.com/sidra-lang/parsec.sdr.git /tmp/parsec-src
+          git -C /tmp/parsec-src checkout 24b47d389aba89b26e795eb18890067cb9d5dcab || true
+
+      - name: Check if HEAD SHA needs measurement
+        id: check
+        run: |
+          FORCE_FLAG=""
+          if [ "${{ github.event.inputs.force }}" = "true" ]; then
+            FORCE_FLAG="--force"
+          fi
+          set +e
+          python3 scripts/ci_record_perf.py \
+            --sidra-dir /tmp/sidra-src \
+            --output public/perf/data/ci-history.json \
+            --check-only $FORCE_FLAG
+          rc=$?
+          set -e
+          if [ "$rc" -eq 0 ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install clang & GNU time
+        if: steps.check.outputs.run == 'true'
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft*.list /etc/apt/sources.list.d/azure*.list
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang xz-utils time
+
+      - name: Build sidra.sdr Stage-2 compiler & runtime
+        if: steps.check.outputs.run == 'true'
+        run: |
+          make -C /tmp/sidra-src CC=clang stage2
+
+      - name: Measure self-compile, Peak RSS, artifacts, bench_gc & parsec check
+        id: record
+        if: steps.check.outputs.run == 'true'
+        run: |
+          RUN_URL="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          python3 scripts/ci_record_perf.py \
+            --sidra-dir /tmp/sidra-src \
+            --parsec-dir /tmp/parsec-src \
+            --output public/perf/data/ci-history.json \
+            --trigger "${GITHUB_EVENT_NAME}" \
+            --run-url "${RUN_URL}" \
+            --rounds 3
+          echo "updated=true" >> "$GITHUB_OUTPUT"
+
+      - name: Commit & push updated ci-history.json
+        if: steps.record.outputs.updated == 'true'
+        run: |
+          SHORT_SHA=$(git -C /tmp/sidra-src rev-parse --short HEAD)
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add public/perf/data/ci-history.json
+          if ! git diff --cached --quiet; then
+            git commit -m "perf(ci): record sidra.sdr@${SHORT_SHA} (ubuntu-24.04)"
+            git pull --rebase origin main
+            git push origin main
+          fi
+
+  deploy:
+    name: Deploy updated Pages site
+    needs: benchmark
+    if: needs.benchmark.outputs.updated == 'true'
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    concurrency:
+      group: "pages"
+      cancel-in-progress: false
+    steps:
+      - name: Checkout latest main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+      - name: Upload artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: "./public"
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

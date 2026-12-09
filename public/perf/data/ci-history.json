@@ -1,0 +1,11 @@
+{
+  "schema_version": 2,
+  "track": "ci",
+  "title": "CI \u6301\u7eed\u8ffd\u8e2a (ubuntu-24.04)",
+  "runner": "GitHub Actions \u00b7 ubuntu-24.04 (x86_64)",
+  "clang": "Ubuntu clang",
+  "llvm": "LLVM",
+  "updated_at": "",
+  "origin_note": "Automated tracking via .github/workflows/perf-track.yml on every scheduled/dispatched run against sidra-lang/sidra.sdr main.",
+  "entries": []
+}
