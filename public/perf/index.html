@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/styles.css?v=6" />
-  <link rel="stylesheet" href="./perf.css?v=2" />
+  <link rel="stylesheet" href="./perf.css?v=3" />
 </head>
 <body>
   <header class="topbar">
@@ -56,11 +56,11 @@
     <!-- TRACK & RANGE TOOLBAR -->
     <div class="toolbar">
       <div class="track-tabs" role="tablist" aria-label="Data track">
-        <button id="tab-backfill" class="tab-btn active" data-track="backfill" type="button" role="tab" aria-selected="true">
-          全史回溯 · Apple M5<span id="cnt-backfill" class="tab-count"></span>
+        <button id="tab-ci" class="tab-btn active" data-track="ci" type="button" role="tab" aria-selected="true">
+          <span class="live-dot" aria-hidden="true"></span>CI 持续追踪 · ubuntu-24.04<span class="tab-role">实时</span><span id="cnt-ci" class="tab-count"></span>
         </button>
-        <button id="tab-ci" class="tab-btn" data-track="ci" type="button" role="tab" aria-selected="false">
-          CI 持续追踪 · ubuntu-24.04<span id="cnt-ci" class="tab-count"></span>
+        <button id="tab-backfill" class="tab-btn" data-track="history" type="button" role="tab" aria-selected="false">
+          历史回溯 · Apple M5<span class="tab-role">静态档案</span><span id="cnt-backfill" class="tab-count"></span>
         </button>
       </div>
       <div class="range-tabs" role="group" aria-label="Commit range">
@@ -213,6 +213,6 @@
     </div>
   </footer>
 
-  <script type="module" src="./perf.js?v=2"></script>
+  <script type="module" src="./perf.js?v=3"></script>
 </body>
 </html>

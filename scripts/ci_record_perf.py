@@ -1,29 +1,34 @@
 #!/usr/bin/env python3
 """
-Continuous Performance Recorder for Sidra CI (ubuntu-24.04) & Local Appends.
+Continuous Performance Recorder for Sidra CI (ubuntu-24.04) & Range Backfill.
 
-Measures against a built sidra.sdr checkout (`make stage2`):
+Discovers unmeasured first-parent commits on `sidra.sdr` main since the last
+recorded SHA in `ci-history.json`, builds each commit cleanly (`make CC=clang stage2`),
+and measures:
   1. Cold self-compile (`build/sidra2 build --no-cache -e -o build/perf_stage3.ll`)
-     - wall_s, loc_per_sec, peak_rss_mib (via GNU `/usr/bin/time -v` on Linux or `-l` on macOS)
+     - wall_s, loc_per_sec, peak_rss_mib (GNU `/usr/bin/time -v` on Linux / `-l` on macOS)
      - binary_mib (`build/sidra2`), ir_mib (`build/perf_stage3.ll`), runtime_kib (`build/libsidra_runtime.a`)
   2. GC / runtime benchmarks (`scripts/bench_gc/workload.sdr`, 5 scenarios)
   3. Frozen library workload (`parsec.sdr` cold `sidra check --no-cache`)
 
-Appends/updates an entry in `public/perf/data/ci-history.json` (or `--output`).
+Persists `ci-history.json` atomically after each measured commit so partial
+progress is never lost if an individual historical commit fails to build.
 """
 
 import argparse
 import datetime
+import hashlib
 import json
 import os
 import platform
 import re
+import shutil
 import statistics
 import subprocess
 import sys
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 GC_SCENARIOS = [
     (1, "short_lived_alloc", 25000),
@@ -34,11 +39,26 @@ GC_SCENARIOS = [
 ]
 
 
-def run_cmd(cmd: List[str], cwd: Optional[str] = None, env: Optional[Dict[str, str]] = None, timeout: int = 300) -> subprocess.CompletedProcess:
+def log(msg: str) -> None:
+    ts = datetime.datetime.now(datetime.timezone.utc).strftime("%H:%M:%S")
+    print(f"[{ts}] {msg}", flush=True)
+
+
+def run_cmd(
+    cmd: List[str],
+    cwd: Optional[str] = None,
+    env: Optional[Dict[str, str]] = None,
+    timeout: int = 360,
+) -> subprocess.CompletedProcess:
     return subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True, timeout=timeout)
 
 
-def run_timed(cmd: List[str], cwd: Optional[str] = None, env: Optional[Dict[str, str]] = None, timeout: int = 240) -> Dict[str, Any]:
+def run_timed(
+    cmd: List[str],
+    cwd: Optional[str] = None,
+    env: Optional[Dict[str, str]] = None,
+    timeout: int = 240,
+) -> Dict[str, Any]:
     is_darwin = sys.platform == "darwin"
     if is_darwin:
         wrapped = ["/usr/bin/time", "-l"] + cmd
@@ -62,7 +82,6 @@ def run_timed(cmd: List[str], cwd: Optional[str] = None, env: Optional[Dict[str,
         if m_foot:
             foot_mib = round(int(m_foot.group(1)) / (1024.0 * 1024.0), 2)
     else:
-        # GNU time -v reports Maximum resident set size (kbytes)
         m_rss = re.search(r"Maximum resident set size \(kbytes\):\s*(\d+)", stderr)
         if m_rss:
             rss_mib = round(int(m_rss.group(1)) / 1024.0, 2)
@@ -89,8 +108,10 @@ def count_src_loc(sidra_dir: Path) -> int:
     return total
 
 
-def git_meta(repo: Path) -> Dict[str, str]:
-    r = run_cmd(["git", "-C", str(repo), "show", "-s", "--format=%H%n%h%n%aI%n%s", "HEAD"])
+def git_meta(repo: Path, ref: str = "HEAD") -> Dict[str, str]:
+    r = run_cmd(["git", "-C", str(repo), "show", "-s", "--format=%H%n%h%n%aI%n%s", ref])
+    if r.returncode != 0:
+        raise RuntimeError(f"git show {ref} failed: {r.stderr.strip()}")
     lines = r.stdout.splitlines()
     return {
         "sha": lines[0].strip(),
@@ -124,6 +145,115 @@ def detect_runner() -> Dict[str, str]:
     return {"runner": runner, "clang": clang_ver}
 
 
+def stage0_seed_key(sidra_dir: Path, clang_ver: str) -> Optional[str]:
+    seeds = [
+        sidra_dir / "bootstrap" / "stage0.ll.xz",
+        sidra_dir / "bootstrap" / "stage0_runtime.ll.xz",
+        sidra_dir / "bootstrap" / "stage0_sys_fs.ll.xz",
+    ]
+    if not seeds[0].exists():
+        return None
+    h = hashlib.sha256()
+    h.update(clang_ver.encode("utf-8"))
+    for s in seeds:
+        h.update(s.name.encode("utf-8"))
+        if s.exists():
+            h.update(s.read_bytes())
+        else:
+            h.update(b"<missing>")
+    return h.hexdigest()[:16]
+
+
+def restore_stage0_cache(sidra_dir: Path, cache_dir: Optional[Path], key: Optional[str]) -> bool:
+    if not cache_dir or not key:
+        return False
+    slot = cache_dir / key
+    if not (slot / "stage0.o").exists():
+        return False
+    build_dir = sidra_dir / "build"
+    build_dir.mkdir(parents=True, exist_ok=True)
+    # Materialize placeholder .ll files older than restored .o so Make sees .o as fresh
+    seed_pairs = [
+        ("bootstrap/stage0.ll.xz", "stage0.ll", "stage0.o"),
+        ("bootstrap/stage0_runtime.ll.xz", "stage0_runtime.ll", "stage0_runtime.o"),
+        ("bootstrap/stage0_sys_fs.ll.xz", "stage0_sys_fs.ll", "stage0_sys_fs.o"),
+    ]
+    now = time.time()
+    restored = 0
+    for seed_rel, ll_name, obj_name in seed_pairs:
+        if (sidra_dir / seed_rel).exists() and (slot / obj_name).exists():
+            ll_dst = build_dir / ll_name
+            ll_dst.write_bytes(b"")
+            os.utime(ll_dst, (now - 10, now - 10))
+            obj_dst = build_dir / obj_name
+            shutil.copy2(slot / obj_name, obj_dst)
+            os.utime(obj_dst, (now + 5, now + 5))
+            restored += 1
+    if restored > 0:
+        log(f"  Restored {restored} cached stage0 object(s) (key={key})")
+        return True
+    return False
+
+
+def save_stage0_cache(sidra_dir: Path, cache_dir: Optional[Path], key: Optional[str]) -> None:
+    if not cache_dir or not key:
+        return
+    build_dir = sidra_dir / "build"
+    if not (build_dir / "stage0.o").exists():
+        return
+    slot = cache_dir / key
+    slot.mkdir(parents=True, exist_ok=True)
+    for obj_name in ("stage0.o", "stage0_runtime.o", "stage0_sys_fs.o"):
+        src = build_dir / obj_name
+        if src.exists() and not (slot / obj_name).exists():
+            shutil.copy2(src, slot / obj_name)
+
+
+def resolve_pending_commits(
+    sidra_dir: Path,
+    data: Dict[str, Any],
+    target_sha: Optional[str],
+    max_commits: int,
+    force: bool,
+) -> List[str]:
+    entries = data.get("entries", [])
+    existing_shas = {e["sha"] for e in entries}
+
+    if target_sha:
+        full = git_meta(sidra_dir, target_sha)["sha"]
+        if full in existing_shas and not force:
+            return []
+        return [full]
+
+    head_sha = git_meta(sidra_dir, "HEAD")["sha"]
+    last_sha = entries[-1]["sha"] if entries else None
+
+    candidates: List[str] = []
+    if last_sha:
+        chk = run_cmd(["git", "-C", str(sidra_dir), "cat-file", "-e", f"{last_sha}^{{commit}}"])
+        if chk.returncode == 0:
+            rev = run_cmd(
+                ["git", "-C", str(sidra_dir), "rev-list", "--first-parent", "--reverse", f"{last_sha}..HEAD"]
+            )
+            if rev.returncode == 0:
+                candidates = [ln.strip() for ln in rev.stdout.splitlines() if ln.strip()]
+        else:
+            log(f"Last recorded SHA {last_sha[:7]} not found in git history; falling back to HEAD {head_sha[:7]}.")
+            candidates = [head_sha]
+    else:
+        candidates = [head_sha]
+
+    if not force:
+        candidates = [s for s in candidates if s not in existing_shas]
+    elif not candidates:
+        candidates = [head_sha]
+
+    if max_commits > 0 and len(candidates) > max_commits:
+        log(f"Found {len(candidates)} pending commits; capping this run to oldest {max_commits} commits.")
+        candidates = candidates[:max_commits]
+    return candidates
+
+
 def measure_gc(sidra_bin: Path, rt_lib: Path, sidra_dir: Path, repeats: int = 3) -> Optional[Dict[str, Any]]:
     workload = sidra_dir / "scripts" / "bench_gc" / "workload.sdr"
     if not workload.exists():
@@ -142,7 +272,7 @@ def measure_gc(sidra_bin: Path, rt_lib: Path, sidra_dir: Path, repeats: int = 3)
         timeout=120,
     )
     if r_b.returncode != 0:
-        print(f"bench_gc build failed: {(r_b.stderr or r_b.stdout)[-300:]}", file=sys.stderr)
+        log(f"  bench_gc build failed: {(r_b.stderr or r_b.stdout)[-300:]}")
         return None
 
     out: Dict[str, Any] = {}
@@ -151,7 +281,7 @@ def measure_gc(sidra_bin: Path, rt_lib: Path, sidra_dir: Path, repeats: int = 3)
         for _ in range(repeats):
             r = run_timed([str(out_bin), str(sid), str(count)], cwd=str(sidra_dir), env=env, timeout=90)
             if not r["ok"]:
-                print(f"bench_gc {name} failed: {r['stderr'][-200:]}", file=sys.stderr)
+                log(f"  bench_gc {name} failed: {r['stderr'][-200:]}")
                 return None
             walls.append(r["wall_ms"])
             if r["peak_rss_mib"] is not None:
@@ -164,7 +294,9 @@ def measure_gc(sidra_bin: Path, rt_lib: Path, sidra_dir: Path, repeats: int = 3)
     return out
 
 
-def measure_parsec_check(sidra_bin: Path, rt_lib: Path, parsec_dir: Optional[Path], repeats: int = 3) -> Optional[float]:
+def measure_parsec_check(
+    sidra_bin: Path, rt_lib: Path, parsec_dir: Optional[Path], repeats: int = 3
+) -> Optional[float]:
     if not parsec_dir or not parsec_dir.is_dir():
         return None
     env = os.environ.copy()
@@ -175,63 +307,63 @@ def measure_parsec_check(sidra_bin: Path, rt_lib: Path, parsec_dir: Optional[Pat
     for _ in range(repeats):
         r = run_timed([str(sidra_bin), "check", "--no-cache"], cwd=str(parsec_dir), env=env, timeout=90)
         if not r["ok"]:
-            print(f"parsec check failed: {(r['stderr'] or r['stdout'])[-200:]}", file=sys.stderr)
+            log(f"  parsec check failed: {(r['stderr'] or r['stdout'])[-200:]}")
             return None
         walls.append(r["wall_ms"])
     return round(statistics.median(walls), 1) if walls else None
 
 
-def main() -> None:
-    ap = argparse.ArgumentParser(description="Record Sidra compiler & runtime performance into ci-history.json")
-    ap.add_argument("--sidra-dir", required=True, help="Path to built sidra.sdr checkout")
-    ap.add_argument("--parsec-dir", default=None, help="Path to frozen parsec.sdr checkout")
-    ap.add_argument("--output", required=True, help="Path to ci-history.json")
-    ap.add_argument("--trigger", default="manual", help="Trigger label (schedule, workflow_dispatch, repository_dispatch)")
-    ap.add_argument("--run-url", default=None, help="GitHub Actions run URL")
-    ap.add_argument("--rounds", type=int, default=3)
-    ap.add_argument("--check-only", action="store_true", help="Exit 0 if HEAD needs measurement, exit 2 if already present")
-    ap.add_argument("--force", action="store_true", help="Re-measure even if HEAD SHA already exists")
-    args = ap.parse_args()
+def save_json_atomic(path: Path, data: Dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    os.replace(tmp, path)
 
-    sidra_dir = Path(args.sidra_dir).resolve()
-    out_path = Path(args.output).resolve()
-    meta = git_meta(sidra_dir)
 
-    if out_path.exists():
-        data = json.loads(out_path.read_text(encoding="utf-8"))
-    else:
-        data = {
-            "schema_version": 2,
-            "track": "ci",
-            "title": "CI 持续追踪 (ubuntu-24.04)",
-            "runner": "",
-            "clang": "",
-            "updated_at": "",
-            "origin_note": "Automated tracking via .github/workflows/perf-track.yml against sidra-lang/sidra.sdr main.",
-            "entries": [],
-        }
-
-    existing_shas = {e["sha"] for e in data.get("entries", [])}
-    if args.check_only:
-        if meta["sha"] in existing_shas and not args.force:
-            print(f"Commit {meta['short_sha']} already recorded in {out_path}.")
-            sys.exit(2)
-        print(f"Commit {meta['short_sha']} needs measurement.")
-        sys.exit(0)
-
-    sidra_bin = sidra_dir / "build" / "sidra2"
-    rt_lib = sidra_dir / "build" / "libsidra_runtime.a"
-    if not sidra_bin.exists():
-        print(f"ERROR: {sidra_bin} not found. Run `make stage2` first.", file=sys.stderr)
-        sys.exit(1)
+def build_and_measure_commit(
+    sidra_dir: Path,
+    sha: str,
+    parsec_dir: Optional[Path],
+    trigger: str,
+    run_url: Optional[str],
+    rounds: int,
+    stage0_cache_dir: Optional[Path],
+    clang_ver: str,
+    skip_build: bool = False,
+) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
+    meta = git_meta(sidra_dir, sha)
+    log(f"=== [{meta['short_sha']}] {meta['subject']} ===")
 
     env = os.environ.copy()
     if sys.platform == "darwin":
         env["MACOSX_DEPLOYMENT_TARGET"] = "14.0"
 
+    if not skip_build:
+        r_co = run_cmd(["git", "-C", str(sidra_dir), "checkout", "--force", sha])
+        if r_co.returncode != 0:
+            return None, f"git checkout failed: {r_co.stderr.strip()}"
+        run_cmd(["git", "-C", str(sidra_dir), "clean", "-fdx"])
+
+        seed_key = stage0_seed_key(sidra_dir, clang_ver)
+        restore_stage0_cache(sidra_dir, stage0_cache_dir, seed_key)
+
+        t_bld = time.perf_counter()
+        r_mk = run_cmd(["make", "CC=clang", "stage2"], cwd=str(sidra_dir), env=env, timeout=600)
+        bld_s = time.perf_counter() - t_bld
+        if r_mk.returncode != 0:
+            err_tail = (r_mk.stderr or r_mk.stdout or "")[-400:].strip()
+            return None, f"make stage2 failed ({bld_s:.1f}s): {err_tail}"
+        log(f"  Built stage2 in {bld_s:.1f}s")
+        save_stage0_cache(sidra_dir, stage0_cache_dir, seed_key)
+
+    sidra_bin = sidra_dir / "build" / "sidra2"
+    rt_lib = sidra_dir / "build" / "libsidra_runtime.a"
+    if not sidra_bin.exists():
+        return None, f"{sidra_bin} not found"
+
     out_ll = sidra_dir / "build" / "perf_stage3.ll"
     runs = []
-    for i in range(args.rounds):
+    for i in range(rounds):
         if out_ll.exists():
             out_ll.unlink()
         r = run_timed(
@@ -241,10 +373,10 @@ def main() -> None:
             timeout=240,
         )
         if not r["ok"]:
-            print(f"Self-compile failed on round {i+1}: {(r['stderr'] or r['stdout'])[-400:]}", file=sys.stderr)
-            sys.exit(1)
+            err_tail = (r["stderr"] or r["stdout"] or "")[-300:].strip()
+            return None, f"self-compile failed on round {i+1}: {err_tail}"
         runs.append(r)
-        print(f"  round {i+1}/{args.rounds}: {r['wall_ms']/1000:.2f}s | RSS {r['peak_rss_mib']} MiB", flush=True)
+        log(f"  round {i+1}/{rounds}: {r['wall_ms']/1000:.2f}s | RSS {r['peak_rss_mib']} MiB")
 
     wall_s = round(statistics.median([r["wall_ms"] for r in runs]) / 1000.0, 2)
     rss_vals = [r["peak_rss_mib"] for r in runs if r["peak_rss_mib"] is not None]
@@ -256,15 +388,8 @@ def main() -> None:
     ir_mib = round(out_ll.stat().st_size / (1024.0 * 1024.0), 2) if out_ll.exists() else None
     rt_kib = round(rt_lib.stat().st_size / 1024.0, 1) if rt_lib.exists() else None
 
-    print("Measuring bench_gc...", flush=True)
     gc_obj = measure_gc(sidra_bin, rt_lib, sidra_dir, repeats=3)
-    print(f"  GC: {gc_obj}", flush=True)
-
-    parsec_ms = None
-    if args.parsec_dir:
-        print("Measuring frozen parsec.sdr cold check...", flush=True)
-        parsec_ms = measure_parsec_check(sidra_bin, rt_lib, Path(args.parsec_dir), repeats=3)
-        print(f"  parsec check: {parsec_ms} ms", flush=True)
+    parsec_ms = measure_parsec_check(sidra_bin, rt_lib, parsec_dir, repeats=3) if parsec_dir else None
 
     entry = {
         "sha": meta["sha"],
@@ -276,8 +401,8 @@ def main() -> None:
         "label": meta["short_sha"],
         "milestone": meta["subject"],
         "era": "ci",
-        "trigger": args.trigger,
-        "run_url": args.run_url,
+        "trigger": trigger,
+        "run_url": run_url,
         "src_loc": src_loc,
         "wall_s": wall_s,
         "loc_per_sec": loc_per_sec,
@@ -290,28 +415,110 @@ def main() -> None:
         "parsec_check_ms": parsec_ms,
         "markdown_check_ms": None,
     }
+    log(
+        f"  OK {meta['short_sha']}: {src_loc:,} LOC in {wall_s}s ({loc_per_sec:,.0f} LOC/s) | "
+        f"RSS {entry['peak_rss_mib']} MiB | bin {bin_mib}M / IR {ir_mib}M / RT {rt_kib}K | "
+        f"GC short={gc_obj.get('short_lived_alloc_ms') if gc_obj else None}ms | parsec={parsec_ms}ms"
+    )
+    return entry, None
 
-    entries = data.get("entries", [])
-    replaced = False
-    for idx, e in enumerate(entries):
-        if e["sha"] == entry["sha"]:
-            entries[idx] = entry
-            replaced = True
-            break
-    if not replaced:
-        entries.append(entry)
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description="Record Sidra CI performance across all unmeasured main commits")
+    ap.add_argument("--sidra-dir", required=True, help="Path to sidra.sdr git clone (full main history)")
+    ap.add_argument("--parsec-dir", default=None, help="Path to frozen parsec.sdr checkout")
+    ap.add_argument("--output", required=True, help="Path to ci-history.json")
+    ap.add_argument("--trigger", default="manual", help="Trigger label (schedule, workflow_dispatch, repository_dispatch)")
+    ap.add_argument("--run-url", default=None, help="GitHub Actions run URL")
+    ap.add_argument("--rounds", type=int, default=3)
+    ap.add_argument("--max-commits", type=int, default=8, help="Maximum commits to measure in one run (0 = unlimited)")
+    ap.add_argument("--target-sha", default=None, help="Optional specific commit SHA to measure")
+    ap.add_argument("--stage0-cache-dir", default=None, help="Directory to cache stage0*.o keyed by bootstrap seed hash")
+    ap.add_argument("--skip-build", action="store_true", help="Measure already-built checkout at HEAD without checkout/make")
+    ap.add_argument("--check-only", action="store_true", help="Exit 0 if >=1 commit needs measurement, exit 2 if up-to-date")
+    ap.add_argument("--force", action="store_true", help="Re-measure even if SHA already exists")
+    args = ap.parse_args()
+
+    sidra_dir = Path(args.sidra_dir).resolve()
+    out_path = Path(args.output).resolve()
+    parsec_dir = Path(args.parsec_dir).resolve() if args.parsec_dir else None
+    stage0_cache_dir = Path(args.stage0_cache_dir).resolve() if args.stage0_cache_dir else None
+
+    if out_path.exists():
+        data = json.loads(out_path.read_text(encoding="utf-8"))
+    else:
+        data = {
+            "schema_version": 2,
+            "track": "ci",
+            "title": "CI 持续追踪 (ubuntu-24.04)",
+            "runner": "",
+            "clang": "",
+            "llvm": "LLVM",
+            "updated_at": "",
+            "origin_note": "Automated tracking via .github/workflows/perf-track.yml against sidra-lang/sidra.sdr main.",
+            "entries": [],
+        }
+
+    target_sha = args.target_sha.strip() if args.target_sha and args.target_sha.strip() else None
+    pending = resolve_pending_commits(sidra_dir, data, target_sha, args.max_commits, args.force)
+
+    if args.check_only:
+        if not pending:
+            log(f"Up-to-date: no unmeasured commits on main for {out_path}.")
+            sys.exit(2)
+        short_list = ", ".join(s[:7] for s in pending)
+        log(f"Pending {len(pending)} commit(s) to measure: {short_list}")
+        sys.exit(0)
+
+    if not pending:
+        log("Nothing to measure.")
+        return
 
     r_info = detect_runner()
-    data["entries"] = entries
-    data["runner"] = r_info["runner"]
-    data["clang"] = r_info["clang"]
-    data["updated_at"] = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    succeeded: List[str] = []
+    failed: List[Tuple[str, str]] = []
 
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = out_path.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-    os.replace(tmp, out_path)
-    print(f"Recorded {meta['short_sha']}: {src_loc:,} LOC in {wall_s}s ({loc_per_sec:,.0f} LOC/s), RSS {entry['peak_rss_mib']} MiB -> {out_path}")
+    for idx, sha in enumerate(pending, start=1):
+        log(f"--- Commit {idx}/{len(pending)}: {sha[:7]} ---")
+        entry, err = build_and_measure_commit(
+            sidra_dir=sidra_dir,
+            sha=sha,
+            parsec_dir=parsec_dir,
+            trigger=args.trigger,
+            run_url=args.run_url,
+            rounds=args.rounds,
+            stage0_cache_dir=stage0_cache_dir,
+            clang_ver=r_info["clang"],
+            skip_build=args.skip_build and len(pending) == 1,
+        )
+        if entry is None:
+            log(f"  SKIPPED {sha[:7]}: {err}")
+            failed.append((sha[:7], err or "unknown error"))
+            continue
+
+        entries = data.get("entries", [])
+        replaced = False
+        for i, e in enumerate(entries):
+            if e["sha"] == entry["sha"]:
+                entries[i] = entry
+                replaced = True
+                break
+        if not replaced:
+            entries.append(entry)
+
+        data["entries"] = entries
+        data["runner"] = r_info["runner"]
+        data["clang"] = r_info["clang"]
+        data["updated_at"] = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        save_json_atomic(out_path, data)
+        succeeded.append(entry["short_sha"])
+
+    log(f"Summary: {len(succeeded)} succeeded ({', '.join(succeeded)}), {len(failed)} failed.")
+    for ssha, reason in failed:
+        log(f"  FAILED {ssha}: {reason}")
+
+    if not succeeded and failed:
+        sys.exit(1)
 
 
 if __name__ == "__main__":

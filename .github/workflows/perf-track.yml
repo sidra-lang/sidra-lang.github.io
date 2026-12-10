@@ -2,11 +2,22 @@ name: Track Sidra Build & Runtime Performance
 
 on:
   schedule:
-    - cron: "0 4 * * *"
+    # Run every 2 hours at :17 past the hour to avoid top-of-hour GitHub Actions queue spikes
+    - cron: "17 */2 * * *"
   workflow_dispatch:
     inputs:
+      max_commits:
+        description: "Max unmeasured main commits to backfill in one run"
+        required: false
+        default: "8"
+        type: string
+      sha:
+        description: "Optional specific sidra.sdr commit SHA to measure (leave empty to auto-backfill since last recorded SHA)"
+        required: false
+        default: ""
+        type: string
       force:
-        description: "Force re-measure even if sidra.sdr HEAD SHA is already recorded"
+        description: "Force re-measure even if target SHA is already recorded"
         required: false
         default: "false"
         type: choice
@@ -25,8 +36,9 @@ concurrency:
 
 jobs:
   benchmark:
-    name: Measure sidra.sdr main (ubuntu-24.04)
+    name: Measure sidra.sdr main commits (ubuntu-24.04)
     runs-on: ubuntu-24.04
+    timeout-minutes: 90
     outputs:
       updated: ${{ steps.record.outputs.updated }}
     steps:
@@ -35,23 +47,31 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Clone sidra.sdr main & frozen parsec.sdr workload
+      - name: Clone sidra.sdr main history & frozen parsec.sdr workload
         run: |
-          git clone --depth 1 https://github.com/sidra-lang/sidra.sdr.git /tmp/sidra-src
+          git clone --single-branch --branch main https://github.com/sidra-lang/sidra.sdr.git /tmp/sidra-src
           git clone https://github.com/sidra-lang/parsec.sdr.git /tmp/parsec-src
           git -C /tmp/parsec-src checkout 24b47d389aba89b26e795eb18890067cb9d5dcab || true
 
-      - name: Check if HEAD SHA needs measurement
+      - name: Check for unmeasured commits
         id: check
         run: |
+          MAX_COMMITS="${{ github.event.inputs.max_commits || '8' }}"
+          TARGET_SHA="${{ github.event.inputs.sha || '' }}"
           FORCE_FLAG=""
           if [ "${{ github.event.inputs.force }}" = "true" ]; then
             FORCE_FLAG="--force"
+          fi
+          SHA_ARGS=()
+          if [ -n "$TARGET_SHA" ]; then
+            SHA_ARGS=(--target-sha "$TARGET_SHA")
           fi
           set +e
           python3 scripts/ci_record_perf.py \
             --sidra-dir /tmp/sidra-src \
             --output public/perf/data/ci-history.json \
+            --max-commits "$MAX_COMMITS" \
+            "${SHA_ARGS[@]}" \
             --check-only $FORCE_FLAG
           rc=$?
           set -e
@@ -68,34 +88,63 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends clang xz-utils time
 
-      - name: Build sidra.sdr Stage-2 compiler & runtime
+      - name: Compute stage0 cache key
+        id: s0key
         if: steps.check.outputs.run == 'true'
         run: |
-          make -C /tmp/sidra-src CC=clang stage2
+          SEED_HASH=$(sha256sum /tmp/sidra-src/bootstrap/stage0*.ll.xz 2>/dev/null | sha256sum | cut -c1-16)
+          CLANG_HASH=$(clang --version | head -n1 | sha256sum | cut -c1-8)
+          echo "key=stage0-cache-ubuntu24-${CLANG_HASH}-${SEED_HASH}" >> "$GITHUB_OUTPUT"
 
-      - name: Measure self-compile, Peak RSS, artifacts, bench_gc & parsec check
+      - name: Restore stage0 object cache
+        if: steps.check.outputs.run == 'true'
+        uses: actions/cache@v4
+        with:
+          path: /tmp/stage0-cache
+          key: ${{ steps.s0key.outputs.key }}
+          restore-keys: |
+            stage0-cache-ubuntu24-
+
+      - name: Build & measure all pending commits (stage2, Peak RSS, artifacts, bench_gc & parsec)
         id: record
         if: steps.check.outputs.run == 'true'
         run: |
           RUN_URL="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          MAX_COMMITS="${{ github.event.inputs.max_commits || '8' }}"
+          TARGET_SHA="${{ github.event.inputs.sha || '' }}"
+          FORCE_FLAG=""
+          if [ "${{ github.event.inputs.force }}" = "true" ]; then
+            FORCE_FLAG="--force"
+          fi
+          SHA_ARGS=()
+          if [ -n "$TARGET_SHA" ]; then
+            SHA_ARGS=(--target-sha "$TARGET_SHA")
+          fi
           python3 scripts/ci_record_perf.py \
             --sidra-dir /tmp/sidra-src \
             --parsec-dir /tmp/parsec-src \
             --output public/perf/data/ci-history.json \
+            --stage0-cache-dir /tmp/stage0-cache \
             --trigger "${GITHUB_EVENT_NAME}" \
             --run-url "${RUN_URL}" \
-            --rounds 3
-          echo "updated=true" >> "$GITHUB_OUTPUT"
+            --max-commits "$MAX_COMMITS" \
+            "${SHA_ARGS[@]}" \
+            --rounds 3 $FORCE_FLAG
+          if ! git diff --quiet -- public/perf/data/ci-history.json; then
+            echo "updated=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "updated=false" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Commit & push updated ci-history.json
         if: steps.record.outputs.updated == 'true'
         run: |
-          SHORT_SHA=$(git -C /tmp/sidra-src rev-parse --short HEAD)
+          COUNT=$(python3 -c 'import json; d=json.load(open("public/perf/data/ci-history.json")); print(len(d["entries"]), d["entries"][-1]["short_sha"])')
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add public/perf/data/ci-history.json
           if ! git diff --cached --quiet; then
-            git commit -m "perf(ci): record sidra.sdr@${SHORT_SHA} (ubuntu-24.04)"
+            git commit -m "perf(ci): update ci-history.json (${COUNT}, ubuntu-24.04)"
             git pull --rebase origin main
             git push origin main
           fi

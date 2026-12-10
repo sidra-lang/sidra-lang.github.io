@@ -6,10 +6,10 @@ const SVG_NS = "http://www.w3.org/2000/svg";
 
 const state = {
   tracks: {
-    backfill: null,
     ci: null,
+    history: null,
   },
-  activeTrack: "backfill",
+  activeTrack: "ci",
   range: "all", // "15" | "30" | "all"
 };
 
@@ -128,7 +128,7 @@ function renderMetaAndKpis(entries) {
   const updated = track.updated_at ? ` · Updated ${track.updated_at.slice(0, 10)}` : "";
   runnerEl.textContent = `${track.runner || "—"}${updated}`;
 
-  const bfCount = state.tracks.backfill?.entries?.length ?? 0;
+  const bfCount = state.tracks.history?.entries?.length ?? 0;
   const ciCount = state.tracks.ci?.entries?.length ?? 0;
   $("#cnt-backfill").textContent = bfCount ? `(${bfCount})` : "";
   $("#cnt-ci").textContent = `(${ciCount})`;
@@ -594,14 +594,25 @@ function render() {
 }
 
 // ---- Wire Controls ----
+function syncTrackTabs() {
+  $$("[data-track]").forEach((b) => {
+    const act = b.dataset.track === state.activeTrack;
+    b.classList.toggle("active", act);
+    b.setAttribute("aria-selected", String(act));
+  });
+}
+
 function wireControls() {
   $$("[data-track]").forEach((btn) => {
     btn.addEventListener("click", () => {
       state.activeTrack = btn.dataset.track;
-      $$("[data-track]").forEach((b) => {
-        b.classList.toggle("active", b === btn);
-        b.setAttribute("aria-selected", String(b === btn));
-      });
+      syncTrackTabs();
+      try {
+        const url = new URL(location.href);
+        if (state.activeTrack === "ci") url.searchParams.delete("track");
+        else url.searchParams.set("track", "history");
+        history.replaceState(null, "", url.pathname + url.search);
+      } catch {}
       render();
     });
   });
@@ -618,26 +629,25 @@ function wireControls() {
 // ---- Boot ----
 async function init() {
   wireControls();
-  const [bfResp, ciResp] = await Promise.all([
-    fetch("./data/history.json", { cache: "no-store" }),
+  const [ciResp, bfResp] = await Promise.all([
     fetch("./data/ci-history.json", { cache: "no-store" }).catch(() => null),
+    fetch("./data/history.json", { cache: "no-store" }).catch(() => null),
   ]);
-  if (bfResp && bfResp.ok) {
-    state.tracks.backfill = await bfResp.json();
-  }
   if (ciResp && ciResp.ok) {
     state.tracks.ci = await ciResp.json();
   }
-  // Support URL hash/param ?track=ci
-  const params = new URLSearchParams(location.search);
-  if (params.get("track") === "ci") {
-    state.activeTrack = "ci";
-    $$("[data-track]").forEach((b) => {
-      const act = b.dataset.track === "ci";
-      b.classList.toggle("active", act);
-      b.setAttribute("aria-selected", String(act));
-    });
+  if (bfResp && bfResp.ok) {
+    state.tracks.history = await bfResp.json();
   }
+  // Default to CI track; support ?track=history (or legacy ?track=backfill)
+  const params = new URLSearchParams(location.search);
+  const t = params.get("track");
+  if (t === "history" || t === "backfill") {
+    state.activeTrack = "history";
+  } else {
+    state.activeTrack = "ci";
+  }
+  syncTrackTabs();
   render();
 }
 
