@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Sidra — Clarity, all the way down.</title>
-  <meta name="description" content="Sidra (.sdr) is a self-hosting, statically typed functional-systems language with Hindley-Milner inference, SMT contract verification (sidra verify), $Scoped zero-copy memory, compile-time Send race freedom, a pure-Sidra freestanding runtime, and a Lean 4-verified core compiling via LLVM 20, wasm-gc, and ES Module JS." />
+  <meta name="description" content="Sidra (.sdr) is a self-hosting functional-systems language with type inference, compile-time race freedom, optional contract verification, and a Lean 4-verified core. Compiles to native binaries, iOS, WebAssembly GC, and JavaScript." />
   <link rel="icon" type="image/svg+xml" href="/assets/icon.svg" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -41,10 +41,9 @@
         Clarity, <span class="intro-accent">all the way down.</span>
       </h1>
       <p class="intro-desc">
-        Sidra (<code>.sdr</code>) is a self-hosting functional-systems language with Hindley-Milner inference,
-        SMT contract verification (<code>sidra verify</code>), <code>$Scoped</code> zero-copy regions, compile-time
-        <code>Send</code> race freedom, and a Lean 4–verified core—compiling via LLVM 20 to <code>native</code> and
-        <code>ios</code>, plus native <code>wasm-gc</code> and ES Module <code>js</code>.
+        Sidra (<code>.sdr</code>) is a self-hosting functional-systems language with type inference, compile-time race
+        freedom, optional contract verification, and a Lean 4–verified core. Compiles to native binaries, iOS,
+        WebAssembly GC, and JavaScript.
       </p>
 
       <div class="install-row">
@@ -148,28 +147,28 @@
       <h2 class="block-heading">Core Design</h2>
       <dl class="spec-list">
         <div class="spec-row">
-          <dt>Hindley-Milner &amp; Open Concepts</dt>
-          <dd>Principal type inference, ADTs, <code>pub opaque data</code>, record update (<code>{ ..base, ... }</code>), <code>for..in</code>, <code>?</code> with automatic <code>From</code> conversion, Maranget exhaustive matching, multi-parameter Concepts with functional dependencies, and zero-keyword <code>Generic</code> deriving.</dd>
+          <dt>Expressive Types</dt>
+          <dd>Hindley-Milner type inference, algebraic data types, exhaustive pattern matching, opaque modules, and open Concepts with generic deriving.</dd>
         </div>
         <div class="spec-row">
-          <dt>SMT Contract Verification</dt>
-          <dd>In-place <code>verified def</code> with <code>requires</code>, <code>ensures</code>, <code>invariant</code>, <code>decreases</code>, and <code>assert</code> proved statically by Z3 via <code>sidra verify</code>, checked in <code>sidra test</code>, erased at zero cost in release builds, and driving <code>--verified-opt</code> bounds/div-zero elision + <code>@llvm.assume</code>.</dd>
+          <dt>Built-in Contracts</dt>
+          <dd>Write <code>requires</code>, <code>ensures</code>, and <code>invariant</code> right on functions—checked in tests, proved statically with Z3 (<code>sidra verify</code>), and erased in release builds.</dd>
         </div>
         <div class="spec-row">
-          <dt>Pure-Sidra Runtime &amp; <code>$Scoped</code></dt>
-          <dd>16 acyclic <code>--freestanding</code> Sidra runtime modules over a minimal C Core PAL (<code>sdr_pal.c</code>), pairing <code>ForeignPtr</code>/<code>ScopedPtr</code> zero-copy lifetimes, 2-phase escape analysis, and FBIP in-place reuse with a generational parallel &amp; concurrent tri-color bitmap GC.</dd>
+          <dt>Fast, Safe Memory</dt>
+          <dd>Scoped zero-copy FFI lifetimes paired with escape analysis and a low-pause generational garbage collector written in Sidra itself.</dd>
         </div>
         <div class="spec-row">
-          <dt>Race Freedom &amp; Hardware SIMD</dt>
-          <dd>Coinductive <code>Send</code> checking over a 3-point capture lattice (<code>shared &lt;: local &lt;: scoped</code>), <code>std.conc</code> (<code>Task</code>, <code>MVar</code>, <code>Chan</code>, <code>Actor s</code>, <code>parTabulate</code>) on a blocking-aware elastic thread pool, and portable <code>Simd n e</code> vectors via <code>std.simd</code>.</dd>
+          <dt>Fearless Concurrency &amp; SIMD</dt>
+          <dd>Compile-time <code>Send</code> checks prevent data races across tasks, actors, and channels, alongside portable hardware SIMD vectors.</dd>
         </div>
         <div class="spec-row">
-          <dt>Lean 4 Mechanized Core</dt>
-          <dd>21 zero-<code>sorry</code>, zero-axiom Lean 4 modules (<code>formal/CoreSidra/</code>) proving type safety, data-race freedom, exhaustiveness, escape &amp; <code>$Scoped</code> regions, generational GC, VCG &amp; <code>--verified-opt</code> soundness, Core IR optimization soundness, and freestanding layout—plus 38 in-place <code>verified def</code> compiler and runtime kernels.</dd>
+          <dt>Mechanized Core</dt>
+          <dd>Core semantics, type safety, race freedom, and optimizations are machine-checked in Lean 4 with zero <code>sorry</code>s.</dd>
         </div>
         <div class="spec-row">
-          <dt>Targets, MVS &amp; Built-in Tooling</dt>
-          <dd>Compiles via LLVM 20 to <code>native</code> (Linux, macOS, Windows), <code>ios</code>, <code>ios-sim</code>, and standalone Apple <code>.app</code>/<code>.appex</code> bundles, plus native <code>wasm-gc</code> and zero-dependency ES Module <code>js</code> + <code>.d.ts</code>—with Git/MVS packages (<code>sidra.lock</code>) and built-in <code>check</code>, <code>verify</code>, <code>test</code>, <code>bench</code>, <code>doc</code>, <code>fmt</code>, <code>repl</code>, <code>eval</code>, <code>guide</code>, and <code>lsp</code>.</dd>
+          <dt>Batteries Included</dt>
+          <dd>One toolchain targeting native (Linux, macOS, Windows, iOS), <code>wasm-gc</code>, and ES Module JS—with Git packages, formatter, REPL, test runner, and LSP built in.</dd>
         </div>
       </dl>
     </section>
@@ -181,39 +180,39 @@
         <ul class="plain-list">
           <li>
             <a href="https://github.com/sidra-lang/carafe" target="_blank" rel="noreferrer"><code>carafe</code></a>
-            <span>Pure-Sidra cross-platform GPU UI framework (Signals, retained tree, Metal &amp; WebGL2)</span>
+            <span>Cross-platform GPU UI framework for Metal and WebGL2</span>
           </li>
           <li>
             <a href="https://github.com/sidra-lang/web.sdr" target="_blank" rel="noreferrer"><code>web.sdr</code></a>
-            <span>Official web backend framework (zero-macro extractors, Radix Trie router, Z3-verified HTTP/1.1 kernels, Cloudflare Workers &amp; native server)</span>
+            <span>Web backend framework for native servers and Cloudflare Workers</span>
           </li>
           <li>
             <a href="https://github.com/sidra-lang/tensor.sdr" target="_blank" rel="noreferrer"><code>tensor.sdr</code></a>
-            <span>Functional deep learning (pure-Sidra CPU, Apple Metal/MPS, JIT fusion, CUDA &amp; Safetensors)</span>
+            <span>Deep learning and tensor compute across CPU, Metal, and CUDA</span>
           </li>
           <li>
             <a href="https://github.com/sidra-lang/tabular.sdr" target="_blank" rel="noreferrer"><code>tabular.sdr</code></a>
-            <span>Polars-style unified <code>DataFrame</code>, <code>LazyFrame</code>, and columnar expression pipelines</span>
+            <span>Columnar DataFrame and lazy query engine in the style of Polars</span>
           </li>
           <li>
             <a href="https://github.com/sidra-lang/plot.sdr" target="_blank" rel="noreferrer"><code>plot.sdr</code></a>
-            <span>Zero-dependency Grammar of Graphics visualization library (SVG &amp; cross-platform PNG)</span>
+            <span>Grammar of Graphics visualization library for SVG and PNG</span>
           </li>
           <li>
             <a href="https://github.com/sidra-lang/duckdb.sdr" target="_blank" rel="noreferrer"><code>duckdb.sdr</code></a>
-            <span>Native DuckDB 2.x bindings and composable Query DSL over Sidra's <code>extern</code> C ABI</span>
+            <span>DuckDB bindings and composable typed query DSL</span>
           </li>
           <li>
             <a href="https://github.com/sidra-lang/net.sdr" target="_blank" rel="noreferrer"><code>net.sdr</code></a>
-            <span>Unified networking stack (<code>ByteStream</code>, TLS 1.2/1.3, HTTP/HTTPS, WebSocket <code>ws</code>/<code>wss</code>)</span>
+            <span>Networking stack for TCP, TLS, HTTP/HTTPS, and WebSockets</span>
           </li>
           <li>
             <a href="https://github.com/sidra-lang/crema" target="_blank" rel="noreferrer"><code>crema</code></a>
-            <span>Declarative UI &amp; 2D game stage framework for WebAssembly and native macOS</span>
+            <span>Declarative UI and 2D stage framework for WebAssembly and macOS</span>
           </li>
           <li>
             <a href="https://github.com/sidra-lang/three.sdr" target="_blank" rel="noreferrer"><code>three.sdr</code></a>
-            <span>Lightweight WebGPU 3D rendering &amp; shader library (<code>wasm-gc</code> + WebGPU)</span>
+            <span>Lightweight WebGPU 3D rendering and shader library</span>
           </li>
         </ul>
         <div class="pkg-more">
@@ -244,31 +243,31 @@
         <ul class="plain-list">
           <li>
             <a href="https://github.com/sidra-lang/sidra.sdr/blob/main/docs/SPEC.md" target="_blank" rel="noreferrer">Language Specification ↗</a>
-            <span>Normative reference for syntax, types, Concepts, <code>$Scoped</code>, <code>Send</code>, and FFI</span>
+            <span>Normative reference for syntax, types, Concepts, concurrency, and FFI</span>
           </li>
           <li>
             <a href="https://github.com/sidra-lang/sidra.sdr/blob/main/docs/GETTING_STARTED.md" target="_blank" rel="noreferrer">Getting Started ↗</a>
-            <span>Installation, REPL &amp; script mode (<code>sidra repl</code> / <code>eval</code> / <code>run</code>), and project tour</span>
+            <span>Installation, REPL, script mode, and project walkthrough</span>
           </li>
           <li>
             <a href="https://github.com/sidra-lang/sidra.sdr/blob/main/docs/PACKAGES_AND_TARGETS.md" target="_blank" rel="noreferrer">Packages &amp; Targets ↗</a>
-            <span>Git/MVS packages, <code>sidra.local.toml</code>, <code>wasm-gc</code>, <code>js</code>, <code>ios</code>, and Apple <code>.app</code>/<code>.appex</code> bundles</span>
+            <span>Git packages and targeting native, iOS, Apple bundles, WebAssembly GC, and JS</span>
           </li>
           <li>
             <a href="https://github.com/sidra-lang/sidra.sdr/blob/main/docs/DEBUGGING.md" target="_blank" rel="noreferrer">Debugging Guide ↗</a>
-            <span>DWARF debug builds (<code>-g</code>), LLDB formatters (<code>sidra_lldb.py</code>), GDB, and CodeLLDB</span>
+            <span>DWARF debug info with LLDB, GDB, and VS Code</span>
           </li>
           <li>
             <a href="https://github.com/sidra-lang/sidra.sdr/blob/main/AGENT_GUIDE.md" target="_blank" rel="noreferrer">Agent Quick Reference ↗</a>
-            <span>Built into <code>sidra guide</code> — compact syntax, pitfalls, <code>check</code>/<code>verify</code>/<code>doc</code>, and stdlib index</span>
+            <span>Compact syntax, common pitfalls, and standard library index (<code>sidra guide</code>)</span>
           </li>
           <li>
             <a href="https://github.com/sidra-lang/sidra.sdr/blob/main/formal/SPEC.md" target="_blank" rel="noreferrer">Formal Semantics ↗</a>
-            <span>21 zero-<code>sorry</code> Lean 4 proof modules &amp; <code>--dump-core</code> translation validation</span>
+            <span>Lean 4 soundness proofs and core translation validation</span>
           </li>
           <li>
             <a href="/perf/">Performance Tracker</a>
-            <span>Continuous compiler build speed, peak RSS, artifact footprint, and runtime GC history</span>
+            <span>Continuous compiler build speed, peak memory, artifacts, and runtime GC trends</span>
           </li>
         </ul>
       </div>

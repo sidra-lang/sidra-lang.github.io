@@ -137,7 +137,7 @@ function renderMetaAndKpis(entries) {
     for (const id of ["kpi-wall", "kpi-lps", "kpi-rss", "kpi-size", "kpi-gc"]) {
       $(`#${id}`).textContent = "—";
       $(`#${id}-delta`).textContent = "";
-      $(`#${id}-sub`).textContent = "暂无运行数据";
+      $(`#${id}-sub`).textContent = "No runs recorded";
     }
     return;
   }
@@ -159,7 +159,7 @@ function renderMetaAndKpis(entries) {
   $("#kpi-lps-delta").className = `kpi-delta ${dLps.cls}`;
   $("#kpi-lps-delta").textContent = dLps.html;
   const multFirst = first?.loc_per_sec && cur.loc_per_sec && entries.length > 1 ? cur.loc_per_sec / first.loc_per_sec : null;
-  $("#kpi-lps-sub").textContent = multFirst ? `较区间起点 ${fmtNum(multFirst, 1)}×` : "单点基线";
+  $("#kpi-lps-sub").textContent = multFirst ? `${fmtNum(multFirst, 1)}× vs range start` : "Baseline run";
 
   // 3. Peak RSS
   $("#kpi-rss").innerHTML = cur.peak_rss_mib != null ? `${fmtInt(cur.peak_rss_mib)}<span class="kpi-unit">MiB</span>` : "—";
@@ -194,7 +194,7 @@ function renderMetaAndKpis(entries) {
   } else {
     $("#kpi-gc").textContent = "—";
     $("#kpi-gc-delta").textContent = "";
-    $("#kpi-gc-sub").textContent = "该区间无 GC 记录";
+    $("#kpi-gc-sub").textContent = "No GC data in range";
   }
 }
 
@@ -214,7 +214,7 @@ function renderLineChart(containerSel, entries, config) {
   if (entries.length === 0 || (validLeftVals.length === 0 && validRightVals.length === 0)) {
     const empty = document.createElement("div");
     empty.className = "chart-empty";
-    empty.textContent = config.emptyText || "暂无数据 — 等待 CI 首次运行或切换数据源";
+    empty.textContent = config.emptyText || "No data yet — waiting for the first CI run or switch track.";
     stage.insertBefore(empty, tooltip);
     return;
   }
@@ -493,7 +493,7 @@ function renderCharts(entries) {
   renderLineChart("#chart-gc", gcEntries, {
     ariaLabel: "Runtime GC and parsec check wall times",
     leftFmt: (v) => `${fmtInt(v)}ms`,
-    emptyText: "当前区间暂无 GC / parsec 数据（自 v0.6.0 .sdr 起采集）",
+    emptyText: "No GC / parsec measurements in this range (tracked from v0.6.0 .sdr onward).",
     series: [
       {
         name: "GC short-lived",
@@ -537,11 +537,11 @@ function renderRunsTable(entries) {
   const track = getActiveData();
   const total = (track.entries || []).length;
   $("#runs-count-note").textContent =
-    entries.length === total ? `共 ${total} 条记录（按最新倒序）` : `显示最近 ${entries.length} / ${total} 条记录`;
+    entries.length === total ? `${total} runs (newest first)` : `Showing latest ${entries.length} of ${total} runs`;
 
   const tbody = $("#runs-body");
   if (!entries.length) {
-    tbody.innerHTML = `<tr><td colspan="11" style="padding:28px 0;text-align:center;color:var(--muted)">暂无 CI 运行记录 — 可在 GitHub Actions 手动触发 <code>perf-track.yml</code> 或等待定时调度</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="11" style="padding:28px 0;text-align:center;color:var(--muted)">No CI runs recorded yet — trigger <code>perf-track.yml</code> manually or wait for the scheduled run.</td></tr>`;
   } else {
     tbody.innerHTML = [...entries]
       .reverse()

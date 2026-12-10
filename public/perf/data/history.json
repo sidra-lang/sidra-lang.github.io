@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "track": "backfill",
-  "title": "Geisha \u2192 Sidra \u5168\u53f2\u56de\u6eaf (Apple M5)",
+  "title": "Geisha \u2192 Sidra Historical Backfill (Apple M5)",
   "runner": "Apple M5 (10 cores, 24 GB) \u00b7 macOS 27.2.1 (26B131)",
   "clang": "Apple clang version 21.0.0 (clang-2100.4.1.1)",
   "llvm": "Homebrew LLVM version 20.1.8",

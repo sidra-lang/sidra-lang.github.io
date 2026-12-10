@@ -450,7 +450,7 @@ def main() -> None:
         data = {
             "schema_version": 2,
             "track": "ci",
-            "title": "CI 持续追踪 (ubuntu-24.04)",
+            "title": "CI Continuous Tracking (ubuntu-24.04)",
             "runner": "",
             "clang": "",
             "llvm": "LLVM",
