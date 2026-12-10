@@ -84,12 +84,18 @@ themeToggleBtn.addEventListener("click", () => {
 
 const copyInstallBtn = $("#btn-copy-install");
 if (copyInstallBtn) {
+  let copyTimer = null;
   copyInstallBtn.addEventListener("click", async () => {
-    const cmd = $("#install-text")?.textContent || "";
+    const promptText = ($("#install-text")?.textContent || "").replace(/\s+/g, " ").trim();
     try {
-      await navigator.clipboard.writeText(cmd);
+      await navigator.clipboard.writeText(promptText);
       copyInstallBtn.textContent = "Copied";
-      setTimeout(() => (copyInstallBtn.textContent = "Copy"), 1400);
+      copyInstallBtn.classList.add("is-copied");
+      if (copyTimer) clearTimeout(copyTimer);
+      copyTimer = setTimeout(() => {
+        copyInstallBtn.textContent = "Copy";
+        copyInstallBtn.classList.remove("is-copied");
+      }, 1400);
     } catch {}
   });
 }

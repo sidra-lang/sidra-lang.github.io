@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=7" />
+  <link rel="stylesheet" href="/styles.css?v=8" />
 </head>
 <body>
   <header class="topbar">
@@ -47,16 +47,18 @@
       </p>
 
       <div class="install-row">
-        <div class="install-cmd" aria-label="Install command">
-          <span class="install-prompt">$</span>
-          <code id="install-text">git clone https://github.com/sidra-lang/sidra.sdr &amp;&amp; cd sidra.sdr &amp;&amp; make runtime bootstrap &amp;&amp; make install</code>
-          <button id="btn-copy-install" class="copy-btn" type="button">Copy</button>
+        <div class="install-cmd" role="region" aria-label="AI agent install prompt">
+          <div class="install-head">
+            <span class="install-label">Prompt for your AI agent</span>
+            <button id="btn-copy-install" class="copy-btn" type="button">Copy</button>
+          </div>
+          <p id="install-text" class="install-prompt-text">Install Sidra on this machine: detect my OS and architecture, download the matching release archive and <code>SHA256SUMS.txt</code> from <code>https://github.com/sidra-lang/sidra.sdr/releases/latest</code>, verify the SHA-256 checksum, extract its <code>bin/</code> and <code>lib/</code> into <code>~/.sidra</code>, add <code>~/.sidra/bin</code> to <code>PATH</code>, and verify with <code>sidra eval 'printLn("Hello, Sidra!")'</code> and <code>sidra guide</code>. If no matching binary exists, build from source with <code>make runtime bootstrap &amp;&amp; make install</code>.</p>
         </div>
         <div class="intro-links">
           <a href="https://github.com/sidra-lang/sidra.sdr/blob/main/docs/GETTING_STARTED.md" target="_blank" rel="noreferrer">Getting Started ↗</a>
           <a href="https://github.com/sidra-lang/sidra.sdr/blob/main/docs/SPEC.md" target="_blank" rel="noreferrer">Language Spec ↗</a>
           <a href="https://github.com/sidra-lang/sidra.sdr/blob/main/formal/SPEC.md" target="_blank" rel="noreferrer">Lean 4 Proofs ↗</a>
-          <a href="https://github.com/sidra-lang/sidra.sdr/releases" target="_blank" rel="noreferrer">Releases (v0.7.0) ↗</a>
+          <a href="https://github.com/sidra-lang/sidra.sdr/releases/latest" target="_blank" rel="noreferrer">Releases (v0.7.0) ↗</a>
         </div>
       </div>
     </section>
@@ -281,6 +283,6 @@
     </div>
   </footer>
 
-  <script type="module" src="/app.js?v=7"></script>
+  <script type="module" src="/app.js?v=8"></script>
 </body>
 </html>
