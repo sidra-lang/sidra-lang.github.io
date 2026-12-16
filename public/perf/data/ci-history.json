@@ -5,7 +5,7 @@
   "runner": "GitHub Actions \u00b7 Ubuntu 24.04.5 LTS (x86_64, 4 vCPU)",
   "clang": "Ubuntu clang version 18.1.3 (1ubuntu1)",
   "llvm": "LLVM",
-  "updated_at": "2026-12-16T15:49:49Z",
+  "updated_at": "2026-12-16T23:12:13Z",
   "origin_note": "Automated tracking via .github/workflows/perf-track.yml against sidra-lang/sidra.sdr main (every 2h + manual dispatch).",
   "entries": [
     {
@@ -1062,6 +1062,70 @@
         "multicore_rss_mib": 34.98
       },
       "parsec_check_ms": 173.6,
+      "markdown_check_ms": null
+    },
+    {
+      "sha": "77dc8103d29e4d0a5b95aa8b92b27a5813ca6cf9",
+      "short_sha": "77dc810",
+      "repo": "sidra-lang/sidra.sdr",
+      "date": "2026-12-17T03:19:44+08:00",
+      "subject": "refactor(ast): add effect-row slot to TyArr and ExAbs [docs-exempt] (#237)",
+      "tag": null,
+      "label": "77dc810",
+      "milestone": "refactor(ast): add effect-row slot to TyArr and ExAbs [docs-exempt] (#237)",
+      "era": "ci",
+      "trigger": "schedule",
+      "run_url": "https://github.com/sidra-lang/sidra-lang.github.io/actions/runs/49927835622",
+      "src_loc": 147028,
+      "wall_s": 24.15,
+      "loc_per_sec": 6088.1,
+      "peak_rss_mib": 3332.26,
+      "peak_footprint_mib": null,
+      "binary_mib": 8.77,
+      "ir_mib": 62.45,
+      "runtime_kib": 661.2,
+      "gc": {
+        "short_lived_alloc_ms": 73.4,
+        "large_graph_traverse_ms": 111.2,
+        "large_graph_rss_mib": 44.48,
+        "large_array_wb_ms": 72.2,
+        "streaming_large_rss_ms": 32.3,
+        "multicore_par_ms": 126.0,
+        "multicore_rss_mib": 36.05
+      },
+      "parsec_check_ms": 178.9,
+      "markdown_check_ms": null
+    },
+    {
+      "sha": "a331ca75d56ae70de3ecc5dd2c70d8dcb87e613b",
+      "short_sha": "a331ca7",
+      "repo": "sidra-lang/sidra.sdr",
+      "date": "2026-12-17T03:50:26+08:00",
+      "subject": "feat(effects): Algebraic Effects PR 1a \u2014 frontend, effect inference, Wave-0 pre-convergence, .sdri v10, fmt/doc (#239)",
+      "tag": null,
+      "label": "a331ca7",
+      "milestone": "feat(effects): Algebraic Effects PR 1a \u2014 frontend, effect inference, Wave-0 pre-convergence, .sdri v10, fmt/doc (#239)",
+      "era": "ci",
+      "trigger": "schedule",
+      "run_url": "https://github.com/sidra-lang/sidra-lang.github.io/actions/runs/49927835622",
+      "src_loc": 149677,
+      "wall_s": 24.99,
+      "loc_per_sec": 5989.5,
+      "peak_rss_mib": 3350.77,
+      "peak_footprint_mib": null,
+      "binary_mib": 8.94,
+      "ir_mib": 63.86,
+      "runtime_kib": 661.2,
+      "gc": {
+        "short_lived_alloc_ms": 72.0,
+        "large_graph_traverse_ms": 106.2,
+        "large_graph_rss_mib": 44.52,
+        "large_array_wb_ms": 66.5,
+        "streaming_large_rss_ms": 30.3,
+        "multicore_par_ms": 117.7,
+        "multicore_rss_mib": 35.0
+      },
+      "parsec_check_ms": 179.9,
       "markdown_check_ms": null
     }
   ]
