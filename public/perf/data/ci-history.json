@@ -5,7 +5,7 @@
   "runner": "GitHub Actions \u00b7 Ubuntu 24.04.5 LTS (x86_64, 4 vCPU)",
   "clang": "Ubuntu clang version 18.1.3 (1ubuntu1)",
   "llvm": "LLVM",
-  "updated_at": "2026-12-17T19:24:27Z",
+  "updated_at": "2026-12-17T23:43:55Z",
   "origin_note": "Automated tracking via .github/workflows/perf-track.yml against sidra-lang/sidra.sdr main (every 2h + manual dispatch).",
   "entries": [
     {
@@ -1478,6 +1478,38 @@
         "multicore_rss_mib": 35.9
       },
       "parsec_check_ms": 220.0,
+      "markdown_check_ms": null
+    },
+    {
+      "sha": "992b77e92227b204ea94d91759bca7face5d9f84",
+      "short_sha": "992b77e",
+      "repo": "sidra-lang/sidra.sdr",
+      "date": "2026-12-18T04:50:34+08:00",
+      "subject": "refactor(compiler): remove verified dead functions and consolidate verbatim duplicate helpers [docs-exempt] (#251)",
+      "tag": null,
+      "label": "992b77e",
+      "milestone": "refactor(compiler): remove verified dead functions and consolidate verbatim duplicate helpers [docs-exempt] (#251)",
+      "era": "ci",
+      "trigger": "schedule",
+      "run_url": "https://github.com/sidra-lang/sidra-lang.github.io/actions/runs/50185175529",
+      "src_loc": 152831,
+      "wall_s": 26.78,
+      "loc_per_sec": 5706.9,
+      "peak_rss_mib": 3234.65,
+      "peak_footprint_mib": null,
+      "binary_mib": 9.24,
+      "ir_mib": 66.22,
+      "runtime_kib": 662.4,
+      "gc": {
+        "short_lived_alloc_ms": 100.0,
+        "large_graph_traverse_ms": 127.7,
+        "large_graph_rss_mib": 44.42,
+        "large_array_wb_ms": 94.7,
+        "streaming_large_rss_ms": 51.4,
+        "multicore_par_ms": 151.6,
+        "multicore_rss_mib": 36.15
+      },
+      "parsec_check_ms": 219.2,
       "markdown_check_ms": null
     }
   ]
