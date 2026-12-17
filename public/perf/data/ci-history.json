@@ -5,7 +5,7 @@
   "runner": "GitHub Actions \u00b7 Ubuntu 24.04.5 LTS (x86_64, 4 vCPU)",
   "clang": "Ubuntu clang version 18.1.3 (1ubuntu1)",
   "llvm": "LLVM",
-  "updated_at": "2026-12-16T23:12:13Z",
+  "updated_at": "2026-12-17T06:05:53Z",
   "origin_note": "Automated tracking via .github/workflows/perf-track.yml against sidra-lang/sidra.sdr main (every 2h + manual dispatch).",
   "entries": [
     {
@@ -1126,6 +1126,70 @@
         "multicore_rss_mib": 35.0
       },
       "parsec_check_ms": 179.9,
+      "markdown_check_ms": null
+    },
+    {
+      "sha": "a64a787221acc1063cdb9cced50a91329fc3b472",
+      "short_sha": "a64a787",
+      "repo": "sidra-lang/sidra.sdr",
+      "date": "2026-12-17T11:51:58+08:00",
+      "subject": "feat(effects): Algebraic Effects PR 1b \u2014 mangleType effect rows & Layer 1 Evidence Passing (#240)",
+      "tag": null,
+      "label": "a64a787",
+      "milestone": "feat(effects): Algebraic Effects PR 1b \u2014 mangleType effect rows & Layer 1 Evidence Passing (#240)",
+      "era": "ci",
+      "trigger": "schedule",
+      "run_url": "https://github.com/sidra-lang/sidra-lang.github.io/actions/runs/49987954541",
+      "src_loc": 151245,
+      "wall_s": 25.71,
+      "loc_per_sec": 5882.7,
+      "peak_rss_mib": 3403.91,
+      "peak_footprint_mib": null,
+      "binary_mib": 9.02,
+      "ir_mib": 64.52,
+      "runtime_kib": 661.2,
+      "gc": {
+        "short_lived_alloc_ms": 99.5,
+        "large_graph_traverse_ms": 123.3,
+        "large_graph_rss_mib": 44.42,
+        "large_array_wb_ms": 92.6,
+        "streaming_large_rss_ms": 51.0,
+        "multicore_par_ms": 145.1,
+        "multicore_rss_mib": 35.52
+      },
+      "parsec_check_ms": 214.1,
+      "markdown_check_ms": null
+    },
+    {
+      "sha": "ff2cc66e0b001ff91449e50dab789d7cd4115931",
+      "short_sha": "ff2cc66",
+      "repo": "sidra-lang/sidra.sdr",
+      "date": "2026-12-17T13:31:15+08:00",
+      "subject": "feat(effects): Algebraic Effects PR 2 \u2014 Layer 2 Abortive / Never & LIFO defer (#241)",
+      "tag": null,
+      "label": "ff2cc66",
+      "milestone": "feat(effects): Algebraic Effects PR 2 \u2014 Layer 2 Abortive / Never & LIFO defer (#241)",
+      "era": "ci",
+      "trigger": "schedule",
+      "run_url": "https://github.com/sidra-lang/sidra-lang.github.io/actions/runs/49987954541",
+      "src_loc": 152104,
+      "wall_s": 27.6,
+      "loc_per_sec": 5511.0,
+      "peak_rss_mib": 3388.32,
+      "peak_footprint_mib": null,
+      "binary_mib": 9.1,
+      "ir_mib": 65.2,
+      "runtime_kib": 661.2,
+      "gc": {
+        "short_lived_alloc_ms": 99.5,
+        "large_graph_traverse_ms": 122.9,
+        "large_graph_rss_mib": 44.4,
+        "large_array_wb_ms": 93.6,
+        "streaming_large_rss_ms": 50.2,
+        "multicore_par_ms": 146.2,
+        "multicore_rss_mib": 33.05
+      },
+      "parsec_check_ms": 211.4,
       "markdown_check_ms": null
     }
   ]
