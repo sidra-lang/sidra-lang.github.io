@@ -26,6 +26,7 @@ import shutil
 import statistics
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -165,7 +166,102 @@ def git_meta(repo: Path, ref: str = "HEAD") -> Dict[str, str]:
     }
 
 
-def detect_runner() -> Dict[str, str]:
+def detect_cpu_model() -> Optional[str]:
+    raw: Optional[str] = None
+    try:
+        if sys.platform == "darwin":
+            r = run_cmd(["sysctl", "-n", "machdep.cpu.brand_string"], timeout=10)
+            if r.returncode == 0 and r.stdout.strip():
+                raw = r.stdout.strip()
+        elif sys.platform == "linux":
+            cpuinfo = Path("/proc/cpuinfo")
+            if cpuinfo.exists():
+                for ln in cpuinfo.read_text(encoding="utf-8", errors="replace").splitlines():
+                    if ln.startswith(("model name", "Hardware")):
+                        parts = ln.split(":", 1)
+                        if len(parts) == 2 and parts[1].strip():
+                            raw = parts[1].strip()
+                            break
+        if not raw:
+            p = platform.processor().strip()
+            if p:
+                raw = p
+    except Exception:
+        return None
+    if not raw:
+        return None
+    cleaned = re.sub(r"\((?:R|TM|r|tm)\)", "", raw)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    return cleaned[:48].rstrip()
+
+
+_CALIB_C_SRC = r"""
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <time.h>
+
+#define BUF_LEN (1u << 19) /* 4 MiB uint64 array */
+
+int main(void) {
+    uint64_t *buf = (uint64_t *)malloc(BUF_LEN * sizeof(uint64_t));
+    if (!buf) return 1;
+    uint64_t x = 0x9e3779b97f4a7c15ULL;
+    for (uint32_t i = 0; i < BUF_LEN; i++) {
+        x ^= x >> 12; x ^= x << 25; x ^= x >> 27;
+        buf[i] = x * 0x2545f4914f6cdd1dULL;
+    }
+
+    struct timespec t0, t1;
+    clock_gettime(CLOCK_MONOTONIC, &t0);
+
+    volatile uint64_t sink = 0;
+    uint64_t acc = 0x123456789abcdef0ULL;
+    uint32_t idx = 0;
+    for (uint32_t round = 0; round < 16000000u; round++) {
+        idx = (idx + 4099u + (uint32_t)(acc & 63u)) & (BUF_LEN - 1u);
+        uint64_t v = buf[idx];
+        acc = (acc * 6364136223846793005ULL + v) ^ (acc >> 17);
+        buf[idx] = acc;
+    }
+    sink = acc;
+    (void)sink;
+
+    clock_gettime(CLOCK_MONOTONIC, &t1);
+    double ms = (double)(t1.tv_sec - t0.tv_sec) * 1000.0
+              + (double)(t1.tv_nsec - t0.tv_nsec) / 1e6;
+    printf("%.3f\n", ms);
+    free(buf);
+    return 0;
+}
+"""
+
+
+def measure_runner_calib(repeats: int = 3) -> Optional[float]:
+    """Run a deterministic ~0.3s standalone C calibration benchmark (median ms)."""
+    try:
+        with tempfile.TemporaryDirectory(prefix="sidra_calib_") as td:
+            src = Path(td) / "calib.c"
+            exe = Path(td) / "calib"
+            src.write_text(_CALIB_C_SRC, encoding="utf-8")
+            cc = "clang" if shutil.which("clang") else (shutil.which("cc") or "clang")
+            r_c = run_cmd([cc, "-O2", str(src), "-o", str(exe)], timeout=30)
+            if r_c.returncode != 0:
+                log(f"  calib build failed: {(r_c.stderr or r_c.stdout)[-200:]}")
+                return None
+            samples: List[float] = []
+            for _ in range(repeats):
+                r = run_cmd([str(exe)], timeout=30)
+                if r.returncode != 0:
+                    return None
+                samples.append(float(r.stdout.strip()))
+            return round(statistics.median(samples), 1) if samples else None
+    except Exception as ex:
+        log(f"  calib error: {ex}")
+        return None
+
+
+def detect_runner() -> Dict[str, Any]:
     clang_ver = ""
     try:
         r = run_cmd(["clang", "--version"])
@@ -173,6 +269,7 @@ def detect_runner() -> Dict[str, str]:
             clang_ver = r.stdout.splitlines()[0].strip()
     except Exception:
         pass
+    cpu_model = detect_cpu_model()
     if sys.platform == "linux":
         os_name = "ubuntu-24.04"
         try:
@@ -186,7 +283,7 @@ def detect_runner() -> Dict[str, str]:
         runner = f"GitHub Actions · {os_name} ({platform.machine()}, {cores} vCPU)"
     else:
         runner = f"{platform.system()} {platform.machine()}"
-    return {"runner": runner, "clang": clang_ver}
+    return {"runner": runner, "clang": clang_ver, "cpu_model": cpu_model}
 
 
 def stage0_seed_key(sidra_dir: Path, clang_ver: str) -> Optional[str]:
@@ -373,6 +470,8 @@ def build_and_measure_commit(
     rounds: int,
     stage0_cache_dir: Optional[Path],
     clang_ver: str,
+    cpu_model: Optional[str] = None,
+    bench_calib_ms: Optional[float] = None,
     skip_build: bool = False,
 ) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
     meta = git_meta(sidra_dir, sha)
@@ -448,6 +547,8 @@ def build_and_measure_commit(
         "era": "ci",
         "trigger": trigger,
         "run_url": run_url,
+        "cpu_model": cpu_model,
+        "bench_calib_ms": bench_calib_ms,
         "src_loc": src_loc,
         "runtime_loc": loc_counts["runtime_loc"],
         "stdlib_loc": loc_counts["stdlib_loc"],
@@ -467,7 +568,8 @@ def build_and_measure_commit(
     log(
         f"  OK {meta['short_sha']}: {src_loc:,} LOC in {wall_s}s ({loc_per_sec:,.0f} LOC/s) | "
         f"RSS {entry['peak_rss_mib']} MiB | bin {bin_mib}M / IR {ir_mib}M / RT {rt_kib}K | "
-        f"GC short={gc_obj.get('short_lived_alloc_ms') if gc_obj else None}ms | parsec={parsec_ms}ms"
+        f"GC short={gc_obj.get('short_lived_alloc_ms') if gc_obj else None}ms | parsec={parsec_ms}ms | "
+        f"cpu={cpu_model or '-'} calib={bench_calib_ms}ms"
     )
     return entry, None
 
@@ -524,6 +626,8 @@ def main() -> None:
         return
 
     r_info = detect_runner()
+    bench_calib_ms = measure_runner_calib(repeats=3)
+    log(f"Runner CPU: {r_info.get('cpu_model') or 'unknown'} | calib={bench_calib_ms}ms")
     succeeded: List[str] = []
     failed: List[Tuple[str, str]] = []
 
@@ -538,6 +642,8 @@ def main() -> None:
             rounds=args.rounds,
             stage0_cache_dir=stage0_cache_dir,
             clang_ver=r_info["clang"],
+            cpu_model=r_info.get("cpu_model"),
+            bench_calib_ms=bench_calib_ms,
             skip_build=args.skip_build and len(pending) == 1,
         )
         if entry is None:

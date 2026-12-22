@@ -111,6 +111,34 @@ function formatDeltaHtml(cur, prev, higherBetter = false, neutral = false) {
   };
 }
 
+function runnerSwitchKind(cur, prev) {
+  if (!prev) return null;
+  if (cur.cpu_model && prev.cpu_model && cur.cpu_model !== prev.cpu_model) return "cpu";
+  if (cur.run_url && prev.run_url && cur.run_url !== prev.run_url) return "run";
+  return null;
+}
+
+function hasNotableJump(cur, prev, seriesList, threshold = 0.1) {
+  if (!prev) return false;
+  if (
+    cur.bench_calib_ms != null &&
+    prev.bench_calib_ms != null &&
+    prev.bench_calib_ms > 0 &&
+    Math.abs(cur.bench_calib_ms - prev.bench_calib_ms) / prev.bench_calib_ms >= 0.06
+  ) {
+    return true;
+  }
+  for (const s of seriesList) {
+    if (s.neutral) continue;
+    const cv = s.get(cur);
+    const pv = s.get(prev);
+    if (cv != null && pv != null && pv > 0 && Math.abs(cv - pv) / pv >= threshold) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function getActiveData() {
   return state.tracks[state.activeTrack] || { entries: [] };
 }
@@ -331,6 +359,25 @@ function renderLineChart(containerSel, entries, config) {
     }
   }
 
+  // Subtle vertical marker on timing charts where runner changed & value jumped
+  if (config.markRunnerSwitch && entries.length > 1) {
+    for (let i = 1; i < entries.length; i++) {
+      const sw = runnerSwitchKind(entries[i], entries[i - 1]);
+      if (sw === "cpu" || (sw === "run" && hasNotableJump(entries[i], entries[i - 1], config.series))) {
+        const sx = (xPos(i - 1) + xPos(i)) / 2;
+        svg.appendChild(
+          svgEl("line", {
+            class: "chart-switch-line",
+            x1: sx,
+            x2: sx,
+            y1: pad.top,
+            y2: pad.top + plotH,
+          })
+        );
+      }
+    }
+  }
+
   // Hover crosshair + invisible vertical bands
   const crosshair = svgEl("line", {
     class: "chart-crosshair",
@@ -371,6 +418,19 @@ function renderLineChart(containerSel, entries, config) {
         .filter(Boolean)
         .join("");
 
+      const sw = runnerSwitchKind(e, prev);
+      const jumped = hasNotableJump(e, prev, config.series);
+      const showSwitchTag = sw === "cpu" || (sw === "run" && jumped);
+      const runnerParts = [];
+      if (e.cpu_model) runnerParts.push(esc(e.cpu_model));
+      if (e.bench_calib_ms != null) runnerParts.push(`calib ${esc(fmtNum(e.bench_calib_ms, 1))} ms`);
+      const runnerHtml =
+        runnerParts.length || showSwitchTag
+          ? `<div class="tt-runner"><span>${runnerParts.join(" · ")}</span>${
+              showSwitchTag ? `<span class="tt-switch">${sw === "cpu" ? "cpu change" : "runner switch"}</span>` : ""
+            }</div>`
+          : "";
+
       tooltip.innerHTML = `
         <div class="tt-head">
           <span class="tt-sha">${esc(e.short_sha)}${e.tag ? " · " + esc(e.tag) : ""}</span>
@@ -378,6 +438,7 @@ function renderLineChart(containerSel, entries, config) {
         </div>
         <div class="tt-msg">${esc(e.milestone || e.subject)}</div>
         <div class="tt-grid">${rows}</div>
+        ${runnerHtml}
       `;
       tooltip.classList.add("visible");
 
@@ -402,6 +463,7 @@ function renderCharts(entries) {
   // 1. Wall Time & Throughput (Dual-Axis)
   renderLineChart("#chart-speed", entries, {
     ariaLabel: "Self-compile wall time and throughput",
+    markRunnerSwitch: true,
     leftFmt: (v) => `${fmtNum(v, v < 10 ? 1 : 0)}s`,
     rightFmt: (v) => (v >= 1000 ? `${fmtNum(v / 1000, v >= 10000 ? 0 : 1)}k` : fmtInt(v)),
     series: [
@@ -493,6 +555,7 @@ function renderCharts(entries) {
   const gcEntries = entries.filter((e) => e.gc != null || e.parsec_check_ms != null);
   renderLineChart("#chart-gc", gcEntries, {
     ariaLabel: "Runtime GC and parsec check wall times",
+    markRunnerSwitch: true,
     leftFmt: (v) => `${fmtInt(v)}ms`,
     emptyText: "No GC / parsec measurements in this range (tracked from v0.6.0 .sdr onward).",
     series: [
