@@ -97,15 +97,59 @@ def run_timed(
     }
 
 
+def _count_file_lines(path: str) -> int:
+    with open(path, "rb") as f:
+        return sum(1 for _ in f)
+
+
+def classify_loc_path(rel_path: str) -> Optional[str]:
+    """Map a repo-relative POSIX path to its LOC category, or None if excluded."""
+    if rel_path.startswith("src/") and rel_path.endswith((".sdr", ".gsa", ".gs")):
+        return "src_loc"
+    if rel_path.startswith("runtime/src/") and rel_path.endswith(".sdr"):
+        return "runtime_loc"
+    if rel_path.startswith("runtime/") and "/" not in rel_path[len("runtime/"):] and rel_path.endswith(".c"):
+        return "runtime_loc"
+    if rel_path.startswith("runtime/include/") and rel_path.endswith(".h"):
+        return "runtime_loc"
+    if rel_path.startswith("stdlib/") and rel_path.endswith(".sdr"):
+        return "stdlib_loc"
+    if rel_path.startswith("tests/") and "/__pycache__/" not in rel_path and rel_path.endswith(
+        (".sdr", ".sh", ".py", ".c", ".h", ".js", ".mjs", ".ts")
+    ):
+        return "test_loc"
+    if rel_path.startswith("formal/") and rel_path.endswith(".lean"):
+        return "formal_loc"
+    return None
+
+
+def count_codebase_loc(sidra_dir: Path) -> Dict[str, int]:
+    totals = {
+        "src_loc": 0,
+        "runtime_loc": 0,
+        "stdlib_loc": 0,
+        "test_loc": 0,
+        "formal_loc": 0,
+    }
+    for top in ("src", "runtime", "stdlib", "tests", "formal"):
+        root = sidra_dir / top
+        if not root.is_dir():
+            continue
+        for dirpath, _, filenames in os.walk(root):
+            for fn in filenames:
+                full = os.path.join(dirpath, fn)
+                rel = os.path.relpath(full, sidra_dir).replace(os.sep, "/")
+                cat = classify_loc_path(rel)
+                if cat is None:
+                    continue
+                if cat == "test_loc" and os.path.getsize(full) > 2 * 1024 * 1024:
+                    continue
+                totals[cat] += _count_file_lines(full)
+    return totals
+
+
 def count_src_loc(sidra_dir: Path) -> int:
-    total = 0
-    src_dir = sidra_dir / "src"
-    for dirpath, _, filenames in os.walk(src_dir):
-        for fn in filenames:
-            if fn.endswith((".sdr", ".gsa", ".gs")):
-                with open(os.path.join(dirpath, fn), "rb") as f:
-                    total += sum(1 for _ in f)
-    return total
+    return count_codebase_loc(sidra_dir)["src_loc"]
 
 
 def git_meta(repo: Path, ref: str = "HEAD") -> Dict[str, str]:
@@ -381,7 +425,8 @@ def build_and_measure_commit(
     wall_s = round(statistics.median([r["wall_ms"] for r in runs]) / 1000.0, 2)
     rss_vals = [r["peak_rss_mib"] for r in runs if r["peak_rss_mib"] is not None]
     foot_vals = [r["peak_footprint_mib"] for r in runs if r["peak_footprint_mib"] is not None]
-    src_loc = count_src_loc(sidra_dir)
+    loc_counts = count_codebase_loc(sidra_dir)
+    src_loc = loc_counts["src_loc"]
     loc_per_sec = round(src_loc / wall_s, 1) if wall_s > 0 else 0.0
 
     bin_mib = round(sidra_bin.stat().st_size / (1024.0 * 1024.0), 2)
@@ -404,6 +449,10 @@ def build_and_measure_commit(
         "trigger": trigger,
         "run_url": run_url,
         "src_loc": src_loc,
+        "runtime_loc": loc_counts["runtime_loc"],
+        "stdlib_loc": loc_counts["stdlib_loc"],
+        "test_loc": loc_counts["test_loc"],
+        "formal_loc": loc_counts["formal_loc"],
         "wall_s": wall_s,
         "loc_per_sec": loc_per_sec,
         "peak_rss_mib": round(statistics.median(rss_vals), 2) if rss_vals else None,

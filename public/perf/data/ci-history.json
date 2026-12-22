@@ -38,7 +38,11 @@
         "multicore_rss_mib": 35.66
       },
       "parsec_check_ms": 98.0,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 21900,
+      "stdlib_loc": 6712,
+      "test_loc": 58141,
+      "formal_loc": 58380
     },
     {
       "sha": "0523bcfe26bb0cb006caebeedebc6b58614747bb",
@@ -70,7 +74,11 @@
         "multicore_rss_mib": 36.18
       },
       "parsec_check_ms": 113.9,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 21900,
+      "stdlib_loc": 6712,
+      "test_loc": 59252,
+      "formal_loc": 58380
     },
     {
       "sha": "fb0c49bdc22bf8057862f55979d22b7bb86a3fee",
@@ -102,7 +110,11 @@
         "multicore_rss_mib": 36.58
       },
       "parsec_check_ms": 111.7,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 21905,
+      "stdlib_loc": 6712,
+      "test_loc": 59304,
+      "formal_loc": 58380
     },
     {
       "sha": "91bfacfde123890bfd83178ea2b5357f0f20af40",
@@ -134,7 +146,11 @@
         "multicore_rss_mib": 36.36
       },
       "parsec_check_ms": 110.5,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 21905,
+      "stdlib_loc": 6712,
+      "test_loc": 60100,
+      "formal_loc": 58380
     },
     {
       "sha": "e7b8ae0a15342afe8ec506053ab3ae9293eae860",
@@ -166,7 +182,11 @@
         "multicore_rss_mib": 36.77
       },
       "parsec_check_ms": 109.3,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 21905,
+      "stdlib_loc": 6712,
+      "test_loc": 60100,
+      "formal_loc": 58380
     },
     {
       "sha": "070f28c450cc4476258098d4c408789510619603",
@@ -198,7 +218,11 @@
         "multicore_rss_mib": 36.43
       },
       "parsec_check_ms": 112.6,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 21905,
+      "stdlib_loc": 6712,
+      "test_loc": 60104,
+      "formal_loc": 58380
     },
     {
       "sha": "5129de1d947b26feaedfe3a626f97abdf2ad6ee0",
@@ -230,7 +254,11 @@
         "multicore_rss_mib": 36.19
       },
       "parsec_check_ms": 113.4,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 21905,
+      "stdlib_loc": 6712,
+      "test_loc": 60128,
+      "formal_loc": 58380
     },
     {
       "sha": "64b7dabb1c4ecbbec9cd0d5f4e4d7365ada41a09",
@@ -262,7 +290,11 @@
         "multicore_rss_mib": 35.66
       },
       "parsec_check_ms": 113.4,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 21905,
+      "stdlib_loc": 6712,
+      "test_loc": 60157,
+      "formal_loc": 58380
     },
     {
       "sha": "d84c2cbcdf12842a5811010f4938d1d8d72de817",
@@ -294,7 +326,11 @@
         "multicore_rss_mib": 36.57
       },
       "parsec_check_ms": 126.9,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 21905,
+      "stdlib_loc": 6712,
+      "test_loc": 60258,
+      "formal_loc": 58380
     },
     {
       "sha": "8404315524cc3acfd69cb110555c2a7fd1c1df19",
@@ -326,7 +362,11 @@
         "multicore_rss_mib": 34.8
       },
       "parsec_check_ms": 94.6,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 21903,
+      "stdlib_loc": 6705,
+      "test_loc": 60341,
+      "formal_loc": 58380
     },
     {
       "sha": "678a711f8ad80f5a37f1d2d06871c0befbd44a43",
@@ -358,7 +398,11 @@
         "multicore_rss_mib": 35.01
       },
       "parsec_check_ms": 96.8,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 21903,
+      "stdlib_loc": 6705,
+      "test_loc": 59702,
+      "formal_loc": 58380
     },
     {
       "sha": "da26595da13aa63178bd3818da5dfa5c9323a53e",
@@ -390,7 +434,11 @@
         "multicore_rss_mib": 36.57
       },
       "parsec_check_ms": 106.1,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 21903,
+      "stdlib_loc": 6705,
+      "test_loc": 59702,
+      "formal_loc": 61427
     },
     {
       "sha": "f278beffb9be62455cfe2e4ca8eb526a52b5844e",
@@ -422,7 +470,11 @@
         "multicore_rss_mib": 36.76
       },
       "parsec_check_ms": 97.3,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 21903,
+      "stdlib_loc": 6705,
+      "test_loc": 60363,
+      "formal_loc": 61427
     },
     {
       "sha": "a1d2f163acf0a30420453c394c4338bb842d17ff",
@@ -454,7 +506,11 @@
         "multicore_rss_mib": 36.51
       },
       "parsec_check_ms": 97.2,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 21903,
+      "stdlib_loc": 6720,
+      "test_loc": 60505,
+      "formal_loc": 61427
     },
     {
       "sha": "e77cc8a85dbc6c9a5f92a4430be7303ae090c6db",
@@ -486,7 +542,11 @@
         "multicore_rss_mib": 35.55
       },
       "parsec_check_ms": 99.1,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 21861,
+      "stdlib_loc": 6726,
+      "test_loc": 60683,
+      "formal_loc": 61427
     },
     {
       "sha": "c08f60429558b3d86657548f95b2c35727a5db96",
@@ -518,7 +578,11 @@
         "multicore_rss_mib": 36.17
       },
       "parsec_check_ms": 101.5,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 21861,
+      "stdlib_loc": 6726,
+      "test_loc": 61119,
+      "formal_loc": 61427
     },
     {
       "sha": "5d52dfe1e0e2ece47b3ae6ba25abcec4680e600f",
@@ -550,7 +614,11 @@
         "multicore_rss_mib": 35.47
       },
       "parsec_check_ms": 91.2,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 21861,
+      "stdlib_loc": 6726,
+      "test_loc": 61384,
+      "formal_loc": 61427
     },
     {
       "sha": "524739b89f22f82628c0a77337b6ddf79c867612",
@@ -582,7 +650,11 @@
         "multicore_rss_mib": 36.16
       },
       "parsec_check_ms": 112.4,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 26425,
+      "stdlib_loc": 7267,
+      "test_loc": 64090,
+      "formal_loc": 61427
     },
     {
       "sha": "5a3d0f4e22a240b2b993a72148ad58a7ac40e14b",
@@ -614,7 +686,11 @@
         "multicore_rss_mib": 36.51
       },
       "parsec_check_ms": 112.5,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 30351,
+      "stdlib_loc": 7757,
+      "test_loc": 65647,
+      "formal_loc": 61427
     },
     {
       "sha": "e93cfae1a6872643760ccbdb8dcc20114aaab2b7",
@@ -646,7 +722,11 @@
         "multicore_rss_mib": 36.26
       },
       "parsec_check_ms": 97.5,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 30351,
+      "stdlib_loc": 7757,
+      "test_loc": 67077,
+      "formal_loc": 61427
     },
     {
       "sha": "8a36155eda35fa47ac370f74bd36c8e62c24b7db",
@@ -678,7 +758,11 @@
         "multicore_rss_mib": 36.04
       },
       "parsec_check_ms": 93.6,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 30709,
+      "stdlib_loc": 7757,
+      "test_loc": 67731,
+      "formal_loc": 61427
     },
     {
       "sha": "eb64504e547aadedd18da7e4c94a7717712d12b7",
@@ -710,7 +794,11 @@
         "multicore_rss_mib": 36.24
       },
       "parsec_check_ms": 100.6,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 30709,
+      "stdlib_loc": 7761,
+      "test_loc": 68451,
+      "formal_loc": 61628
     },
     {
       "sha": "1325520412338cf3cb6f5c4a11ea32d5270e5c7d",
@@ -742,7 +830,11 @@
         "multicore_rss_mib": 35.75
       },
       "parsec_check_ms": 97.4,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 30709,
+      "stdlib_loc": 7761,
+      "test_loc": 73224,
+      "formal_loc": 61628
     },
     {
       "sha": "f42bbae494d62feb88a1619bcc7694a2063f82e7",
@@ -774,7 +866,11 @@
         "multicore_rss_mib": 36.48
       },
       "parsec_check_ms": 100.0,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 39091,
+      "stdlib_loc": 9141,
+      "test_loc": 76453,
+      "formal_loc": 61630
     },
     {
       "sha": "987d4c872946e8f2d63408e4dfbf223531b4fcf8",
@@ -806,7 +902,11 @@
         "multicore_rss_mib": 35.4
       },
       "parsec_check_ms": 99.6,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 39091,
+      "stdlib_loc": 9141,
+      "test_loc": 77094,
+      "formal_loc": 61630
     },
     {
       "sha": "afbd34fb73b3776b9d6810cb893fabae1b9a1ac5",
@@ -838,7 +938,11 @@
         "multicore_rss_mib": 36.42
       },
       "parsec_check_ms": 201.5,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 39091,
+      "stdlib_loc": 9141,
+      "test_loc": 82161,
+      "formal_loc": 61630
     },
     {
       "sha": "7a51dd9f5b8b329d7eb8bba114b65b6df88382d3",
@@ -870,7 +974,11 @@
         "multicore_rss_mib": 36.47
       },
       "parsec_check_ms": 184.4,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 39091,
+      "stdlib_loc": 9158,
+      "test_loc": 82469,
+      "formal_loc": 61630
     },
     {
       "sha": "9087cb0331e52bc41f3d442dd7c6033af444922d",
@@ -902,7 +1010,11 @@
         "multicore_rss_mib": 34.77
       },
       "parsec_check_ms": 179.2,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 39091,
+      "stdlib_loc": 9158,
+      "test_loc": 82469,
+      "formal_loc": 61630
     },
     {
       "sha": "26b29cf8531f9e233c05e25019103b24b5d2a0b5",
@@ -934,7 +1046,11 @@
         "multicore_rss_mib": 36.16
       },
       "parsec_check_ms": 182.3,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 39091,
+      "stdlib_loc": 9158,
+      "test_loc": 82817,
+      "formal_loc": 61630
     },
     {
       "sha": "7bfaee0b2a6e7d0e2d34e69829a61cd78bc52387",
@@ -966,7 +1082,11 @@
         "multicore_rss_mib": 36.34
       },
       "parsec_check_ms": 192.2,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 39091,
+      "stdlib_loc": 9158,
+      "test_loc": 85514,
+      "formal_loc": 61630
     },
     {
       "sha": "6216000a8042d74146741a0937b4802af1f8d18f",
@@ -998,7 +1118,11 @@
         "multicore_rss_mib": 34.08
       },
       "parsec_check_ms": 179.0,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 39088,
+      "stdlib_loc": 9158,
+      "test_loc": 85581,
+      "formal_loc": 61630
     },
     {
       "sha": "8ddc4dac5741b53593981a579b817b8618a45ce8",
@@ -1030,7 +1154,11 @@
         "multicore_rss_mib": 36.66
       },
       "parsec_check_ms": 229.3,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 39088,
+      "stdlib_loc": 9158,
+      "test_loc": 85581,
+      "formal_loc": 61630
     },
     {
       "sha": "d47719d4b7ef0aa59ecc91f6ff9f595ca4056f91",
@@ -1062,7 +1190,11 @@
         "multicore_rss_mib": 34.98
       },
       "parsec_check_ms": 173.6,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 39088,
+      "stdlib_loc": 9158,
+      "test_loc": 85605,
+      "formal_loc": 61630
     },
     {
       "sha": "77dc8103d29e4d0a5b95aa8b92b27a5813ca6cf9",
@@ -1094,7 +1226,11 @@
         "multicore_rss_mib": 36.05
       },
       "parsec_check_ms": 178.9,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 39088,
+      "stdlib_loc": 9158,
+      "test_loc": 85605,
+      "formal_loc": 61630
     },
     {
       "sha": "a331ca75d56ae70de3ecc5dd2c70d8dcb87e613b",
@@ -1126,7 +1262,11 @@
         "multicore_rss_mib": 35.0
       },
       "parsec_check_ms": 179.9,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 39088,
+      "stdlib_loc": 9158,
+      "test_loc": 86601,
+      "formal_loc": 61630
     },
     {
       "sha": "a64a787221acc1063cdb9cced50a91329fc3b472",
@@ -1158,7 +1298,11 @@
         "multicore_rss_mib": 35.52
       },
       "parsec_check_ms": 214.1,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 39088,
+      "stdlib_loc": 9158,
+      "test_loc": 87385,
+      "formal_loc": 61630
     },
     {
       "sha": "ff2cc66e0b001ff91449e50dab789d7cd4115931",
@@ -1190,7 +1334,11 @@
         "multicore_rss_mib": 33.05
       },
       "parsec_check_ms": 211.4,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 39088,
+      "stdlib_loc": 9158,
+      "test_loc": 88305,
+      "formal_loc": 61630
     },
     {
       "sha": "8f1e5009b9efc06b41b023a82761bd233b4bb5ff",
@@ -1222,7 +1370,11 @@
         "multicore_rss_mib": 35.67
       },
       "parsec_check_ms": 162.1,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 39088,
+      "stdlib_loc": 9158,
+      "test_loc": 88912,
+      "formal_loc": 61630
     },
     {
       "sha": "4901f08860236feebb31ae4fe9d137d925821b9c",
@@ -1254,7 +1406,11 @@
         "multicore_rss_mib": 36.19
       },
       "parsec_check_ms": 150.6,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 39088,
+      "stdlib_loc": 9158,
+      "test_loc": 89533,
+      "formal_loc": 61630
     },
     {
       "sha": "affebb97ab231da30c78063148d8438bcaaef55f",
@@ -1286,7 +1442,11 @@
         "multicore_rss_mib": 36.24
       },
       "parsec_check_ms": 143.5,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 39088,
+      "stdlib_loc": 9158,
+      "test_loc": 89374,
+      "formal_loc": 61630
     },
     {
       "sha": "31fa13693f7c82a5e5636d13b8da98ce8a05e442",
@@ -1318,7 +1478,11 @@
         "multicore_rss_mib": 36.63
       },
       "parsec_check_ms": 247.7,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 39088,
+      "stdlib_loc": 9160,
+      "test_loc": 90224,
+      "formal_loc": 61630
     },
     {
       "sha": "06b2ab82baecf00b006a88930c7b295285aafce4",
@@ -1350,7 +1514,11 @@
         "multicore_rss_mib": 36.08
       },
       "parsec_check_ms": 246.8,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 39088,
+      "stdlib_loc": 9160,
+      "test_loc": 90308,
+      "formal_loc": 61630
     },
     {
       "sha": "669109faedff261377d651d590880924d6e47594",
@@ -1382,7 +1550,11 @@
         "multicore_rss_mib": 34.11
       },
       "parsec_check_ms": 240.4,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 39088,
+      "stdlib_loc": 9160,
+      "test_loc": 90534,
+      "formal_loc": 61630
     },
     {
       "sha": "a8f7bc2c3561d76700cea8c9935b956c106d2724",
@@ -1414,7 +1586,11 @@
         "multicore_rss_mib": 36.8
       },
       "parsec_check_ms": 228.1,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 39088,
+      "stdlib_loc": 9160,
+      "test_loc": 90602,
+      "formal_loc": 61630
     },
     {
       "sha": "3504c215027faba64a886e3a8a4b9b5cb3d3e0c9",
@@ -1446,7 +1622,11 @@
         "multicore_rss_mib": 34.85
       },
       "parsec_check_ms": 235.3,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 39088,
+      "stdlib_loc": 9160,
+      "test_loc": 90726,
+      "formal_loc": 61630
     },
     {
       "sha": "bfadf22c2a90ff70cd4dc6b35cb3152790a704b3",
@@ -1478,7 +1658,11 @@
         "multicore_rss_mib": 35.9
       },
       "parsec_check_ms": 220.0,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 39088,
+      "stdlib_loc": 9160,
+      "test_loc": 92122,
+      "formal_loc": 61630
     },
     {
       "sha": "992b77e92227b204ea94d91759bca7face5d9f84",
@@ -1510,7 +1694,11 @@
         "multicore_rss_mib": 36.15
       },
       "parsec_check_ms": 219.2,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 39088,
+      "stdlib_loc": 9160,
+      "test_loc": 92122,
+      "formal_loc": 61630
     },
     {
       "sha": "f1bd0027c170d60f0f20918e83a4a5444cd6b319",
@@ -1542,7 +1730,11 @@
         "multicore_rss_mib": 36.2
       },
       "parsec_check_ms": 186.1,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 39088,
+      "stdlib_loc": 9160,
+      "test_loc": 92122,
+      "formal_loc": 61630
     },
     {
       "sha": "752dd9bb1b3391508306bbe8ed17eb36e154e71f",
@@ -1574,7 +1766,11 @@
         "multicore_rss_mib": 35.52
       },
       "parsec_check_ms": 200.1,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 39088,
+      "stdlib_loc": 9160,
+      "test_loc": 92187,
+      "formal_loc": 61630
     },
     {
       "sha": "2f15592b2a57b399bd9acbf8e8378c8459af64ef",
@@ -1606,7 +1802,11 @@
         "multicore_rss_mib": 36.37
       },
       "parsec_check_ms": 190.9,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 39088,
+      "stdlib_loc": 9160,
+      "test_loc": 92684,
+      "formal_loc": 61630
     },
     {
       "sha": "ba25c83e462e7c38b092c0383e1f52eb7b26ea6d",
@@ -1638,7 +1838,11 @@
         "multicore_rss_mib": 36.16
       },
       "parsec_check_ms": 198.8,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 39615,
+      "stdlib_loc": 9160,
+      "test_loc": 93459,
+      "formal_loc": 61630
     },
     {
       "sha": "fc62c38e4425f74ba340d1f9fd4b10dcc5fae08b",
@@ -1670,7 +1874,11 @@
         "multicore_rss_mib": 36.21
       },
       "parsec_check_ms": 186.7,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 39615,
+      "stdlib_loc": 9160,
+      "test_loc": 93459,
+      "formal_loc": 61630
     },
     {
       "sha": "856a35b465d8a3a95d170b9ceb544c2cf20c13d1",
@@ -1702,7 +1910,11 @@
         "multicore_rss_mib": 35.34
       },
       "parsec_check_ms": 192.6,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 40498,
+      "stdlib_loc": 9160,
+      "test_loc": 95132,
+      "formal_loc": 61630
     },
     {
       "sha": "cdfbc7133b3c824179e9c1127063a47131d1af53",
@@ -1734,7 +1946,11 @@
         "multicore_rss_mib": 36.39
       },
       "parsec_check_ms": 191.2,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 40498,
+      "stdlib_loc": 9160,
+      "test_loc": 95211,
+      "formal_loc": 61630
     },
     {
       "sha": "0cf4059591e8a1fca9be6e63ed2a2e70d6854550",
@@ -1766,7 +1982,11 @@
         "multicore_rss_mib": 34.72
       },
       "parsec_check_ms": 200.3,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 40498,
+      "stdlib_loc": 9160,
+      "test_loc": 95902,
+      "formal_loc": 61630
     },
     {
       "sha": "36e7afdbb1a00a59819fad57dc4284ec446dc284",
@@ -1798,7 +2018,11 @@
         "multicore_rss_mib": 36.0
       },
       "parsec_check_ms": 214.2,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 40498,
+      "stdlib_loc": 9160,
+      "test_loc": 96073,
+      "formal_loc": 61630
     },
     {
       "sha": "bd5e34899e6420e34b63178ecb6a82d904e5ffa3",
@@ -1830,7 +2054,11 @@
         "multicore_rss_mib": 35.16
       },
       "parsec_check_ms": 213.5,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 40498,
+      "stdlib_loc": 9160,
+      "test_loc": 96717,
+      "formal_loc": 61630
     },
     {
       "sha": "2a169818df861636f538e87f18c3e4f483c7bcfa",
@@ -1862,7 +2090,11 @@
         "multicore_rss_mib": 35.86
       },
       "parsec_check_ms": 213.6,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 40498,
+      "stdlib_loc": 9160,
+      "test_loc": 97191,
+      "formal_loc": 61630
     },
     {
       "sha": "4a2b35f7aac5b4898a0634bd13655b08973ee897",
@@ -1894,7 +2126,11 @@
         "multicore_rss_mib": 35.01
       },
       "parsec_check_ms": 212.3,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 40498,
+      "stdlib_loc": 9160,
+      "test_loc": 98415,
+      "formal_loc": 61630
     },
     {
       "sha": "528fe8d7a8d1b2adb14197eac2ce6b759fef8501",
@@ -1926,7 +2162,11 @@
         "multicore_rss_mib": 36.79
       },
       "parsec_check_ms": 215.7,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 40498,
+      "stdlib_loc": 9160,
+      "test_loc": 99143,
+      "formal_loc": 61630
     },
     {
       "sha": "016e6806615e74879e5186a27f1298396e9f8e34",
@@ -1958,7 +2198,11 @@
         "multicore_rss_mib": 35.65
       },
       "parsec_check_ms": 213.4,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 40532,
+      "stdlib_loc": 9160,
+      "test_loc": 99154,
+      "formal_loc": 61630
     },
     {
       "sha": "dbcc5654ee623f17314860121ba8e59eaf4e86d9",
@@ -1990,7 +2234,11 @@
         "multicore_rss_mib": 35.91
       },
       "parsec_check_ms": 215.0,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 40532,
+      "stdlib_loc": 9685,
+      "test_loc": 100367,
+      "formal_loc": 61630
     },
     {
       "sha": "bf3fe3114528da82bcd41a27190299356a966be6",
@@ -2022,7 +2270,11 @@
         "multicore_rss_mib": 36.14
       },
       "parsec_check_ms": 217.9,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 40532,
+      "stdlib_loc": 9685,
+      "test_loc": 100367,
+      "formal_loc": 61630
     },
     {
       "sha": "32a588eda7783993125e52cd161d984cbdbf5831",
@@ -2054,7 +2306,11 @@
         "multicore_rss_mib": 36.14
       },
       "parsec_check_ms": 187.0,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 40532,
+      "stdlib_loc": 9685,
+      "test_loc": 100462,
+      "formal_loc": 61630
     },
     {
       "sha": "248d42033924596424fe74fadaa87430e6ba94d1",
@@ -2086,7 +2342,11 @@
         "multicore_rss_mib": 36.02
       },
       "parsec_check_ms": 183.3,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 40571,
+      "stdlib_loc": 9685,
+      "test_loc": 100566,
+      "formal_loc": 61630
     },
     {
       "sha": "53fddfe6da2a74ee112264ab15b78235d4c0a73b",
@@ -2118,7 +2378,11 @@
         "multicore_rss_mib": 36.18
       },
       "parsec_check_ms": 187.8,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 40571,
+      "stdlib_loc": 9685,
+      "test_loc": 100566,
+      "formal_loc": 61630
     },
     {
       "sha": "7643622288dacacafd5cdca9e81b96f8ee406563",
@@ -2150,7 +2414,11 @@
         "multicore_rss_mib": 36.3
       },
       "parsec_check_ms": 187.7,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 40571,
+      "stdlib_loc": 9685,
+      "test_loc": 100603,
+      "formal_loc": 61630
     },
     {
       "sha": "50661b94df848671962b8af05e1e77eb4b9acba0",
@@ -2182,7 +2450,11 @@
         "multicore_rss_mib": 35.97
       },
       "parsec_check_ms": 189.5,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 40571,
+      "stdlib_loc": 9685,
+      "test_loc": 100603,
+      "formal_loc": 61630
     },
     {
       "sha": "0d4dcd1e1a988c8335f1992cd081c5e8d7343ac1",
@@ -2214,7 +2486,11 @@
         "multicore_rss_mib": 34.95
       },
       "parsec_check_ms": 190.8,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 40571,
+      "stdlib_loc": 9685,
+      "test_loc": 100749,
+      "formal_loc": 61630
     },
     {
       "sha": "b1ca3a3ce618b33c4787dd9fd33829e73e0b07c2",
@@ -2246,7 +2522,11 @@
         "multicore_rss_mib": 35.64
       },
       "parsec_check_ms": 178.2,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 40571,
+      "stdlib_loc": 9685,
+      "test_loc": 100788,
+      "formal_loc": 61630
     },
     {
       "sha": "b1bab5dd0ea84cb0dc8f626d07e4a50f03af3e8f",
@@ -2278,7 +2558,11 @@
         "multicore_rss_mib": 36.3
       },
       "parsec_check_ms": 182.6,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 40571,
+      "stdlib_loc": 9699,
+      "test_loc": 101058,
+      "formal_loc": 61630
     },
     {
       "sha": "067750186e26fe27ce773c6645e75c14dd8a427d",
@@ -2310,7 +2594,11 @@
         "multicore_rss_mib": 34.42
       },
       "parsec_check_ms": 155.6,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 40571,
+      "stdlib_loc": 9699,
+      "test_loc": 101197,
+      "formal_loc": 61630
     },
     {
       "sha": "c9f8e730cdf44a807af72b2e1ce6ce6fb56b849e",
@@ -2342,7 +2630,11 @@
         "multicore_rss_mib": 36.17
       },
       "parsec_check_ms": 165.3,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 40571,
+      "stdlib_loc": 9699,
+      "test_loc": 101204,
+      "formal_loc": 61630
     },
     {
       "sha": "7c128cffc49ddcb6fdc5c98c8113113b120a92bf",
@@ -2374,7 +2666,11 @@
         "multicore_rss_mib": 34.51
       },
       "parsec_check_ms": 153.1,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 40571,
+      "stdlib_loc": 9699,
+      "test_loc": 101224,
+      "formal_loc": 61630
     },
     {
       "sha": "97b3e9f7d6fc79c46fb1d28459836b6e4b36a968",
@@ -2406,7 +2702,11 @@
         "multicore_rss_mib": 34.66
       },
       "parsec_check_ms": 151.5,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 40571,
+      "stdlib_loc": 9699,
+      "test_loc": 101316,
+      "formal_loc": 61630
     },
     {
       "sha": "a531ef67fbac04b595ce11d8be59d51ec5f63cac",
@@ -2438,7 +2738,11 @@
         "multicore_rss_mib": 33.75
       },
       "parsec_check_ms": 146.2,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 40571,
+      "stdlib_loc": 9699,
+      "test_loc": 101434,
+      "formal_loc": 61630
     },
     {
       "sha": "5b607cbdb5873f6930781988b12453ff77cf8540",
@@ -2470,7 +2774,11 @@
         "multicore_rss_mib": 35.74
       },
       "parsec_check_ms": 145.5,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 40571,
+      "stdlib_loc": 9699,
+      "test_loc": 101434,
+      "formal_loc": 61630
     },
     {
       "sha": "2f92ba6cd42c046920ca70a5fee68e4bc024b414",
@@ -2502,7 +2810,11 @@
         "multicore_rss_mib": 35.15
       },
       "parsec_check_ms": 164.3,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 40571,
+      "stdlib_loc": 9699,
+      "test_loc": 101510,
+      "formal_loc": 61630
     },
     {
       "sha": "1bc407f8cc8f2a9cdeac04aacc97bda86152994e",
@@ -2534,7 +2846,11 @@
         "multicore_rss_mib": 34.75
       },
       "parsec_check_ms": 211.9,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 40571,
+      "stdlib_loc": 9699,
+      "test_loc": 102024,
+      "formal_loc": 61630
     },
     {
       "sha": "c57b5145882ae6a369300c86600417f1e6f0256a",
@@ -2566,7 +2882,11 @@
         "multicore_rss_mib": 36.08
       },
       "parsec_check_ms": 178.3,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 40571,
+      "stdlib_loc": 9699,
+      "test_loc": 102024,
+      "formal_loc": 61630
     },
     {
       "sha": "b62b127fa526dc8d8165ae0f298672707c2d2807",
@@ -2598,7 +2918,11 @@
         "multicore_rss_mib": 36.01
       },
       "parsec_check_ms": 192.2,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 40571,
+      "stdlib_loc": 9699,
+      "test_loc": 102084,
+      "formal_loc": 61630
     },
     {
       "sha": "dd88ad4493e907959ce09a7fecdb17af32cec465",
@@ -2630,7 +2954,11 @@
         "multicore_rss_mib": 35.14
       },
       "parsec_check_ms": 182.6,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 40571,
+      "stdlib_loc": 9699,
+      "test_loc": 102084,
+      "formal_loc": 61630
     },
     {
       "sha": "b8d96294d7248c87a18a2f33d8cc036ef8642d5b",
@@ -2662,7 +2990,11 @@
         "multicore_rss_mib": 35.48
       },
       "parsec_check_ms": 188.5,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 40571,
+      "stdlib_loc": 9699,
+      "test_loc": 102118,
+      "formal_loc": 61630
     },
     {
       "sha": "cd95d05f54735fba7be196dc831eaaa9a38b4067",
@@ -2694,7 +3026,11 @@
         "multicore_rss_mib": 36.4
       },
       "parsec_check_ms": 196.5,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 40571,
+      "stdlib_loc": 9699,
+      "test_loc": 102224,
+      "formal_loc": 61630
     },
     {
       "sha": "97b1718992ff9bff5569e239994b3f851e37d256",
@@ -2726,7 +3062,11 @@
         "multicore_rss_mib": 35.23
       },
       "parsec_check_ms": 189.7,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 40571,
+      "stdlib_loc": 9699,
+      "test_loc": 102269,
+      "formal_loc": 61630
     },
     {
       "sha": "be2d196f1b88e4a46c09067769edcb05ce37ae9e",
@@ -2758,7 +3098,11 @@
         "multicore_rss_mib": 35.95
       },
       "parsec_check_ms": 186.5,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 40571,
+      "stdlib_loc": 9699,
+      "test_loc": 102320,
+      "formal_loc": 61630
     },
     {
       "sha": "447eacb360ef9d76e07fb4335ba9fe67b333ce3f",
@@ -2790,7 +3134,11 @@
         "multicore_rss_mib": 35.21
       },
       "parsec_check_ms": 197.5,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 40571,
+      "stdlib_loc": 9699,
+      "test_loc": 102438,
+      "formal_loc": 61630
     },
     {
       "sha": "6fc9d7e22fbcbf0a315dbc92466767211827a5be",
@@ -2822,7 +3170,11 @@
         "multicore_rss_mib": 34.03
       },
       "parsec_check_ms": 154.6,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 40571,
+      "stdlib_loc": 9699,
+      "test_loc": 102461,
+      "formal_loc": 61630
     },
     {
       "sha": "60223a09bb66144229495bb21b1a6363c0f7aa4b",
@@ -2854,7 +3206,11 @@
         "multicore_rss_mib": 36.21
       },
       "parsec_check_ms": 160.4,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 40571,
+      "stdlib_loc": 9699,
+      "test_loc": 102559,
+      "formal_loc": 61630
     },
     {
       "sha": "32754cc4f6162530042d7a02daf625a1724db57c",
@@ -2886,7 +3242,11 @@
         "multicore_rss_mib": 35.96
       },
       "parsec_check_ms": 170.9,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 40571,
+      "stdlib_loc": 9699,
+      "test_loc": 102563,
+      "formal_loc": 61630
     },
     {
       "sha": "d2693326555692631f500a879ac70bdeaca4db54",
@@ -2918,7 +3278,11 @@
         "multicore_rss_mib": 36.33
       },
       "parsec_check_ms": 164.3,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 40571,
+      "stdlib_loc": 9699,
+      "test_loc": 102563,
+      "formal_loc": 61630
     },
     {
       "sha": "c60a64de116821dd1528ad2441b6816b8aa9813f",
@@ -2950,7 +3314,11 @@
         "multicore_rss_mib": 35.84
       },
       "parsec_check_ms": 151.6,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 40571,
+      "stdlib_loc": 9699,
+      "test_loc": 103280,
+      "formal_loc": 61630
     },
     {
       "sha": "3d1d40beedb6592bab968ed8b36c20b97b79be79",
@@ -2982,7 +3350,11 @@
         "multicore_rss_mib": 36.73
       },
       "parsec_check_ms": 151.5,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 40571,
+      "stdlib_loc": 9699,
+      "test_loc": 103425,
+      "formal_loc": 61630
     },
     {
       "sha": "a2200acdc564850d1317e5f282c6cf701c5e5e48",
@@ -3014,7 +3386,11 @@
         "multicore_rss_mib": 33.84
       },
       "parsec_check_ms": 159.5,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 40571,
+      "stdlib_loc": 9699,
+      "test_loc": 100463,
+      "formal_loc": 61630
     },
     {
       "sha": "d9e5816d977a8ea5524c6b6ce231554407a3cc3c",
@@ -3046,7 +3422,11 @@
         "multicore_rss_mib": 35.9
       },
       "parsec_check_ms": 150.8,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 40571,
+      "stdlib_loc": 9699,
+      "test_loc": 101173,
+      "formal_loc": 61630
     },
     {
       "sha": "ddf037224ff671a2f4b840b6ade74d1483b7fc66",
@@ -3078,7 +3458,11 @@
         "multicore_rss_mib": 35.32
       },
       "parsec_check_ms": 158.8,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 40604,
+      "stdlib_loc": 9712,
+      "test_loc": 102026,
+      "formal_loc": 61630
     },
     {
       "sha": "428d3fffc123ef12ddfc96c250cca55d30025970",
@@ -3110,7 +3494,11 @@
         "multicore_rss_mib": 36.64
       },
       "parsec_check_ms": 162.5,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 40604,
+      "stdlib_loc": 10173,
+      "test_loc": 102886,
+      "formal_loc": 61630
     },
     {
       "sha": "6fdaea0eb96d3d52776e90dfab9fab3b1c866c41",
@@ -3142,7 +3530,11 @@
         "multicore_rss_mib": 36.38
       },
       "parsec_check_ms": 162.0,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 40604,
+      "stdlib_loc": 10173,
+      "test_loc": 104059,
+      "formal_loc": 61630
     },
     {
       "sha": "ca8a6184ca254d51a5226487f84f615b159ac0d7",
@@ -3174,7 +3566,11 @@
         "multicore_rss_mib": 35.48
       },
       "parsec_check_ms": null,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 40604,
+      "stdlib_loc": 10173,
+      "test_loc": 105019,
+      "formal_loc": 61630
     },
     {
       "sha": "fe7d71197c3590189e1155142c88e29b6068af5e",
@@ -3206,7 +3602,11 @@
         "multicore_rss_mib": 34.97
       },
       "parsec_check_ms": null,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 40604,
+      "stdlib_loc": 10173,
+      "test_loc": 106359,
+      "formal_loc": 61630
     },
     {
       "sha": "f8c8723643b894b631f9eccbcf9dce4107532ff6",
@@ -3238,7 +3638,11 @@
         "multicore_rss_mib": 36.23
       },
       "parsec_check_ms": null,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 40604,
+      "stdlib_loc": 10173,
+      "test_loc": 106587,
+      "formal_loc": 61630
     },
     {
       "sha": "f992079f7e592965c11faeff93a31f8b1bdd4ead",
@@ -3270,7 +3674,11 @@
         "multicore_rss_mib": 34.31
       },
       "parsec_check_ms": null,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 40604,
+      "stdlib_loc": 10173,
+      "test_loc": 106587,
+      "formal_loc": 61630
     },
     {
       "sha": "3ecd87b99f2b0bdc1c32141552939fe93064dce0",
@@ -3302,7 +3710,11 @@
         "multicore_rss_mib": 35.86
       },
       "parsec_check_ms": null,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 40604,
+      "stdlib_loc": 10173,
+      "test_loc": 107222,
+      "formal_loc": 61630
     },
     {
       "sha": "0c421e9c080557da56f14c90de070297606eaaa8",
@@ -3334,7 +3746,11 @@
         "multicore_rss_mib": 34.4
       },
       "parsec_check_ms": null,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 40604,
+      "stdlib_loc": 10173,
+      "test_loc": 107333,
+      "formal_loc": 61630
     },
     {
       "sha": "a4c63f7c99e7a2156619ea1336d89ea5272e669e",
@@ -3366,7 +3782,11 @@
         "multicore_rss_mib": 35.61
       },
       "parsec_check_ms": null,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 40604,
+      "stdlib_loc": 10173,
+      "test_loc": 107860,
+      "formal_loc": 61630
     },
     {
       "sha": "229a387e7dad8a631b36fb635771451c9011b9e8",
@@ -3398,7 +3818,11 @@
         "multicore_rss_mib": 34.76
       },
       "parsec_check_ms": null,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 40604,
+      "stdlib_loc": 10208,
+      "test_loc": 108709,
+      "formal_loc": 61630
     },
     {
       "sha": "43a7ec77f70f418f65c60cba681e54025d932022",
@@ -3430,7 +3854,11 @@
         "multicore_rss_mib": 36.08
       },
       "parsec_check_ms": null,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 40604,
+      "stdlib_loc": 10208,
+      "test_loc": 108827,
+      "formal_loc": 61630
     },
     {
       "sha": "7d6b913ee4b7f0b4cebb4d14183edb169977ada4",
@@ -3462,7 +3890,11 @@
         "multicore_rss_mib": 36.42
       },
       "parsec_check_ms": null,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 40604,
+      "stdlib_loc": 10301,
+      "test_loc": 109863,
+      "formal_loc": 61630
     },
     {
       "sha": "fb2ef209c7af58f37953910da2b96dbe9ad37be9",
@@ -3494,7 +3926,11 @@
         "multicore_rss_mib": 34.8
       },
       "parsec_check_ms": null,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 40604,
+      "stdlib_loc": 10301,
+      "test_loc": 110882,
+      "formal_loc": 61630
     },
     {
       "sha": "de3f7d0727cf63ad9b9364bd2fadd1693f325926",
@@ -3526,7 +3962,11 @@
         "multicore_rss_mib": 33.66
       },
       "parsec_check_ms": null,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 40604,
+      "stdlib_loc": 10395,
+      "test_loc": 111821,
+      "formal_loc": 61630
     },
     {
       "sha": "3abbc47337fb5e8a12ce6aa23371ea752ecffc1b",
@@ -3558,7 +3998,11 @@
         "multicore_rss_mib": 36.48
       },
       "parsec_check_ms": null,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 40604,
+      "stdlib_loc": 10395,
+      "test_loc": 111821,
+      "formal_loc": 61630
     },
     {
       "sha": "e5f2c3a02e07203c2f2168647ed7009e825eda2b",
@@ -3590,7 +4034,11 @@
         "multicore_rss_mib": 35.42
       },
       "parsec_check_ms": null,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 40604,
+      "stdlib_loc": 10395,
+      "test_loc": 112009,
+      "formal_loc": 61630
     },
     {
       "sha": "ab94aa2756c3537634118e6ff7867cfb0f5b36f7",
@@ -3622,7 +4070,11 @@
         "multicore_rss_mib": 34.85
       },
       "parsec_check_ms": null,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 40604,
+      "stdlib_loc": 10395,
+      "test_loc": 112009,
+      "formal_loc": 61630
     },
     {
       "sha": "265daf2dfde1c4cf081b43bb32abe600062bb20d",
@@ -3654,7 +4106,11 @@
         "multicore_rss_mib": 34.35
       },
       "parsec_check_ms": null,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 40604,
+      "stdlib_loc": 10395,
+      "test_loc": 112885,
+      "formal_loc": 61630
     },
     {
       "sha": "0d7595cea04e25290911477a25e0f5d1ec4a8b5e",
@@ -3686,7 +4142,11 @@
         "multicore_rss_mib": 35.19
       },
       "parsec_check_ms": null,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 40604,
+      "stdlib_loc": 10406,
+      "test_loc": 113096,
+      "formal_loc": 61630
     },
     {
       "sha": "43e8300d1299bd00d677ce7dc1768e5e6ab47965",
@@ -3718,7 +4178,11 @@
         "multicore_rss_mib": 35.96
       },
       "parsec_check_ms": null,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 40604,
+      "stdlib_loc": 10406,
+      "test_loc": 113096,
+      "formal_loc": 61630
     },
     {
       "sha": "f191ecf818f17d5e8eb5ffe7f6bde3f9aea9d4da",
@@ -3750,7 +4214,11 @@
         "multicore_rss_mib": 34.29
       },
       "parsec_check_ms": null,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 40604,
+      "stdlib_loc": 10406,
+      "test_loc": 113478,
+      "formal_loc": 61630
     },
     {
       "sha": "3d523da57d7f59796121c571e0d49c7f6600a3cc",
@@ -3782,7 +4250,11 @@
         "multicore_rss_mib": 33.28
       },
       "parsec_check_ms": null,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 40604,
+      "stdlib_loc": 10406,
+      "test_loc": 113478,
+      "formal_loc": 61630
     },
     {
       "sha": "9d48b2449e473b58f14ce65047ce01e1900e9a56",
@@ -3814,7 +4286,11 @@
         "multicore_rss_mib": 36.59
       },
       "parsec_check_ms": null,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 40604,
+      "stdlib_loc": 10406,
+      "test_loc": 113208,
+      "formal_loc": 61630
     },
     {
       "sha": "bce760661c1ffef3a9e077c405cd27fe3d3f5a69",
@@ -3846,7 +4322,11 @@
         "multicore_rss_mib": 36.49
       },
       "parsec_check_ms": null,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 40604,
+      "stdlib_loc": 10655,
+      "test_loc": 113655,
+      "formal_loc": 61630
     },
     {
       "sha": "a4cf26fab2869bf14cef73474e21737731d33cec",
@@ -3878,7 +4358,11 @@
         "multicore_rss_mib": 35.71
       },
       "parsec_check_ms": null,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 40838,
+      "stdlib_loc": 10655,
+      "test_loc": 113952,
+      "formal_loc": 61630
     },
     {
       "sha": "4dbda1d730f1ce6f7953b2bb756ab1fd3b1b121f",
@@ -3910,7 +4394,11 @@
         "multicore_rss_mib": 35.83
       },
       "parsec_check_ms": null,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 40838,
+      "stdlib_loc": 10716,
+      "test_loc": 114301,
+      "formal_loc": 61630
     },
     {
       "sha": "393c6fd702255f7eebb99069a9db86711f055701",
@@ -3942,7 +4430,11 @@
         "multicore_rss_mib": 34.54
       },
       "parsec_check_ms": null,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 40838,
+      "stdlib_loc": 10592,
+      "test_loc": 114314,
+      "formal_loc": 61630
     },
     {
       "sha": "016bd59786e1434d29b3bacef504fa5e5487cd63",
@@ -3974,7 +4466,11 @@
         "multicore_rss_mib": 36.52
       },
       "parsec_check_ms": null,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 40838,
+      "stdlib_loc": 10592,
+      "test_loc": 114582,
+      "formal_loc": 61630
     },
     {
       "sha": "ac728b7a9f9b6d2f49d36ce3e4d86376fa7d62b3",
@@ -4006,7 +4502,11 @@
         "multicore_rss_mib": 36.44
       },
       "parsec_check_ms": null,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 40838,
+      "stdlib_loc": 10592,
+      "test_loc": 114632,
+      "formal_loc": 61630
     },
     {
       "sha": "74c2c14aacd5f7451840a95f52e9bb17660d8d10",
@@ -4038,7 +4538,11 @@
         "multicore_rss_mib": 35.37
       },
       "parsec_check_ms": null,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 40838,
+      "stdlib_loc": 10592,
+      "test_loc": 115531,
+      "formal_loc": 61630
     },
     {
       "sha": "15d2e3f32b433b5a956f89d7f6d91a360c0326d8",
@@ -4070,7 +4574,11 @@
         "multicore_rss_mib": 36.53
       },
       "parsec_check_ms": null,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 40838,
+      "stdlib_loc": 10592,
+      "test_loc": 115588,
+      "formal_loc": 61630
     },
     {
       "sha": "e2719f4875c2ff735740980db24be243fcdce5a3",
@@ -4102,7 +4610,11 @@
         "multicore_rss_mib": 35.21
       },
       "parsec_check_ms": null,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 40838,
+      "stdlib_loc": 10592,
+      "test_loc": 115868,
+      "formal_loc": 61630
     },
     {
       "sha": "eac0815e0d5ea3f292fea54c97608bacd3ce6a40",
@@ -4134,7 +4646,11 @@
         "multicore_rss_mib": 36.36
       },
       "parsec_check_ms": null,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 40838,
+      "stdlib_loc": 10592,
+      "test_loc": 115868,
+      "formal_loc": 61630
     },
     {
       "sha": "d7e38ff16a56432a10c963a16bc3495139d9029a",
@@ -4166,7 +4682,11 @@
         "multicore_rss_mib": 35.77
       },
       "parsec_check_ms": null,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 40838,
+      "stdlib_loc": 10592,
+      "test_loc": 115868,
+      "formal_loc": 61630
     },
     {
       "sha": "883856b7db75bb1550398c7bbd27b45dec837168",
@@ -4198,7 +4718,11 @@
         "multicore_rss_mib": 34.33
       },
       "parsec_check_ms": null,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 40838,
+      "stdlib_loc": 10592,
+      "test_loc": 115898,
+      "formal_loc": 61630
     },
     {
       "sha": "5de2fef838fdeef1ac5145dfbadf35c4af26f1fd",
@@ -4230,7 +4754,11 @@
         "multicore_rss_mib": 36.41
       },
       "parsec_check_ms": null,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 40838,
+      "stdlib_loc": 10592,
+      "test_loc": 115898,
+      "formal_loc": 61630
     },
     {
       "sha": "92e20c372cb8d63f134cb8eab7dd6a0d48f313ee",
@@ -4262,7 +4790,11 @@
         "multicore_rss_mib": 36.62
       },
       "parsec_check_ms": null,
-      "markdown_check_ms": null
+      "markdown_check_ms": null,
+      "runtime_loc": 40838,
+      "stdlib_loc": 10592,
+      "test_loc": 115898,
+      "formal_loc": 61630
     }
   ]
 }

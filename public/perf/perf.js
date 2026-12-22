@@ -97,12 +97,13 @@ function niceTicks(minVal, maxVal, count = 4) {
   return { min: lo, max: hi, ticks };
 }
 
-function formatDeltaHtml(cur, prev, higherBetter = false) {
+function formatDeltaHtml(cur, prev, higherBetter = false, neutral = false) {
   if (cur == null || prev == null || prev === 0) return { html: "", cls: "delta-flat" };
   const pct = ((cur - prev) / prev) * 100;
   if (Math.abs(pct) < 0.05) return { html: "0.0%", cls: "delta-flat" };
   const sign = pct > 0 ? "+" : "";
   const arrow = pct > 0 ? "↑" : "↓";
+  if (neutral) return { html: `${arrow} ${sign}${fmtNum(pct, 1)}%`, cls: "delta-flat" };
   const good = higherBetter ? pct > 0 : pct < 0;
   return {
     html: `${arrow} ${sign}${fmtNum(pct, 1)}%`,
@@ -219,8 +220,8 @@ function renderLineChart(containerSel, entries, config) {
     return;
   }
 
-  const W = 580;
-  const H = 248;
+  const W = config.width || 580;
+  const H = config.height || 248;
   const pad = { top: 14, right: hasRight ? 54 : 18, bottom: 32, left: 52 };
   const plotW = W - pad.left - pad.right;
   const plotH = H - pad.top - pad.bottom;
@@ -363,7 +364,7 @@ function renderLineChart(containerSel, entries, config) {
           const v = s.get(e);
           if (v == null) return "";
           const pv = prev ? s.get(prev) : null;
-          const d = formatDeltaHtml(v, pv, !!s.higherBetter);
+          const d = formatDeltaHtml(v, pv, !!s.higherBetter, !!s.neutral);
           const dSpan = d.html ? ` <span class="${d.cls}" style="font-size:10.5px">${d.html}</span>` : "";
           return `<span class="tt-k" style="color:${s.color}">${esc(s.name)}</span><span class="tt-v">${esc(s.fmt(v))}${dSpan}</span>`;
         })
@@ -529,6 +530,91 @@ function renderCharts(entries) {
         fmt: (v) => `${fmtNum(v, 1)} ms`,
       },
     ],
+  });
+
+  // 5. Codebase LOC Breakdown (Compiler / Tests / Stdlib / Runtime / Formal Lean 4)
+  renderLocSection(entries);
+}
+
+function renderLocSection(entries) {
+  const sumEl = $("#loc-summary");
+  const defs = [
+    { key: "src_loc", label: "Compiler src/", color: "#C93D26" },
+    { key: "test_loc", label: "Tests", color: "#2A7B6F" },
+    { key: "stdlib_loc", label: "Stdlib", color: "#3B66A8" },
+    { key: "runtime_loc", label: "Runtime", color: "#7E5296" },
+    { key: "formal_loc", label: "Formal Lean 4", color: "#8E887F", dashed: true },
+  ];
+
+  const locEntries = entries.filter((e) => defs.some((d) => e[d.key] != null));
+  if (!locEntries.length) {
+    sumEl.innerHTML = "";
+  } else {
+    const cur = locEntries[locEntries.length - 1];
+    const first = locEntries[0];
+    const totalOf = (e) => {
+      const vals = defs.map((d) => e[d.key]).filter((v) => v != null);
+      return vals.length > 1 ? vals.reduce((a, b) => a + b, 0) : null;
+    };
+    const peakOf = (fn) => {
+      let best = null;
+      for (const e of locEntries) {
+        const v = fn(e);
+        if (v != null && (best == null || v > best)) best = v;
+      }
+      return best;
+    };
+    const subText = (curVal, peakVal, firstVal) => {
+      if (curVal == null) return "Not tracked";
+      if (peakVal != null && peakVal > 0 && curVal < peakVal) {
+        const pct = ((curVal - peakVal) / peakVal) * 100;
+        return `${fmtNum(pct, 1)}% vs peak ${fmtInt(peakVal)}`;
+      }
+      if (firstVal != null && firstVal > 0 && locEntries.length > 1 && curVal !== firstVal) {
+        const diff = curVal - firstVal;
+        return `${diff > 0 ? "+" : ""}${fmtInt(diff)} in range`;
+      }
+      return locEntries.length > 1 ? "At range peak" : "Baseline";
+    };
+
+    const cards = defs.map((d) => {
+      const v = cur[d.key];
+      const sw = d.dashed
+        ? `<span class="loc-swatch" style="border-top:2px dashed ${d.color};height:0"></span>`
+        : `<span class="loc-swatch" style="background:${d.color}"></span>`;
+      return `<div class="loc-stat">
+        <div class="loc-stat-label">${sw}${esc(d.label)}</div>
+        <div class="loc-stat-val">${v != null ? fmtInt(v) : "—"}</div>
+        <div class="loc-stat-sub">${esc(subText(v, peakOf((e) => e[d.key]), first[d.key]))}</div>
+      </div>`;
+    });
+
+    const curTot = totalOf(cur);
+    const firstTot = totalOf(first);
+    const peakTot = peakOf(totalOf);
+    cards.push(`<div class="loc-stat">
+      <div class="loc-stat-label">Total Tracked</div>
+      <div class="loc-stat-val">${curTot != null ? fmtInt(curTot) : "—"}</div>
+      <div class="loc-stat-sub">${esc(curTot != null ? subText(curTot, peakTot, firstTot) : "src_loc only")}</div>
+    </div>`);
+    sumEl.innerHTML = cards.join("");
+  }
+
+  renderLineChart("#chart-loc", locEntries, {
+    width: 1180,
+    height: 230,
+    ariaLabel: "Codebase lines of code trends",
+    leftFmt: (v) => (v >= 1000 ? `${fmtNum(v / 1000, v >= 10000 ? 0 : 1)}k` : fmtInt(v)),
+    emptyText: "No LOC breakdown recorded in this track yet.",
+    series: defs.map((d) => ({
+      name: d.label,
+      axis: "left",
+      color: d.color,
+      dashed: !!d.dashed,
+      neutral: true,
+      get: (e) => e[d.key] ?? null,
+      fmt: (v) => `${fmtInt(v)} LOC`,
+    })),
   });
 }
 

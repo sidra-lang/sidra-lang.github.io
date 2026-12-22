@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/styles.css?v=6" />
-  <link rel="stylesheet" href="./perf.css?v=4" />
+  <link rel="stylesheet" href="./perf.css?v=5" />
 </head>
 <body>
   <header class="topbar">
@@ -177,6 +177,24 @@
       </div>
     </section>
 
+    <!-- CODEBASE LOC TRENDS -->
+    <section class="loc-section" aria-label="Codebase lines of code trends">
+      <div class="chart-head loc-head">
+        <h2 class="loc-title">Codebase LOC</h2>
+        <div class="chart-legend">
+          <span class="leg-item"><span class="leg-line" style="background:#C93D26"></span>Compiler src/</span>
+          <span class="leg-item"><span class="leg-line" style="background:#2A7B6F"></span>Tests</span>
+          <span class="leg-item"><span class="leg-line" style="background:#3B66A8"></span>Stdlib</span>
+          <span class="leg-item"><span class="leg-line" style="background:#7E5296"></span>Runtime</span>
+          <span class="leg-item"><span class="leg-line dashed" style="color:#8E887F"></span>Formal Lean 4</span>
+        </div>
+      </div>
+      <div id="loc-summary" class="loc-summary"></div>
+      <div id="chart-loc" class="chart-stage loc-stage">
+        <div class="chart-tooltip"></div>
+      </div>
+    </section>
+
     <!-- RECENT RUNS / COMMIT HISTORY TABLE -->
     <section class="runs-section" aria-label="Commit history">
       <div class="runs-head">
@@ -214,6 +232,6 @@
     </div>
   </footer>
 
-  <script type="module" src="./perf.js?v=4"></script>
+  <script type="module" src="./perf.js?v=5"></script>
 </body>
 </html>
