@@ -1,12 +1,20 @@
-// Sidra — Hindley-Milner, ADTs, Generic Deriving, Open Concepts & `for..in`
-use std.str.floatToStr
-use std.list.listFold
+// Sidra — ADTs, Generic Deriving, Open Concepts & `def (==)`
+use std.str.{intToStr, floatToStr}
 use std.math.pi
 
-pub data Shape : Eq {
+pub data Shape {
     Circle(Float),
     Rect { w: Float, h: Float },
     Triangle { base: Float, height: Float },
+} : Eq
+
+pub data Ratio {
+    num: Int,
+    den: Int,
+}
+
+instance Eq Ratio {
+    def (==)(a: Ratio, b: Ratio): Bool = a.num * b.den == b.num * a.den
 }
 
 pub concept Describe a {
@@ -36,9 +44,11 @@ def main(): Void = {
     for s in shapes {
         printLn("  " + describe(s) + "  ->  area = " + floatToStr(area(s)))
     };
-    let total = listFold(shapes, 0.0, (acc, s) -> acc + area(s));
-    let same = if (Circle(3.0) == Circle(3.0)) "true" else "false";
+    let total = foldl(shapes, 0.0, (acc, s) -> acc + area(s));
+    let half = Ratio { num: 1, den: 2 };
+    let twoQuarters = Ratio { num: 2, den: 4 };
     printLn("-----------------------------------------");
-    printLn("Total area across 3 shapes: " + floatToStr(total));
-    printLn("Generic derived Eq (Circle(3.0) == Circle(3.0)): " + same)
+    printLn("Total area: " + floatToStr(total));
+    printLn("Derived Eq (Circle(3.0) == Circle(3.0)): " + if (Circle(3.0) == Circle(3.0)) "true" else "false");
+    printLn("Custom def (==) (1/2 == 2/4): " + if (half == twoQuarters) "true" else "false")
 }

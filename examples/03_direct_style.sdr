@@ -1,0 +1,50 @@
+// Sidra — Direct-Style: `for`, `boundary`/`exit`, `defer`, `?`, `??` & `..base`
+use std.result.{Result, Ok, Err}
+use std.str.{parseInt, intToStr}
+
+data BrewLot {
+    varietal: String,
+    doseGrams: Int,
+    yieldGrams: Int,
+}
+
+def parseBrewLot(varietal: String, doseRaw: String, yieldRaw: String): Result BrewLot String = {
+    let dose = parseInt(doseRaw)?;
+    let brew = parseInt(yieldRaw)?;
+    if (dose <= 0) Err("dose must be positive")
+    else if (brew <= 0) Err("brew weight must be positive")
+    else Ok(BrewLot { varietal, doseGrams: dose, yieldGrams: brew })
+}
+
+def ratioPercent(b: BrewLot): Int = b.yieldGrams * 100 / b.doseGrams
+
+def firstValid(rows: List (String, String, String)): Result BrewLot String =
+    boundary done {
+        defer printLn("  [defer] finished scanning batch");
+        for (varietal, doseRaw, yieldRaw) in rows {
+            match parseBrewLot(varietal, doseRaw, yieldRaw) {
+                Ok(b) -> exit done Ok(b),
+                Err(e) -> printLn("  skip " + varietal + ": " + e),
+            }
+        };
+        Err("no valid lot found")
+    }
+
+def main(): Void = {
+    let fallbackDose: Option Int = None;
+    let defaultDose = fallbackDose ?? 16;
+
+    let rows = [
+        ("Bad Sample", "abc", "240"),
+        ("Bourbon Sidra", "15", "240"),
+        ("Unused Lot", "18", "288"),
+    ];
+    match firstValid(rows) {
+        Ok(b) -> {
+            let richer = BrewLot { ..b, doseGrams: defaultDose };
+            printLn("Picked: " + b.varietal + " (" + intToStr(ratioPercent(b)) + "%)");
+            printLn("Updated (`..b` + `??`): " + intToStr(ratioPercent(richer)) + "% at " + intToStr(richer.doseGrams) + "g")
+        },
+        Err(e) -> printLn("Error: " + e),
+    }
+}

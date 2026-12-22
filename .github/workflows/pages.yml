@@ -1,9 +1,10 @@
-name: Deploy Sidra static site to GitHub Pages
+name: Deploy Sidra static site (Pure Sidra SSG) to GitHub Pages
 
 on:
   push:
     branches: ["main"]
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
@@ -15,20 +16,107 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  build:
+    name: Build Static Site (Pure Sidra SSG)
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout sidra-lang.github.io
+        uses: actions/checkout@v4
+
+      - name: Checkout sidra.sdr main (compiler, docs & brand assets)
+        uses: actions/checkout@v4
+        with:
+          repository: sidra-lang/sidra.sdr
+          ref: main
+          path: .sidra-src
+
+      - name: Configure GitHub Pages
+        id: pages
+        uses: actions/configure-pages@v5
+
+      - name: Install clang & xz-utils
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft*.list /etc/apt/sources.list.d/azure*.list
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang llvm xz-utils
+
+      - name: Compute Stage-2 compiler cache key
+        id: ckey
+        run: |
+          SRC_HASH=$(find .sidra-src/src .sidra-src/stdlib .sidra-src/runtime .sidra-src/bootstrap -type f | sort | xargs sha256sum | sha256sum | cut -c1-16)
+          CLANG_HASH=$(clang --version | head -n1 | sha256sum | cut -c1-8)
+          echo "key=sidra-stage2-site-${CLANG_HASH}-${SRC_HASH}" >> "$GITHUB_OUTPUT"
+
+      - name: Restore cached Stage-2 Sidra toolchain
+        id: sidra-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.sidra
+          key: ${{ steps.ckey.outputs.key }}
+          restore-keys: |
+            sidra-stage2-site-
+
+      - name: Bootstrap Stage-2 Sidra compiler & runtime (cache miss)
+        if: steps.sidra-cache.outputs.cache-hit != 'true'
+        run: |
+          make -C .sidra-src runtime bootstrap
+          mkdir -p "$HOME/.sidra/bin" "$HOME/.sidra/lib"
+          install -m 0755 .sidra-src/build/sidra2 "$HOME/.sidra/bin/sidra"
+          install -m 0644 .sidra-src/build/libsidra_runtime.a "$HOME/.sidra/lib/libsidra_runtime.a"
+
+      - name: Cache locked Sidra SSG dependencies
+        uses: actions/cache@v4
+        with:
+          path: ~/.sidra/cache/p
+          key: sidra-site-pkgs-v1-${{ hashFiles('sidra.lock', 'web/sidra.lock') }}
+          restore-keys: |
+            sidra-site-pkgs-v1-
+
+      - name: Add Sidra toolchain to PATH
+        run: echo "$HOME/.sidra/bin" >> "$GITHUB_PATH"
+
+      - name: Fetch deps, typecheck & build pure-Sidra site
+        run: |
+          sidra fetch && sidra check
+          (cd web && sidra fetch && sidra check)
+          sidra run --release -- \
+            --site-root . \
+            --repo-root .sidra-src \
+            --out _site \
+            --sidra "$HOME/.sidra/bin/sidra" \
+            --base-path "/" \
+            --verify-links
+
+      - name: Verify generated site artifacts
+        run: |
+          test -s _site/index.html
+          test -s _site/404.html
+          test -s _site/search-index.json
+          test -s _site/api/index.html
+          test -s _site/playground/index.html
+          test -s _site/perf/index.html
+          test -s _site/assets/style.css
+          test -s _site/assets/sidra-web.mjs
+          test -s _site/assets/boot.mjs
+          test -s _site/prebuilt/examples.json
+          test -s _site/prebuilt/sidra-compiler.mjs
+
+      - name: Upload GitHub Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
   deploy:
+    name: Deploy to GitHub Pages
+    needs: build
+    runs-on: ubuntu-24.04
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
-    runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-      - name: Setup Pages
-        uses: actions/configure-pages@v5
-      - name: Upload artifact
-        uses: actions/upload-pages-artifact@v3
-        with:
-          path: "./public"
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4

@@ -4,7 +4,7 @@
 // - Self-hosted Sidra compiler compiled to ES Module (`sidra-compiler.mjs` via `sidra-playground.mjs`)
 //   for live client-side `sidra check`, JS execution, and LLVM 20 IR emission of any edit.
 
-import { createSidraPlayground } from "/prebuilt/sidra-playground.mjs";
+import { createSidraPlayground } from "/prebuilt/sidra-playground.mjs?v=3";
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => [...document.querySelectorAll(sel)];
@@ -30,8 +30,6 @@ const btnRun = $("#btn-run");
 const btnCheck = $("#btn-check");
 const btnShare = $("#btn-share");
 const btnReset = $("#btn-reset");
-const themeToggleBtn = $("#theme-toggle");
-const themeLabelEl = $("#theme-label");
 
 let examples = [];
 let activeExample = null;
@@ -46,7 +44,7 @@ let playgroundPromise = null;
 
 async function getPlaygroundEngine() {
   if (!playgroundPromise) {
-    playgroundPromise = createSidraPlayground("/prebuilt/sidra-compiler.mjs?v=2");
+    playgroundPromise = createSidraPlayground("/prebuilt/sidra-compiler.mjs?v=3");
   }
   return playgroundPromise;
 }
@@ -60,45 +58,7 @@ let canvasPausedAt = 0;
 let canvasLastFpsMark = 0;
 let canvasFrameCounter = 0;
 
-// ---- Theme (Light-first) ----
-function applyTheme(theme) {
-  document.documentElement.setAttribute("data-theme", theme);
-  themeLabelEl.textContent = theme === "dark" ? "Light" : "Dark";
-  try {
-    localStorage.setItem("sidra-theme", theme);
-  } catch {}
-}
-
-(() => {
-  let saved = "light";
-  try {
-    saved = localStorage.getItem("sidra-theme") || "light";
-  } catch {}
-  applyTheme(saved);
-})();
-
-themeToggleBtn.addEventListener("click", () => {
-  const cur = document.documentElement.getAttribute("data-theme") || "light";
-  applyTheme(cur === "dark" ? "light" : "dark");
-});
-
-const copyInstallBtn = $("#btn-copy-install");
-if (copyInstallBtn) {
-  let copyTimer = null;
-  copyInstallBtn.addEventListener("click", async () => {
-    const promptText = ($("#install-text")?.textContent || "").replace(/\s+/g, " ").trim();
-    try {
-      await navigator.clipboard.writeText(promptText);
-      copyInstallBtn.textContent = "Copied";
-      copyInstallBtn.classList.add("is-copied");
-      if (copyTimer) clearTimeout(copyTimer);
-      copyTimer = setTimeout(() => {
-        copyInstallBtn.textContent = "Copy";
-        copyInstallBtn.classList.remove("is-copied");
-      }, 1400);
-    } catch {}
-  });
-}
+// Theme toggle and copy buttons are handled globally by assets/boot.mjs.
 
 // ---- In-Browser Sidra Compiler Loader ----
 async function getBrowserCompiler() {
@@ -126,10 +86,11 @@ async function getBrowserCompiler() {
 
 // ---- Sidra Syntax Highlighter ----
 const KEYWORDS = new Set([
-  "pub", "opaque", "verified", "def", "data", "type", "concept", "instance",
-  "use", "as", "let", "in", "if", "else", "match", "while", "for", "break",
-  "continue", "cell", "extern", "requires", "ensures", "invariant",
-  "decreases", "forall", "exists", "assert", "assume", "old", "true", "false",
+  "pub", "opaque", "verified", "auto", "def", "data", "type", "concept", "instance",
+  "effect", "multi", "reify", "use", "as", "let", "in", "if", "else", "match",
+  "while", "for", "break", "continue", "defer", "boundary", "exit", "cell",
+  "extern", "requires", "ensures", "invariant", "decreases", "forall", "exists",
+  "assert", "assume", "old", "true", "false",
 ]);
 
 function escapeHtml(s) {
@@ -184,7 +145,7 @@ function highlightLine(line) {
       i += 3;
       continue;
     }
-    if ((line[i] === "-" && line[i + 1] === ">") || (line[i] === "<" && line[i + 1] === "-") || (line[i] === "=" && line[i + 1] === ">")) {
+    if ((line[i] === "-" && line[i + 1] === ">") || (line[i] === "<" && line[i + 1] === "-") || (line[i] === "=" && line[i + 1] === ">") || (line[i] === "?" && line[i + 1] === "?")) {
       out += `<span class="tok-op">${escapeHtml(line.slice(i, i + 2))}</span>`;
       i += 2;
       continue;
@@ -351,7 +312,7 @@ async function startCanvasJs(jsUrl) {
   };
 
   const t0 = performance.now();
-  const mod = await import(`${jsUrl}?v=2`);
+  const mod = await import(`${jsUrl}?v=3`);
   if (prevPrint === undefined) delete globalThis.__sidra_print;
   else globalThis.__sidra_print = prevPrint;
 
@@ -407,7 +368,7 @@ canvasToggleBtn.addEventListener("click", () => {
 
 async function fetchPrebuiltJs(ex) {
   if (prebuiltJsCache.has(ex.jsUrl)) return prebuiltJsCache.get(ex.jsUrl);
-  const resp = await fetch(`${ex.jsUrl}?v=2`);
+  const resp = await fetch(`${ex.jsUrl}?v=3`);
   if (!resp.ok) throw new Error(`Failed to fetch ${ex.jsUrl}`);
   const text = await resp.text();
   prebuiltJsCache.set(ex.jsUrl, text);
@@ -432,7 +393,7 @@ async function runCheck() {
       consoleOutputEl.className = "console-pre is-ok-note";
       consoleOutputEl.textContent =
         `✓ sidra check passed in-browser (${durationMs} ms)\n` +
-        `  Zero type, exhaustiveness, $Scoped, Send, or contract errors (self-hosted JS compiler).`;
+        `  Zero type, exhaustiveness, $Scoped, Send, effect, or contract errors (self-hosted JS compiler).`;
       telCompileEl.textContent = `${durationMs} ms (browser)`;
     } else {
       const errText = (res.error || "Check failed").replaceAll("<input>", "playground.sdr");
@@ -508,7 +469,7 @@ async function runCurrentCode() {
         }
       }
       if (activeTab === "ir") {
-        const irResp = await fetch(`${matched.irUrl}?v=2`);
+        const irResp = await fetch(`${matched.irUrl}?v=3`);
         if (irResp.ok) {
           const ir = await irResp.text();
           irOutputEl.textContent = `; LLVM 20 IR (${ir.split("\n").length} lines · prebuilt)\n\n${ir}`;
@@ -566,7 +527,7 @@ async function emitLlvmIrInBrowser() {
   if (matched) {
     irOutputEl.textContent = "; Loading prebuilt LLVM 20 IR…";
     try {
-      const irResp = await fetch(`${matched.irUrl}?v=2`);
+      const irResp = await fetch(`${matched.irUrl}?v=3`);
       if (irResp.ok) {
         const ir = await irResp.text();
         irOutputEl.textContent = `; LLVM 20 IR (${ir.split("\n").length} lines · prebuilt)\n\n${ir}`;
@@ -647,7 +608,7 @@ btnShare.addEventListener("click", async () => {
 });
 
 async function init() {
-  const res = await fetch("/prebuilt/examples.json?v=2");
+  const res = await fetch("/prebuilt/examples.json?v=3");
   const data = await res.json();
   examples = data.examples || [];
 
@@ -664,6 +625,8 @@ async function init() {
   }
 
   const shared = decodeCodeHash();
+  const hashId = (window.location.hash || "").replace(/^#/, "");
+  const linked = hashId ? examples.find((e) => e.id === hashId) : null;
   if (shared) {
     activeExample = examples[0] || null;
     editorEl.value = shared;
@@ -671,6 +634,8 @@ async function init() {
     renderEditorHighlight();
     updateCursorPos();
     runCurrentCode();
+  } else if (linked) {
+    selectExample(linked, true);
   } else if (examples.length > 0) {
     selectExample(examples[0], true);
   }

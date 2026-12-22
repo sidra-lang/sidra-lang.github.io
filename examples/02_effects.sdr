@@ -1,0 +1,56 @@
+// Sidra — Algebraic Effects: L1 Tail-Resume, L2 Abort & L3 Yield
+// Handlers use `match ... { effect Op(...) -> ... }` with zero async coloring.
+use std.str.intToStr
+use std.eff.{State, runState, Fail, runFail, Yield, takeYield}
+
+effect Log {
+    def log(msg: String): Void
+}
+
+def withLog(body: () -> a / {Log | e}): a / e =
+    match body() {
+        v -> v,
+        effect Log.log(msg) -> {
+            printLn("  [log] " + msg);
+            resume(())
+        },
+    }
+
+def bumpAndCheck(limit: Int): Int / {State Int, Log, Fail String} = {
+    defer printLn("  [defer] scope unwind complete");
+    let cur = State.get();
+    Log.log("state = " + intToStr(cur));
+    if (cur >= limit) {
+        Fail.fail("limit reached at " + intToStr(cur))
+    };
+    State.put(cur + 1);
+    cur + 1
+}
+
+def main(): Void = {
+    printLn("L1 tail-resumptive (State + Log) + L2 abort (Fail + defer):");
+    let (res, finalState) = withLog(() ->
+        runState(2, () ->
+            runFail(() -> {
+                let _ = bumpAndCheck(5);
+                let _ = bumpAndCheck(2);
+                bumpAndCheck(5)
+            })
+        )
+    );
+    match res {
+        Ok(v) -> printLn("  result = Ok(" + intToStr(v) + ")"),
+        Err(e) -> printLn("  result = Err(" + e + "), state = " + intToStr(finalState)),
+    };
+
+    printLn("L3 resumable generator (early discontinue runs defer):");
+    let firstTwo = takeYield(2, () -> {
+        defer printLn("  [defer] generator closed cleanly");
+        for i in range(1, 10) {
+            Yield.yield(i * 10)
+        }
+    });
+    for x in firstTwo {
+        printLn("  yielded " + intToStr(x))
+    }
+}
