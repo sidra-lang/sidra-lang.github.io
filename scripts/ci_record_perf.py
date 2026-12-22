@@ -431,7 +431,7 @@ def main() -> None:
     ap.add_argument("--trigger", default="manual", help="Trigger label (schedule, workflow_dispatch, repository_dispatch)")
     ap.add_argument("--run-url", default=None, help="GitHub Actions run URL")
     ap.add_argument("--rounds", type=int, default=3)
-    ap.add_argument("--max-commits", type=int, default=8, help="Maximum commits to measure in one run (0 = unlimited)")
+    ap.add_argument("--max-commits", type=int, default=32, help="Maximum commits to measure in one run (0 = unlimited)")
     ap.add_argument("--target-sha", default=None, help="Optional specific commit SHA to measure")
     ap.add_argument("--stage0-cache-dir", default=None, help="Directory to cache stage0*.o keyed by bootstrap seed hash")
     ap.add_argument("--skip-build", action="store_true", help="Measure already-built checkout at HEAD without checkout/make")

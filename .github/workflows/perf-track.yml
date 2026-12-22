@@ -9,7 +9,7 @@ on:
       max_commits:
         description: "Max unmeasured main commits to backfill in one run"
         required: false
-        default: "8"
+        default: "32"
         type: string
       sha:
         description: "Optional specific sidra.sdr commit SHA to measure (leave empty to auto-backfill since last recorded SHA)"
@@ -51,12 +51,12 @@ jobs:
         run: |
           git clone --single-branch --branch main https://github.com/sidra-lang/sidra.sdr.git /tmp/sidra-src
           git clone https://github.com/sidra-lang/parsec.sdr.git /tmp/parsec-src
-          git -C /tmp/parsec-src checkout 24b47d389aba89b26e795eb18890067cb9d5dcab || true
+          git -C /tmp/parsec-src checkout 147bb64c654f44711264c41b679f78abf1819bab || true
 
       - name: Check for unmeasured commits
         id: check
         run: |
-          MAX_COMMITS="${{ github.event.inputs.max_commits || '8' }}"
+          MAX_COMMITS="${{ github.event.inputs.max_commits || '32' }}"
           TARGET_SHA="${{ github.event.inputs.sha || '' }}"
           FORCE_FLAG=""
           if [ "${{ github.event.inputs.force }}" = "true" ]; then
@@ -110,7 +110,7 @@ jobs:
         if: steps.check.outputs.run == 'true'
         run: |
           RUN_URL="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
-          MAX_COMMITS="${{ github.event.inputs.max_commits || '8' }}"
+          MAX_COMMITS="${{ github.event.inputs.max_commits || '32' }}"
           TARGET_SHA="${{ github.event.inputs.sha || '' }}"
           FORCE_FLAG=""
           if [ "${{ github.event.inputs.force }}" = "true" ]; then
