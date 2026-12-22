@@ -30,6 +30,8 @@ const btnRun = $("#btn-run");
 const btnCheck = $("#btn-check");
 const btnShare = $("#btn-share");
 const btnReset = $("#btn-reset");
+const themeToggleBtn = $("#theme-toggle");
+const themeLabelEl = $("#theme-label");
 
 let examples = [];
 let activeExample = null;
@@ -58,7 +60,44 @@ let canvasPausedAt = 0;
 let canvasLastFpsMark = 0;
 let canvasFrameCounter = 0;
 
-// Theme toggle and copy buttons are handled globally by assets/boot.mjs.
+// Theme toggle (standalone '/' homepage uses Dark/Light label; '/playground/' delegates to boot.mjs)
+if (themeToggleBtn && themeLabelEl) {
+  function applyTheme(theme) {
+    document.documentElement.setAttribute("data-theme", theme);
+    themeLabelEl.textContent = theme === "dark" ? "Light" : "Dark";
+    try {
+      localStorage.setItem("sidra-theme", theme);
+    } catch {}
+  }
+  let saved = "light";
+  try {
+    const raw = localStorage.getItem("sidra-theme");
+    if (raw === "dark" || raw === "light") saved = raw;
+  } catch {}
+  applyTheme(saved);
+  themeToggleBtn.addEventListener("click", () => {
+    const cur = document.documentElement.getAttribute("data-theme") || "light";
+    applyTheme(cur === "dark" ? "light" : "dark");
+  });
+}
+
+const copyInstallBtn = $("#btn-copy-install");
+if (copyInstallBtn) {
+  let copyTimer = null;
+  copyInstallBtn.addEventListener("click", async () => {
+    const promptText = ($("#install-text")?.textContent || "").replace(/\s+/g, " ").trim();
+    try {
+      await navigator.clipboard.writeText(promptText);
+      copyInstallBtn.textContent = "Copied";
+      copyInstallBtn.classList.add("is-copied");
+      if (copyTimer) clearTimeout(copyTimer);
+      copyTimer = setTimeout(() => {
+        copyInstallBtn.textContent = "Copy";
+        copyInstallBtn.classList.remove("is-copied");
+      }, 1400);
+    } catch {}
+  });
+}
 
 // ---- In-Browser Sidra Compiler Loader ----
 async function getBrowserCompiler() {
