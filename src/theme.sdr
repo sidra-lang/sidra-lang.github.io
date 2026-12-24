@@ -338,7 +338,7 @@ def renderFooter(rootPrefix: String): Node =
                 ]),
             ]),
             div([cls("footer-base")], [
-                span([], [text("Built 100% with the self-hosted Sidra toolchain — native SSG + "), code([], [text("--target js")]), text(".")]),
+                span([], [text("Built with Sidra · native SSG & "), code([], [text("--target js")]), text(".")]),
                 span([], [text("Sidra · Clarity, all the way down.")]),
             ]),
         ]),
