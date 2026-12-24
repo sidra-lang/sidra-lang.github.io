@@ -1,19 +1,19 @@
-// Sidra Official Homepage renderer (`/`) built on `sidra-lang/html.sdr`.
-// Renders the minimalist flat Bourbon Sidra homepage layout (matching commit 129980f):
-// warm paper `#FAF9F6`, espresso ink `#171615`, cinnabar `#C93D26`,
-// above-the-fold embedded Live Playground, open typographic Core Design list,
-// and two-column Ecosystem & Documentation linking directly to pure-Sidra SSG pages.
+// Sidra Official Homepage renderer (`/`) built on `sidra-lang/html.sdr` + `perfview`.
+// Swiss editorial grid, Bourbon Sidra dual palette, zero gradients, zero shadows on flat content.
 
-use std.list.{listLen, listMap}
+use std.list.{listLen, listMap, listRev}
 use std.str.intToStr
 use html.{
-    Node, attr, cls, id, href, src, alt, rel, target, typeAttr, role,
-    widthAttr, heightAttr, ariaLabel, ariaAttr, titleAttr,
-    text, rawHtml, elem, div, span, header, nav, mainEl, footer, section,
-    h1, h2, p, a, ul, li, button, pre, code, strong, img,
-    linkIcon, inlineScript, moduleScript, renderHtml
+    Node, Attr, attr, cls, id, href, rel, target, typeAttr, ariaLabel, ariaAttr, dataAttr,
+    text, empty, when, elem, div, span, section, h1, h2, h3, p, a, ul, ol, li, button, pre, code, br
 }
-use theme.{GuideSpec, ApiNavEntry}
+use highlight.highlightSidraNode
+use theme.{GuideSpec, ApiNavEntry, PageChrome, renderFullWidthLayout}
+use perfview.model.{Entry, Track, Wall, Lps, Rss, SrcLoc, metric, cpuLabel, comparable, listToArray}
+use perfview.state.{Ev, initialState}
+use perfview.chart.{Unit, Secs, PerSec, MiB, Series, ChartSpec, renderChart}
+use perfview.view.{runnersOf}
+use perfview.fmt.{fixed, whole, signedPct}
 
 pub data ExampleSummary {
     id: String,
@@ -21,344 +21,488 @@ pub data ExampleSummary {
     summary: String,
 }
 
-def specRow(term: String, body: List Node): Node =
-    div([cls("spec-row")], [
-        elem("dt", [], [text(term)]),
-        elem("dd", [], body),
+def noopBind(_ev: Ev): Attr = attr("data-ssr", "1")
+
+def heroOutputLines(): Node =
+    pre([cls("cw-out")], [
+        span([cls("pr")], [text("$ ")]), text("sidra verify brew.sdr\n"),
+        span([cls("ok")], [text("VERIFIED:")]), text(" brew.sdr (1 functions, 1 obligations proved)\n"),
+        span([cls("pr")], [text("$ ")]), text("sidra run brew.sdr\n"),
+        text("12g -> 14g\n16g -> 16g\n24g -> 20g\ntotal 50g"),
     ])
 
-def ecoItem(repoName: String, desc: String): Node =
-    li([], [
-        a([href("https://github.com/sidra-lang/" + repoName), target("_blank"), rel("noreferrer")], [
-            code([], [text(repoName)]),
+def renderHero(heroCode: String): Node =
+    div([cls("wrap")], [
+        section([cls("hero"), ariaLabel("Introduction")], [
+            div([], [
+                p([cls("eyebrow")], [
+                    elem("b", [], [text("SIDRA")]),
+                    text(" · V0.8 · SELF-HOSTING FUNCTIONAL-SYSTEMS"),
+                ]),
+                h1([cls("hero-title")], [
+                    text("Clarity"),
+                    span([cls("dot")], [text(",")]),
+                    br(),
+                    span([cls("soft")], [text("all the way down.")]),
+                ]),
+                p([cls("hero-lead")], [
+                    text("Direct-style algebraic effects, Hindley-Milner inference, in-place Z3 contract proofs, and a Lean 4–verified core — compiled via LLVM 20 to native binaries, iOS, WebAssembly GC, and JavaScript."),
+                ]),
+                div([cls("hero-actions")], [
+                    a([cls("btn btn-primary"), href("docs/getting-started.html")], [
+                        text("Get started"),
+                        span([cls("arr"), ariaAttr("hidden", "true")], [text("→")]),
+                    ]),
+                    a([cls("btn btn-ghost"), href("playground/index.html#overview")], [
+                        text("Open playground"),
+                    ]),
+                    a([cls("text-link"), href("docs/spec.html")], [
+                        text("Language spec →"),
+                    ]),
+                ]),
+                div([cls("hero-install")], [
+                    span([cls("pr")], [text("$")]),
+                    code([], [text("sidra verify brew.sdr && sidra run brew.sdr")]),
+                ]),
+            ]),
+            div([cls("code-window")], [
+                div([cls("cw-bar")], [
+                    span([cls("cw-file")], [
+                        elem("b", [], [text("brew.sdr")]),
+                        text(" · effects + verified contract"),
+                    ]),
+                    div([cls("cw-actions")], [
+                        button([
+                            cls("cw-btn"),
+                            typeAttr("button"),
+                            dataAttr("copy", heroCode),
+                            ariaLabel("Copy code"),
+                        ], [text("Copy")]),
+                        a([cls("cw-btn"), href("playground/index.html#overview")], [
+                            text("Playground ↗"),
+                        ]),
+                    ]),
+                ]),
+                pre([cls("cw-code")], [
+                    code([cls("lang-sidra")], [highlightSidraNode(heroCode, None, "")]),
+                ]),
+                heroOutputLines(),
+            ]),
         ]),
-        span([], [text(desc)]),
     ])
 
-def ecoChip(repoName: String): Node =
-    a([href("https://github.com/sidra-lang/" + repoName), target("_blank"), rel("noreferrer")], [
-        code([], [text(repoName)]),
-    ])
+def latestEntry(t: Track): Option Entry = {
+    let n = arrayLen(t.entries);
+    if (n > 0) Some(arrayGet(t.entries, n - 1)) else None
+}
 
-def docItem(url: String, label: String, desc: String, isExternal: Bool): Node = {
-    let attrs =
-        if (isExternal) [href(url), target("_blank"), rel("noreferrer")]
-        else [href(url)];
-    li([], [
-        a(attrs, [text(label)]),
-        span([], [text(desc)]),
+def renderFacts(ciTrack: Track): Node = {
+    let (lpsVal, locNote) = match latestEntry(ciTrack) {
+        Some(e) -> {
+            let lpsStr = match e.lps { Some(v) -> whole(v), None -> "7,100+" };
+            let locStr = match e.srcLoc { Some(v) -> whole(v) + "-LOC", None -> "self-hosted" };
+            (lpsStr, "Cold self-compile of the " + locStr + " compiler on ubuntu-24.04 CI, tracked on every commit.")
+        },
+        None -> ("7,100+", "Cold self-compile throughput on ubuntu-24.04 CI, tracked on every commit."),
+    };
+    div([cls("wrap")], [
+        section([cls("facts"), ariaLabel("Key facts")], [
+            div([cls("fact")], [
+                div([cls("fact-v")], [text("3×5"), span([cls("fact-u")], [text("fixed point")])]),
+                p([cls("fact-l")], [
+                    text("Three-stage bootstrap verifying 5-way bit-exact IR identity across compiler and freestanding runtime."),
+                ]),
+            ]),
+            div([cls("fact")], [
+                div([cls("fact-v")], [text("22"), span([cls("fact-u")], [text("Lean 4 modules")])]),
+                p([cls("fact-l")], [
+                    text("Zero-sorry mechanized proofs of Core semantics, VCG, optimization passes, and layout. "),
+                    a([href("docs/formal.html")], [text("Read spec")]),
+                ]),
+            ]),
+            div([cls("fact")], [
+                div([cls("fact-v")], [text("4"), span([cls("fact-u")], [text("targets")])]),
+                p([cls("fact-l")], [
+                    text("LLVM 20 with ThinLTO (native, macOS & iOS bundles), WebAssembly GC, and ES Module JS. "),
+                    a([href("docs/packages-and-targets.html")], [text("Targets")]),
+                ]),
+            ]),
+            div([cls("fact")], [
+                div([cls("fact-v")], [text(lpsVal), span([cls("fact-u")], [text("LOC/s")])]),
+                p([cls("fact-l")], [
+                    text(locNote + " "),
+                    a([href("perf/index.html")], [text("Live perf")]),
+                ]),
+            ]),
+        ]),
     ])
 }
 
-def renderHeader(): Node =
-    header([cls("topbar")], [
-        div([cls("wrap topbar-inner")], [
-            a([cls("brand"), href("#top"), ariaLabel("Sidra Home")], [
-                img([cls("brand-mark brand-mark-light"), src("assets/logo.svg"), alt(""), widthAttr("22"), heightAttr("22")]),
-                img([cls("brand-mark brand-mark-dark"), src("assets/logo-dark.svg"), alt(""), widthAttr("22"), heightAttr("22")]),
-                span([cls("brand-name")], [text("Sidra")]),
+def featCard(num: String, title: String, body: List Node): Node =
+    div([cls("feat")], [
+        span([cls("feat-n")], [text(num)]),
+        h3([], [text(title)]),
+        p([], body),
+    ])
+
+def renderDesignSection(): Node =
+    section([cls("sec"), id("design"), ariaLabel("Core language design")], [
+        div([cls("wrap sec-grid")], [
+            div([cls("sec-aside")], [
+                p([cls("eyebrow")], [elem("b", [], [text("01")]), text(" · DESIGN")]),
+                h2([cls("sec-h")], [text("Light as ML on the surface. Exact to the metal underneath.")]),
+                p([cls("sec-p")], [
+                    text("One coherent core instead of competing dialects: algebraic effects replace async coloring, escape analysis puts local cells on the stack, and proofs live right beside the functions they guard."),
+                ]),
+                a([cls("sec-link"), href("docs/spec.html")], [text("Read the language spec →")]),
             ]),
-            nav([cls("nav"), ariaLabel("Primary")], [
-                a([href("#playground")], [text("Playground")]),
-                a([href("perf/index.html")], [text("Perf")]),
-                a([href("#overview")], [text("Overview")]),
-                a([href("#packages")], [text("Packages")]),
-                a([href("#docs")], [text("Docs")]),
-                a([href("https://github.com/sidra-lang/sidra.sdr"), target("_blank"), rel("noreferrer")], [text("GitHub ↗")]),
-                button([id("theme-toggle"), cls("theme-link"), typeAttr("button"), ariaLabel("Toggle color theme")], [
-                    span([id("theme-label")], [text("Dark")]),
+            div([cls("features")], [
+                featCard("01", "Direct-style ergonomics", [
+                    text("Linear control flow without monad transformers: "),
+                    code([], [text("for x in xs")]), text(", lexical "), code([], [text("boundary")]),
+                    text("/"), code([], [text("exit")]), text(", LIFO "), code([], [text("defer")]),
+                    text(", "), code([], [text("?")]), text(" propagation, "), code([], [text("??")]),
+                    text(" coalescing, "), code([], [text("let..else")]), text(", record updates ("),
+                    code([], [text("{ ..base, x }")]), text("), and operator overloading."),
+                ]),
+                featCard("02", "Tiered algebraic effects", [
+                    text("Declare "), code([], [text("effect")]), text(" interfaces and handle them with "),
+                    code([], [text("match ... { effect Op(...) -> ... }")]),
+                    text(". Lowered across three tiers: L1 tail-resumptive evidence passing, L2 zero-heap abort with "),
+                    code([], [text("defer")]), text(", and L3 one-shot fibers or multi-shot selective CPS."),
+                ]),
+                featCard("03", "Types & open Concepts", [
+                    text("Hindley-Milner inference, algebraic data types, Maranget exhaustive matching, "),
+                    code([], [text("pub opaque data")]), text(" invariants, multi-parameter Concepts with functional dependencies, and zero-keyword "),
+                    code([], [text("Generic")]), text(" deriving ("), code([], [text(": Eq, Ord")]), text(")."),
+                ]),
+                featCard("04", "Exact memory & pure-Sidra GC", [
+                    text("2-phase interprocedural escape analysis promotes non-escaping "),
+                    code([], [text("Cell")]), text("s to stack slots. Escaping values live in a freestanding generational bitmap GC (256 KB TLAB nursery, 31 size classes), paired with zero-copy "),
+                    code([], [text("ForeignPtr")]), text("/"), code([], [text("ScopedPtr")]), text(" FFI."),
+                ]),
+                featCard("05", "Structured Send concurrency", [
+                    text("Coinductive "), code([], [text("Send")]),
+                    text(" checks govern M:N stackful fibers, structured "), code([], [text("FiberScope")]),
+                    text(" cancellation, "), code([], [text("Task")]), text("s, "), code([], [text("Actor")]),
+                    text("s, "), code([], [text("MVar")]), text("/"), code([], [text("Chan")]),
+                    text(", and portable "), code([], [text("Simd n e")]), text(" vectors — testable with deterministic "),
+                    code([], [text("std.conc.sim")]), text("."),
+                ]),
+                featCard("06", "In-place Z3 & Lean 4 verification", [
+                    text("Annotate "), code([], [text("verified def")]), text(" with "),
+                    code([], [text("requires")]), text(", "), code([], [text("ensures")]), text(", "),
+                    code([], [text("invariant")]), text(", "), code([], [text("decreases")]),
+                    text(", and "), code([], [text("modifies")]),
+                    text(". Checked in tests, proved statically by Z3/Bitwuzla ("), code([], [text("sidra verify")]),
+                    text("), and erased in release builds."),
                 ]),
             ]),
         ]),
     ])
 
-def renderIntro(): Node =
-    section([cls("intro")], [
-        h1([cls("intro-title")], [
-            text("Clarity, "),
-            span([cls("intro-accent")], [text("all the way down.")]),
-        ]),
-        p([cls("intro-desc")], [
-            text("Sidra ("),
-            code([], [text(".sdr")]),
-            text(") is a self-hosting functional-systems language with direct-style ergonomics, tiered algebraic effects, compile-time race freedom, Z3 contract verification, and a Lean 4–verified core. Compiles via LLVM 20 to native binaries and iOS, native WebAssembly GC, and ES Module JavaScript."),
-        ]),
-        div([cls("install-row")], [
-            div([cls("install-cmd"), role("region"), ariaLabel("AI agent install prompt")], [
-                div([cls("install-head")], [
-                    span([cls("install-label")], [text("Prompt for your AI agent")]),
-                    button([id("btn-copy-install"), cls("copy-btn"), typeAttr("button")], [text("Copy")]),
-                ]),
-                p([id("install-text"), cls("install-prompt-text")], [
-                    text("Install Sidra on this machine: detect my OS and architecture, download the matching release archive and "),
-                    code([], [text("SHA256SUMS.txt")]),
-                    text(" from "),
-                    code([], [text("https://github.com/sidra-lang/sidra.sdr/releases/latest")]),
-                    text(", verify the SHA-256 checksum, extract its "),
-                    code([], [text("bin/")]),
-                    text(" and "),
-                    code([], [text("lib/")]),
-                    text(" into "),
-                    code([], [text("~/.sidra")]),
-                    text(", add "),
-                    code([], [text("~/.sidra/bin")]),
-                    text(" to "),
-                    code([], [text("PATH")]),
-                    text(", and verify with "),
-                    code([], [text("sidra eval 'printLn(\"Hello, Sidra!\")'")]),
-                    text(" and "),
-                    code([], [text("sidra guide")]),
-                    text(". If no matching binary exists, build from source with "),
-                    code([], [text("make runtime bootstrap && make install")]),
-                    text("."),
-                ]),
-            ]),
-            div([cls("intro-links")], [
-                a([href("docs/getting-started.html")], [text("Getting Started")]),
-                a([href("docs/spec.html")], [text("Language Spec")]),
-                a([href("docs/formal.html")], [text("Lean 4 Proofs")]),
-                a([href("https://github.com/sidra-lang/sidra.sdr/releases/latest"), target("_blank"), rel("noreferrer")], [text("Releases (v0.7.0) ↗")]),
-            ]),
-        ]),
+def stageCol(k: String, title: String, items: List Node): Node =
+    div([cls("stage")], [
+        span([cls("stage-k")], [text(k)]),
+        h3([], [text(title)]),
+        ul([], items),
     ])
 
-def renderEmbeddedPlayground(): Node =
-    section([id("playground"), cls("pg-section"), ariaLabel("Live Sidra Playground")], [
-        div([cls("pg-shell")], [
-            div([cls("pg-bar")], [
-                div([id("example-tabs"), cls("pg-examples"), role("tablist"), ariaLabel("Playground examples")], []),
-                div([cls("pg-actions")], [
-                    button([id("btn-check"), cls("btn btn-quiet"), typeAttr("button"), titleAttr("Fast frontend typecheck")], [text("Check")]),
-                    button([id("btn-run"), cls("btn btn-run"), typeAttr("button"), titleAttr("Compile and run in browser")], [text("▶ Run")]),
-                    button([id("btn-share"), cls("btn btn-quiet"), typeAttr("button"), titleAttr("Copy shareable URL")], [text("Share")]),
-                    button([id("btn-reset"), cls("btn btn-quiet"), typeAttr("button"), titleAttr("Reset example code")], [text("Reset")]),
+def renderArchitectureSection(): Node =
+    section([cls("sec"), id("architecture"), ariaLabel("Compiler architecture")], [
+        div([cls("wrap sec-grid")], [
+            div([cls("sec-aside")], [
+                p([cls("eyebrow")], [elem("b", [], [text("02")]), text(" · ARCHITECTURE")]),
+                h2([cls("sec-h")], [text("One self-hosted pipeline, end to end.")]),
+                p([cls("sec-p")], [
+                    text("Every layer — parser, typechecker, Core IR optimizer, SMT verifier, freestanding runtime, Git/MVS package manager, LSP, formatter, and doc generator — is written in Sidra."),
                 ]),
+                a([cls("sec-link"), href("docs/formal.html")], [text("Inspect the Lean 4 proofs →")]),
             ]),
-            div([cls("pg-workbench")], [
-                div([cls("pg-pane pg-editor-pane")], [
-                    div([cls("pane-head")], [
-                        span([cls("pane-title")], [text("playground.sdr")]),
-                        span([id("example-summary"), cls("pane-note")], [text("Loading…")]),
+            div([], [
+                div([cls("pipe")], [
+                    stageCol("Stage 01", "Front-end & Types", [
+                        li([], [text("Hindley-Milner inference")]),
+                        li([], [text("Concepts & fundeps")]),
+                        li([], [text("Maranget exhaustiveness")]),
+                        li([], [code([], [text("Send")]), text(" & "), code([], [text("NoScoped")]), text(" proofs")]),
                     ]),
-                    div([cls("editor-wrap")], [
-                        div([id("editor-gutter"), cls("editor-gutter"), ariaAttr("hidden", "true")], [text("1")]),
-                        div([cls("editor-stage")], [
-                            pre([id("editor-highlight"), cls("editor-highlight"), ariaAttr("hidden", "true")], []),
-                            elem("textarea", [
-                                id("code-editor"),
-                                cls("editor-input"),
-                                attr("spellcheck", "false"),
-                                attr("autocapitalize", "off"),
-                                attr("autocomplete", "off"),
-                                attr("autocorrect", "off"),
-                                ariaLabel("Sidra source code editor"),
-                            ], []),
+                    stageCol("Stage 02", "Core IR & Effects", [
+                        li([], [text("L1 / L2 / L3 effect lowering")]),
+                        li([], [text("2-phase escape analysis")]),
+                        li([], [text("Join-point & FBIP reuse")]),
+                        li([], [text("Tagged union unboxing")]),
+                    ]),
+                    stageCol("Stage 03", "Verification", [
+                        li([], [code([], [text("sidra verify")]), text(" VCG")]),
+                        li([], [text("Z3 & Bitwuzla SMT")]),
+                        li([], [code([], [text("--protocol")]), text(" bounded check")]),
+                        li([], [code([], [text("--emit-lean")]), text(" proof locks")]),
+                    ]),
+                    stageCol("Stage 04", "Backends", [
+                        li([], [text("LLVM 20 IR + ThinLTO")]),
+                        li([], [text("macOS / iOS app bundles")]),
+                        li([], [text("Native "), code([], [text("wasm-gc")]), text(" emitter")]),
+                        li([], [text("Zero-dep JS + "), code([], [text(".d.ts")])]),
+                    ]),
+                ]),
+                div([cls("notes")], [
+                    div([cls("note")], [
+                        h3([], [text("3-Stage 5-Way Fixed-Point Bootstrap")]),
+                        p([], [
+                            text("Each compiler release bootstraps itself across three stages and asserts bit-exact LLVM IR identity across 5 artifacts: compiler, freestanding runtime, concurrency, GC verifier, and "),
+                            code([], [text("sys.fs")]), text("."),
                         ]),
                     ]),
-                    div([cls("pane-foot")], [
-                        span([id("cursor-pos")], [text("Ln 1, Col 1")]),
-                        span([], [text("⌘/Ctrl+↵ Run · ⇧+↵ Check")]),
-                    ]),
-                ]),
-                div([cls("pg-pane pg-output-pane")], [
-                    div([cls("pane-head")], [
-                        div([cls("output-tabs"), role("tablist"), ariaLabel("Output view")], [
-                            button([cls("out-tab active"), attr("data-tab", "console"), typeAttr("button"), role("tab"), ariaAttr("selected", "true")], [text("Output")]),
-                            button([cls("out-tab"), attr("data-tab", "canvas"), typeAttr("button"), role("tab"), ariaAttr("selected", "false")], [text("Canvas")]),
-                            button([cls("out-tab"), attr("data-tab", "ir"), typeAttr("button"), role("tab"), ariaAttr("selected", "false")], [text("LLVM IR")]),
+                    div([cls("note")], [
+                        h3([], [text("Zero-Sorry Mechanized Core")]),
+                        p([], [
+                            text("22 Lean 4 modules under "), code([], [text("formal/CoreSidra/")]),
+                            text(" mechanize Core operational semantics, type preservation, VCG soundness, freestanding object layout, and optimization passes with zero "),
+                            code([], [text("sorry")]), text("s."),
                         ]),
-                        span([id("run-badge"), cls("status-text status-idle")], [text("Ready")]),
-                    ]),
-                    div([id("panel-console"), cls("out-panel active")], [
-                        pre([id("console-output"), cls("console-pre")], [text("Click \"Run\" to compile and execute in your browser (100% client-side).")]),
-                    ]),
-                    div([id("panel-canvas"), cls("out-panel")], [
-                        div([cls("canvas-stage")], [
-                            elem("canvas", [id("pg-canvas"), attr("width", "560"), attr("height", "400")], []),
-                            div([cls("canvas-controls")], [
-                                span([id("canvas-fps")], [text("60 fps · Canvas2D")]),
-                                button([id("canvas-toggle"), cls("btn btn-quiet btn-xs"), typeAttr("button")], [text("Pause")]),
-                            ]),
-                        ]),
-                    ]),
-                    div([id("panel-ir"), cls("out-panel")], [
-                        pre([id("ir-output"), cls("console-pre ir-pre")], [text("Select this tab to inspect LLVM 20 IR (.ll).")]),
-                    ]),
-                    div([cls("pane-foot telemetry-foot")], [
-                        span([], [text("client-side js")]),
-                        span([], [text("Compile "), strong([id("tel-compile")], [text("—")])]),
-                        span([], [text("Size "), strong([id("tel-size")], [text("—")])]),
-                        span([], [text("Run "), strong([id("tel-run")], [text("—")])]),
                     ]),
                 ]),
             ]),
         ]),
     ])
 
-def renderOverview(): Node =
-    section([id("overview"), cls("block")], [
-        h2([cls("block-heading")], [text("Core Design")]),
-        elem("dl", [cls("spec-list")], [
-            specRow("Direct-Style Ergonomics", [
-                text("Linear control flow without monad boilerplate: "),
-                code([], [text("for x in xs")]),
-                text(", lexical "),
-                code([], [text("boundary")]),
-                text("/"),
-                code([], [text("exit")]),
-                text(", LIFO "),
-                code([], [text("defer")]),
-                text(", "),
-                code([], [text("?")]),
-                text(" propagation, "),
-                code([], [text("??")]),
-                text(" coalescing, "),
-                code([], [text("let..else")]),
-                text(", record updates ("),
-                code([], [text("{ ..base, field: val }")]),
-                text("), explicit "),
-                code([], [text("use")]),
-                text(" imports, bare "),
-                code([], [text("instance")]),
-                text(", and operator overloading ("),
-                code([], [text("def (==)")]),
-                text(")."),
+def recentSlice(t: Track, maxN: Int): MutArray Entry = {
+    let n = arrayLen(t.entries);
+    let start = if (n > maxN) n - maxN else 0;
+    let rev: Cell (List Entry) = cell Nil;
+    let i = cell start;
+    while (@i < n) {
+        rev <- Cons(arrayGet(t.entries, @i), @rev);
+        i <- @i + 1
+    };
+    listToArray(listRev(@rev))
+}
+
+def snapKpi(es: MutArray Entry, label: String, m: perfview.model.Metric, u: Unit, higherBetter: Bool): Node = {
+    let n = arrayLen(es);
+    let li = cell (n - 1);
+    while (@li >= 0 && match metric(arrayGet(es, @li), m) { Some(_) -> false, None -> true }) li <- @li - 1;
+    if (@li < 0) div([cls("snap-kpi")], [
+        div([cls("kpi-l")], [text(label)]),
+        div([cls("kpi-v")], [text("—")]),
+    ]) else {
+        let e = arrayGet(es, @li);
+        let v = match metric(e, m) { Some(x) -> x, None -> 0.0 };
+        let (num, unit) = match u {
+            Secs -> (fixed(v, if (v < 10.0) 2 else 1), "s"),
+            PerSec -> (whole(v), "LOC/s"),
+            MiB -> (whole(v), "MiB"),
+            _ -> (fixed(v, 1), ""),
+        };
+        // Find most recent earlier comparable run for delta
+        let j = cell (@li - 1);
+        let bi = cell (-1);
+        while (@j >= 0 && @bi < 0) {
+            let c = arrayGet(es, @j);
+            match metric(c, m) {
+                Some(_) if (comparable(e, c)) -> bi <- @j,
+                _ -> (),
+            };
+            j <- @j - 1
+        };
+        let deltaEl = if (@bi < 0) {
+            let cpu = cpuLabel(e.cpu);
+            span([cls("kpi-d")], [text(e.shortSha + (if (strLen(cpu) > 0) " · " + cpu else ""))])
+        } else {
+            let b = arrayGet(es, @bi);
+            let bv = match metric(b, m) { Some(x) -> x, None -> 0.0 };
+            let pctv = if (bv > 0.0) (v - bv) / bv * 100.0 else 0.0;
+            let good = (pctv > 0.0) == higherBetter;
+            let klass = if (pctv < 0.05 && pctv > -0.05) "d-flat" else if (good) "d-good" else "d-bad";
+            span([cls("kpi-d")], [
+                span([cls(klass)], [text(signedPct(pctv))]),
+                text(" vs " + b.shortSha),
+            ])
+        };
+        div([cls("snap-kpi")], [
+            div([cls("kpi-l")], [text(label)]),
+            div([cls("kpi-v")], [text(num), span([cls("kpi-u")], [text(unit)])]),
+            deltaEl,
+        ])
+    }
+}
+
+def renderPerfSnapshot(ciTrack: Track): Node = {
+    let slice = recentSlice(ciTrack, 60);
+    let speedSpec = ChartSpec {
+        id: "home-speed",
+        title: "Self-compile trend (latest 60 CI commits)",
+        note: "Cold build wall time (left, s) and throughput (right, LOC/s) · shaded bands mark CI runner CPUs",
+        series: [
+            Series { key: "wall", label: "Wall time", metric: Wall, right: false, color: 1, higherBetter: false, neutral: false, unit: Secs },
+            Series { key: "lps", label: "Throughput", metric: Lps, right: true, color: 2, higherBetter: true, neutral: false, unit: PerSec },
+        ],
+        wide: false,
+    };
+    section([cls("sec"), id("performance"), ariaLabel("Performance snapshot")], [
+        div([cls("wrap sec-grid")], [
+            div([cls("sec-aside")], [
+                p([cls("eyebrow")], [elem("b", [], [text("03")]), text(" · PERFORMANCE")]),
+                h2([cls("sec-h")], [text("Tracked on every commit to main.")]),
+                p([cls("sec-p")], [
+                    text("Continuous ubuntu-24.04 CI benchmarks record cold self-compile wall time, LOC/s throughput, peak RSS, emitted LLVM IR, binary size, and GC latency — tagging runner CPU switches explicitly so hardware variance never disguises compiler regressions."),
+                ]),
+                a([cls("sec-link"), href("perf/index.html")], [text("Open full performance dashboard →")]),
             ]),
-            specRow("Tiered Algebraic Effects", [
-                text("Declare "),
-                code([], [text("effect")]),
-                text(" interfaces and handle them with "),
-                code([], [text("match ... { effect Op(...) -> ... }")]),
-                text(" or "),
-                code([], [text("reify { ... }")]),
-                text(". Compiles across three layers: L1 tail-resumptive Evidence Passing, L2 zero-heap abortive unwinding with "),
-                code([], [text("defer")]),
-                text(", and L3 one-shot Fibers or multi-shot Selective CPS."),
+            div([], [
+                div([cls("snap-kpis")], [
+                    snapKpi(ciTrack.entries, "Self-compile wall", Wall, Secs, false),
+                    snapKpi(ciTrack.entries, "Throughput", Lps, PerSec, true),
+                    snapKpi(ciTrack.entries, "Peak RSS", Rss, MiB, false),
+                ]),
+                div([cls("chart-mini")], [
+                    renderChart(speedSpec, slice, runnersOf(ciTrack), initialState(), noopBind, false),
+                ]),
             ]),
-            specRow("Types & Open Concepts", [
-                text("Hindley-Milner inference, algebraic data types, Maranget exhaustive matching, "),
-                code([], [text("pub opaque data")]),
-                text(" boundaries, multi-parameter Concepts with functional dependencies, and zero-keyword structural "),
-                code([], [text("Generic")]),
-                text(" deriving ("),
-                code([], [text("data Shape { ... } : Eq, Ord")]),
-                text(")."),
+        ]),
+    ])
+}
+
+def ecoRow(repo: String, desc: String): Node =
+    li([], [
+        a([cls("mono"), href("https://github.com/sidra-lang/" + repo), target("_blank"), rel("noopener noreferrer")], [text(repo)]),
+        span([], [text(desc)]),
+    ])
+
+def docRow(url: String, label: String, desc: String): Node =
+    li([], [
+        a([href(url)], [text(label)]),
+        span([], [text(desc)]),
+    ])
+
+def libLink(repo: String): Node =
+    a([href("https://github.com/sidra-lang/" + repo), target("_blank"), rel("noopener noreferrer")], [text(repo)])
+
+def renderEcosystemSection(apiModCount: Int, totalApiSymbols: Int): Node =
+    section([cls("sec"), id("ecosystem"), ariaLabel("Ecosystem and documentation")], [
+        div([cls("wrap sec-grid")], [
+            div([cls("sec-aside")], [
+                p([cls("eyebrow")], [elem("b", [], [text("04")]), text(" · ECOSYSTEM")]),
+                h2([cls("sec-h")], [text("Decentralized Git packages. Zero registry lock-in.")]),
+                p([cls("sec-p")], [
+                    text("Dependencies resolve directly from Git repositories via Minimal Version Selection in "),
+                    code([], [text("sidra.toml")]), text(" and "), code([], [text("sidra.lock")]),
+                    text(". This entire website — SSG, Markdown, syntax highlighting, search, and interactive perf charts — is built with those same packages."),
+                ]),
+                a([cls("sec-link"), href("api/index.html")], [
+                    text("Browse " + intToStr(apiModCount) + " built-in modules →"),
+                ]),
             ]),
-            specRow("Exact Memory & GC", [
-                text("Scoped zero-copy FFI ("),
-                code([], [text("ForeignPtr")]),
-                text("/"),
-                code([], [text("ScopedPtr")]),
-                text(") plus 2-phase escape analysis promoting non-escaping "),
-                code([], [text("Cell")]),
-                text("s to the stack. Escaping objects live in a pure-Sidra generational bitmap GC with a 256 KB TLAB nursery and 31 size classes."),
-            ]),
-            specRow("Structured Concurrency", [
-                text("Coinductive "),
-                code([], [text("Send")]),
-                text(" checks govern M:N stackful fibers, structured "),
-                code([], [text("FiberScope")]),
-                text(" cancellation, "),
-                code([], [text("Task")]),
-                text("s, "),
-                code([], [text("Actor")]),
-                text("s, "),
-                code([], [text("MVar")]),
-                text("/"),
-                code([], [text("Chan")]),
-                text(", and portable "),
-                code([], [text("Simd n e")]),
-                text(" vectors—with deterministic virtual-clock simulation via "),
-                code([], [text("std.conc.sim")]),
-                text("."),
-            ]),
-            specRow("Verification & Lean 4", [
-                text("Write "),
-                code([], [text("verified def")]),
-                text(" contracts ("),
-                code([], [text("requires")]),
-                text(", "),
-                code([], [text("ensures")]),
-                text(", "),
-                code([], [text("invariant")]),
-                text(", "),
-                code([], [text("decreases")]),
-                text(") checked in tests, proved statically with Z3 ("),
-                code([], [text("sidra verify")]),
-                text("), and erased in release builds. 22 Lean 4 modules mechanize Core semantics, optimizations, and translation validation with zero "),
-                code([], [text("sorry")]),
-                text("s."),
-            ]),
-            specRow("Self-Hosting Toolchain", [
-                text("100% self-hosted compiler targeting native LLVM 20 (Linux, macOS, Windows, iOS, Apple bundles), "),
-                code([], [text("wasm-gc")]),
-                text(", and ES Module JS + "),
-                code([], [text(".d.ts")]),
-                text("—with built-in Git/MVS packages, "),
-                code([], [text("lsp")]),
-                text(", "),
-                code([], [text("fmt")]),
-                text(", "),
-                code([], [text("doc")]),
-                text(", "),
-                code([], [text("test")]),
-                text(", "),
-                code([], [text("bench")]),
-                text(", "),
-                code([], [text("eval")]),
-                text(", and "),
-                code([], [text("repl")]),
-                text("."),
+            div([], [
+                div([cls("cols2")], [
+                    div([], [
+                        h3([cls("col-t")], [text("Frameworks & engines")]),
+                        ul([cls("rows")], [
+                            ecoRow("carafe", "Cross-platform GPU UI framework for Metal and WebGL2"),
+                            ecoRow("web.sdr", "Web backend for native servers and Cloudflare Workers"),
+                            ecoRow("tensor.sdr", "Deep learning and tensor compute across CPU, Metal, and CUDA"),
+                            ecoRow("tabular.sdr", "Columnar DataFrame and lazy query engine"),
+                            ecoRow("plot.sdr", "Grammar of Graphics visualization for SVG and PNG"),
+                            ecoRow("duckdb.sdr", "DuckDB bindings and composable typed query DSL"),
+                            ecoRow("net.sdr", "TCP, TLS, HTTP/HTTPS, and WebSockets stack"),
+                            ecoRow("three.sdr", "Lightweight WebGPU 3D rendering and shaders"),
+                        ]),
+                    ]),
+                    div([], [
+                        h3([cls("col-t")], [text("Documentation")]),
+                        ul([cls("rows")], [
+                            docRow("docs/getting-started.html", "Getting Started", "Install the toolchain, REPL, scripts, and project setup"),
+                            docRow("docs/spec.html", "Language Spec", "Normative reference for types, effects, Concepts, and FFI"),
+                            docRow("api/index.html", "API Reference", intToStr(apiModCount) + " modules · " + intToStr(totalApiSymbols) + " public symbols from sidra doc"),
+                            docRow("docs/packages-and-targets.html", "Packages & Targets", "Git/MVS packages, LLVM 20, iOS/macOS bundles, WasmGC, JS"),
+                            docRow("docs/debugging.html", "Debugging", "DWARF debug builds with LLDB, GDB, and VS Code"),
+                            docRow("docs/agent-guide.html", "Agent Guide", "Compact syntax and pitfalls (also built into sidra guide)"),
+                            docRow("docs/formal.html", "Lean 4 Proofs", "22 zero-sorry formal soundness and VCG modules"),
+                            docRow("perf/index.html", "Perf Tracker", "Continuous CI build speed, peak RSS, and runtime trends"),
+                        ]),
+                    ]),
+                ]),
+                p([cls("libs")], Cons(
+                    span([cls("libs-t")], [text("Core libraries & tooling")]),
+                    listMap([
+                        "html.sdr", "markdown.sdr", "json.sdr", "toml.sdr", "yaml.sdr",
+                        "parsec.sdr", "regex.sdr", "cli.sdr", "crypto.sdr", "compress.sdr",
+                        "datetime.sdr", "semver.sdr", "uuid.sdr", "quickcheck.sdr",
+                        "sql.sdr", "sqlite.sdr", "num.sdr", "objc.sdr", "sidra-vscode",
+                    ], libLink)
+                )),
             ]),
         ]),
     ])
 
-def renderPackagesAndDocs(apiModCount: Int, totalApiSymbols: Int): Node =
-    section([id("packages"), cls("block two-col")], [
-        div([], [
-            h2([cls("block-heading")], [text("Ecosystem")]),
-            ul([cls("plain-list")], [
-                ecoItem("carafe", "Cross-platform GPU UI framework for Metal and WebGL2"),
-                ecoItem("web.sdr", "Web backend framework for native servers and Cloudflare Workers"),
-                ecoItem("tensor.sdr", "Deep learning and tensor compute across CPU, Metal, and CUDA"),
-                ecoItem("tabular.sdr", "Columnar DataFrame and lazy query engine in the style of Polars"),
-                ecoItem("plot.sdr", "Grammar of Graphics visualization library for SVG and PNG"),
-                ecoItem("duckdb.sdr", "DuckDB bindings and composable typed query DSL"),
-                ecoItem("net.sdr", "Networking stack for TCP, TLS, HTTP/HTTPS, and WebSockets"),
-                ecoItem("crema", "Declarative UI and 2D stage framework for WebAssembly and macOS"),
-                ecoItem("three.sdr", "Lightweight WebGPU 3D rendering and shader library"),
-            ]),
-            div([cls("pkg-more")], [
-                span([cls("pkg-more-label")], [text("Core libraries & tooling")]),
-                div([cls("pkg-more-links")], listMap([
-                    "parsec.sdr", "regex.sdr", "markdown.sdr", "json.sdr", "toml.sdr",
-                    "yaml.sdr", "html.sdr", "crypto.sdr", "compress.sdr", "datetime.sdr",
-                    "semver.sdr", "uuid.sdr", "cli.sdr", "quickcheck.sdr", "sql.sdr",
-                    "sqlite.sdr", "num.sdr", "kernel.sdr", "objc.sdr", "starter.sdr",
-                    "sidra-vscode",
-                ], ecoChip)),
-            ]),
-        ]),
-        div([id("docs")], [
-            h2([cls("block-heading")], [text("Documentation")]),
-            ul([cls("plain-list")], [
-                docItem("docs/spec.html", "Language Specification", "Normative reference for syntax, types, algebraic effects, Concepts, concurrency, and FFI", false),
-                docItem("docs/getting-started.html", "Getting Started", "Installation, REPL, script mode, and project walkthrough", false),
-                docItem("api/index.html", "API Reference (" + intToStr(apiModCount) + " modules)", intToStr(totalApiSymbols) + " documented std.* / sys.* symbols generated live from sidra doc --json", false),
-                docItem("docs/packages-and-targets.html", "Packages & Targets", "Git packages and targeting native, iOS, Apple bundles, WebAssembly GC, and JS", false),
-                docItem("docs/debugging.html", "Debugging Guide", "DWARF debug info with LLDB, GDB, and VS Code", false),
-                docItem("docs/agent-guide.html", "Agent Quick Reference", "Compact syntax, common pitfalls, and standard library index (sidra guide)", false),
-                docItem("docs/formal.html", "Formal Semantics (Lean 4)", "22 zero-sorry Lean 4 soundness proofs and core translation validation", false),
-                docItem("perf/index.html", "Performance Tracker", "Continuous compiler build speed, peak memory, artifacts, and runtime GC trends", false),
-            ]),
-        ]),
-    ])
+def agentInstallPromptText(): String =
+    "Install Sidra on this machine: detect my OS and architecture, download the matching release archive and SHA256SUMS.txt from https://github.com/sidra-lang/sidra.sdr/releases/latest, verify the SHA-256 checksum, extract its bin/ and lib/ into ~/.sidra, add ~/.sidra/bin to PATH, and verify with sidra eval 'printLn(\"Hello, Sidra!\")' and sidra guide. If no matching binary exists, build from source with make runtime bootstrap && make install."
 
-def renderFooter(): Node =
-    footer([cls("footer")], [
-        div([cls("wrap footer-inner")], [
-            span([], [text("Sidra — Named after the Bourbon Sidra varietal: transparent, clean, nothing muddy.")]),
-            a([href("https://github.com/sidra-lang"), target("_blank"), rel("noreferrer")], [text("github.com/sidra-lang")]),
+def renderInstallSection(): Node =
+    section([cls("sec"), id("install"), ariaLabel("Install Sidra")], [
+        div([cls("wrap sec-grid")], [
+            div([cls("sec-aside")], [
+                p([cls("eyebrow")], [elem("b", [], [text("05")]), text(" · INSTALL")]),
+                h2([cls("sec-h")], [text("Up and running in a minute.")]),
+                p([cls("sec-p")], [
+                    text("Download a prebuilt archive for macOS or Linux, bootstrap from source with Clang + LLVM 20, or test ideas immediately in the browser playground."),
+                ]),
+                a([cls("sec-link"), href("https://github.com/sidra-lang/sidra.sdr/releases/latest"), target("_blank"), rel("noopener noreferrer")], [
+                    text("Latest release (v0.8.0) ↗"),
+                ]),
+            ]),
+            div([], [
+                ol([cls("steps")], [
+                    li([], [
+                        h3([], [text("Bootstrap or install prebuilt archive")]),
+                        p([], [text("Prebuilt tarballs unpack bin/ and lib/ into ~/.sidra, or build the 3-stage fixed point locally:")]),
+                        pre([], [
+                            span([cls("pr")], [text("$ ")]), text("git clone https://github.com/sidra-lang/sidra.sdr.git && cd sidra.sdr\n"),
+                            span([cls("pr")], [text("$ ")]), text("make runtime bootstrap && make install"),
+                        ]),
+                    ]),
+                    li([], [
+                        h3([], [text("Verify the toolchain and read the built-in guide")]),
+                        p([], [text("Every compiler binary embeds the up-to-date language guide and API docs:")]),
+                        pre([], [
+                            span([cls("pr")], [text("$ ")]), text("sidra eval 'printLn(\"Hello, Sidra!\")'\n"),
+                            span([cls("pr")], [text("$ ")]), text("sidra guide"),
+                        ]),
+                    ]),
+                    li([], [
+                        h3([], [text("Create, check, prove, and run a project")]),
+                        p([], [text("Fast front-end checks, Z3 static contract proofs, and native LLVM 20 execution:")]),
+                        pre([], [
+                            span([cls("pr")], [text("$ ")]), text("sidra init hello && cd hello\n"),
+                            span([cls("pr")], [text("$ ")]), text("sidra check && sidra verify && sidra run"),
+                        ]),
+                    ]),
+                ]),
+                div([cls("prompt")], [
+                    div([cls("prompt-head")], [
+                        span([cls("prompt-t")], [text("Prompt for your AI coding agent")]),
+                        button([
+                            cls("copy-btn"),
+                            typeAttr("button"),
+                            dataAttr("copy", agentInstallPromptText()),
+                            ariaLabel("Copy AI agent install prompt"),
+                        ], [text("Copy")]),
+                    ]),
+                    p([cls("prompt-text")], [
+                        text("Install Sidra on this machine: detect my OS and architecture, download the matching release archive and "),
+                        code([], [text("SHA256SUMS.txt")]), text(" from "),
+                        code([], [text("https://github.com/sidra-lang/sidra.sdr/releases/latest")]),
+                        text(", verify the SHA-256 checksum, extract its "), code([], [text("bin/")]),
+                        text(" and "), code([], [text("lib/")]), text(" into "), code([], [text("~/.sidra")]),
+                        text(", add "), code([], [text("~/.sidra/bin")]), text(" to "), code([], [text("PATH")]),
+                        text(", and verify with "), code([], [text("sidra eval 'printLn(\"Hello, Sidra!\")'")]),
+                        text(" and "), code([], [text("sidra guide")]),
+                        text(". If no matching binary exists, build from source with "),
+                        code([], [text("make runtime bootstrap && make install")]), text("."),
+                    ]),
+                ]),
+            ]),
         ]),
     ])
 
@@ -366,38 +510,29 @@ pub def renderHomePage(
     guides: List GuideSpec,
     apiNav: List ApiNavEntry,
     examples: List ExampleSummary,
-    totalApiSymbols: Int
+    totalApiSymbols: Int,
+    heroCode: String,
+    ciTrack: Track
 ): String = {
-    let _ = guides;
     let _ = examples;
-    let headNode = elem("head", [], [
-        elem("meta", [attr("charset", "utf-8")], []),
-        elem("meta", [attr("name", "viewport"), attr("content", "width=device-width, initial-scale=1")], []),
-        elem("title", [], [text("Sidra — Clarity, all the way down.")]),
-        elem("meta", [
-            attr("name", "description"),
-            attr("content", "Sidra (.sdr) is a self-hosting functional-systems language with direct-style ergonomics, tiered algebraic effects, compile-time race freedom, Z3 contract verification, and a Lean 4-verified core. Compiles to native binaries, iOS, WebAssembly GC, and JavaScript."),
-        ], []),
-        linkIcon("assets/icon.svg", "image/svg+xml"),
-        elem("link", [rel("preconnect"), href("https://fonts.googleapis.com")], []),
-        elem("link", [rel("preconnect"), href("https://fonts.gstatic.com"), attr("crossorigin", "")], []),
-        elem("link", [href("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap"), rel("stylesheet")], []),
-        elem("link", [rel("stylesheet"), href("styles.css?v=9")], []),
-        inlineScript("(function(){try{var t=localStorage.getItem('sidra-theme');if(t==='dark'||t==='light')document.documentElement.setAttribute('data-theme',t);}catch(e){}})();"),
-    ]);
-    let bodyNode = elem("body", [], [
-        renderHeader(),
-        mainEl([id("top"), cls("wrap")], [
-            renderIntro(),
-            renderEmbeddedPlayground(),
-            renderOverview(),
-            renderPackagesAndDocs(listLen(apiNav), totalApiSymbols),
-        ]),
-        renderFooter(),
-        moduleScript("playground/app.js?v=9"),
-    ]);
-    "<!doctype html>\n" + renderHtml(elem("html", [attr("lang", "en"), attr("data-theme", "light")], [
-        headNode,
-        bodyNode,
-    ])) + "\n"
+    let ch = PageChrome {
+        pageTitle: "Sidra — Clarity, all the way down.",
+        description: "Sidra (.sdr) is a self-hosting functional-systems language with direct-style algebraic effects, Hindley-Milner inference, Z3 contract verification, and a Lean 4-verified core. Compiles via LLVM 20 to native binaries, iOS, WebAssembly GC, and JavaScript.",
+        rootPrefix: "",
+        activeSection: "home",
+        activePath: "index.html",
+        guides,
+        apiNav,
+        toc: Nil,
+        showSidebar: false,
+    };
+    renderFullWidthLayout(ch, [
+        renderHero(heroCode),
+        renderFacts(ciTrack),
+        renderDesignSection(),
+        renderArchitectureSection(),
+        renderPerfSnapshot(ciTrack),
+        renderEcosystemSection(listLen(apiNav), totalApiSymbols),
+        renderInstallSection(),
+    ])
 }

@@ -41,6 +41,7 @@ jobs:
     timeout-minutes: 90
     outputs:
       updated: ${{ steps.record.outputs.updated }}
+      head_sha: ${{ steps.push.outputs.head_sha }}
     steps:
       - name: Checkout sidra-lang.github.io
         uses: actions/checkout@v4
@@ -137,6 +138,7 @@ jobs:
           fi
 
       - name: Commit & push updated ci-history.json
+        id: push
         if: steps.record.outputs.updated == 'true'
         run: |
           COUNT=$(python3 -c 'import json; d=json.load(open("public/perf/data/ci-history.json")); print(len(d["entries"]), d["entries"][-1]["short_sha"])')
@@ -148,12 +150,15 @@ jobs:
             git pull --rebase origin main
             git push origin main
           fi
+          echo "head_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
   deploy:
     name: Deploy updated pure-Sidra site
     needs: benchmark
     if: needs.benchmark.outputs.updated == 'true'
     uses: ./.github/workflows/pages.yml
+    with:
+      ref: ${{ needs.benchmark.outputs.head_sha }}
     permissions:
       contents: read
       pages: write

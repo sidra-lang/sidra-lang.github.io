@@ -1,0 +1,142 @@
+// Locale-free number, percentage, and date formatting shared by the SSG (native)
+// and the in-browser perf islands (`--target js`), so both render identical text.
+
+use std.bytes.{bytesNew, bytesPushByte, bytesPushStr, bytesToString}
+use std.math.{floor, abs, pow}
+use std.str.{intToStr, strSplitChar}
+
+def pow10(d: Int): Float = pow(10.0, intToFloat(d))
+
+/// Group an unsigned integer with thin commas: 1234567 -> "1,234,567".
+pub def groupInt(n: Int): String = {
+    let s = intToStr(if (n < 0) 0 - n else n);
+    let len = strLen(s);
+    let b = bytesNew();
+    if (n < 0) bytesPushStr(b, "-");
+    let i = cell 0;
+    while (@i < len) {
+        let k = @i;
+        if (k > 0 && (len - k) % 3 == 0) bytesPushByte(b, 44);
+        bytesPushByte(b, strByteAt(s, k));
+        i <- k + 1
+    };
+    bytesToString(b)
+}
+
+def padFrac(f: Int, d: Int): String = {
+    let s = intToStr(f);
+    let b = bytesNew();
+    let pad = cell (d - strLen(s));
+    while (@pad > 0) {
+        bytesPushByte(b, 48);
+        pad <- @pad - 1
+    };
+    bytesPushStr(b, s);
+    bytesToString(b)
+}
+
+/// Fixed-point formatting with `d` decimals and thousands grouping (half away from zero).
+pub def fixed(x: Float, d: Int): String = {
+    let p = pow10(d);
+    let scaled = floatToInt(floor(abs(x) * p + 0.5));
+    let unit = floatToInt(p);
+    let ip = scaled / unit;
+    let fp = scaled - ip * unit;
+    let neg = x < 0.0 && scaled > 0;
+    let head = (if (neg) "−" else "") + groupInt(ip);
+    if (d <= 0) head else head + "." + padFrac(fp, d)
+}
+
+/// Integer formatting with grouping.
+pub def whole(x: Float): String = fixed(x, 0)
+
+/// Compact axis label: 7180 -> "7.2k", 164000 -> "164k".
+pub def compact(x: Float): String = {
+    let ax = abs(x);
+    if (ax >= 1000000.0) fixed(x / 1000000.0, if (ax >= 10000000.0) 0 else 1) + "M"
+    else if (ax >= 1000.0) fixed(x / 1000.0, if (ax >= 10000.0) 0 else 1) + "k"
+    else if (ax >= 100.0 || ax == floor(ax)) fixed(x, 0)
+    else if (ax >= 10.0) fixed(x, 1)
+    else fixed(x, 2)
+}
+
+/// Signed percentage with a typographic minus: "+3.2%" / "−3.2%".
+pub def signedPct(pct: Float): String =
+    if (abs(pct) < 0.05) "0.0%"
+    else if (pct > 0.0) "+" + fixed(pct, 1) + "%"
+    else fixed(pct, 1) + "%"
+
+def monthName(m: Int): String = match m {
+    1 -> "Jan", 2 -> "Feb", 3 -> "Mar", 4 -> "Apr", 5 -> "May", 6 -> "Jun",
+    7 -> "Jul", 8 -> "Aug", 9 -> "Sep", 10 -> "Oct", 11 -> "Nov", 12 -> "Dec",
+    _ -> "",
+}
+
+def digitsAt(s: String, start: Int, count: Int): Int = {
+    let acc = cell 0;
+    let i = cell 0;
+    while (@i < count && start + @i < strLen(s)) {
+        let c = strByteAt(s, start + @i);
+        if (c >= 48 && c <= 57) acc <- @acc * 10 + (c - 48);
+        i <- @i + 1
+    };
+    @acc
+}
+
+/// "2026-12-24T08:30:15+08:00" -> "Dec 24".
+pub def dateShort(iso: String): String =
+    if (strLen(iso) < 10) iso
+    else monthName(digitsAt(iso, 5, 2)) + " " + intToStr(digitsAt(iso, 8, 2))
+
+/// "2026-12-24T08:30:15+08:00" -> "Dec 24, 2026 · 08:30".
+pub def dateLong(iso: String): String =
+    if (strLen(iso) < 16) dateShort(iso)
+    else dateShort(iso) + ", " + strSlice(iso, 0, 4) + " · " + strSlice(iso, 11, 16)
+
+/// "2026-12-24T..." -> "2026-12-24".
+pub def dateIso(iso: String): String = if (strLen(iso) >= 10) strSlice(iso, 0, 10) else iso
+
+/// ASCII lower-casing for case-insensitive filtering.
+pub def lower(s: String): String = {
+    let b = bytesNew();
+    let n = strLen(s);
+    let i = cell 0;
+    while (@i < n) {
+        let c = strByteAt(s, @i);
+        bytesPushByte(b, if (c >= 65 && c <= 90) c + 32 else c);
+        i <- @i + 1
+    };
+    bytesToString(b)
+}
+
+/// Drop housekeeping prefixes such as `[docs-exempt] ` from commit subjects.
+pub def cleanSubject(s: String): String = {
+    let t = cell s;
+    let again = cell true;
+    while (@again) {
+        again <- false;
+        let cur = @t;
+        if (strLen(cur) > 0 && strByteAt(cur, 0) == 91) {
+            let n = strLen(cur);
+            let j = cell 1;
+            while (@j < n && strByteAt(cur, @j) != 93) j <- @j + 1;
+            if (@j < n && @j < 24) {
+                let k = cell (@j + 1);
+                while (@k < n && strByteAt(cur, @k) == 32) k <- @k + 1;
+                t <- strSlice(cur, @k, n);
+                again <- true
+            }
+        }
+    };
+    @t
+}
+
+/// Plain CSS/SVG number with 2 decimals, ASCII sign and no grouping: -3.14159 -> "-3.14".
+pub def cssNum(x: Float): String = {
+    let scaled = floatToInt(floor(abs(x) * 100.0 + 0.5));
+    let ip = scaled / 100;
+    let fp = scaled - ip * 100;
+    let sign = if (x < 0.0 && scaled > 0) "-" else "";
+    if (fp == 0) sign + intToStr(ip)
+    else sign + intToStr(ip) + "." + padFrac(fp, 2)
+}

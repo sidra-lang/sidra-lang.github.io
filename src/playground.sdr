@@ -1,10 +1,10 @@
 // Pure Sidra Playground page renderer (`/playground/`) built on `sidra-lang/html.sdr`.
 
 use html.{
-    Node, attr, cls, id, typeAttr, role, titleAttr, ariaLabel, ariaAttr,
-    text, elem, div, span, section, h1, p, button, pre, strong, moduleScript
+    Node, attr, cls, id, href, typeAttr, role, titleAttr, ariaLabel, ariaAttr,
+    text, elem, div, span, header, section, h1, p, a, button, pre, strong, moduleScript
 }
-use theme.{GuideSpec, ApiNavEntry, PageChrome, renderFullWidthLayoutWithScripts}
+use theme.{GuideSpec, ApiNavEntry, PageChrome, renderFullWidthLayoutWithScripts, styleTag}
 
 pub def renderPlaygroundPage(
     guides: List GuideSpec,
@@ -23,90 +23,103 @@ pub def renderPlaygroundPage(
     };
 
     renderFullWidthLayoutWithScripts(ch, [
-        section([cls("pg-intro")], [
-            p([cls("eyebrow")], [text("INTERACTIVE PLAYGROUND · CLIENT-SIDE")]),
-            h1([cls("pg-title")], [text("Try Sidra in your browser")]),
-            p([cls("pg-lead")], [
-                text("All 7 curated examples are compiled directly by the pure-Sidra SSG using the latest toolchain (0 errors, 0 warnings) and execute client-side with LLVM 20 IR inspection. Live editing runs the bundled v0.7.0 browser compiler snapshot."),
-            ]),
-        ]),
-
-        section([cls("pg-section"), ariaLabel("Live Sidra Playground")], [
-            div([cls("pg-shell")], [
-                div([cls("pg-bar")], [
-                    div([id("example-tabs"), cls("pg-examples"), role("tablist"), ariaLabel("Playground examples")], []),
-                    div([cls("pg-actions")], [
-                        button([id("btn-check"), cls("pg-btn pg-btn-quiet"), typeAttr("button"), titleAttr("Fast frontend typecheck")], [text("Check")]),
-                        button([id("btn-run"), cls("pg-btn pg-btn-run"), typeAttr("button"), titleAttr("Compile and run in browser")], [text("▶ Run")]),
-                        button([id("btn-share"), cls("pg-btn pg-btn-quiet"), typeAttr("button"), titleAttr("Copy shareable URL")], [text("Share")]),
-                        button([id("btn-reset"), cls("pg-btn pg-btn-quiet"), typeAttr("button"), titleAttr("Reset example code")], [text("Reset")]),
+        div([cls("pg-main")], [
+            div([cls("wrap")], [
+                header([cls("page-head")], [
+                    div([], [
+                        p([cls("eyebrow")], [
+                            elem("b", [], [text("PLAYGROUND")]),
+                            text(" · CLIENT-SIDE"),
+                        ]),
+                        h1([cls("page-title")], [text("Try Sidra in your browser")]),
+                        p([cls("page-lead")], [
+                            text("Curated examples are precompiled by the pure-Sidra SSG on every deploy and execute 100% client-side with LLVM 20 IR inspection and 60fps Canvas2D output."),
+                        ]),
+                    ]),
+                    div([cls("page-meta")], [
+                        div([], [text("Zero backend · ES Module JS")]),
+                        div([], [a([href("../docs/getting-started.html")], [text("Install local toolchain →")])]),
                     ]),
                 ]),
 
-                div([cls("pg-workbench")], [
-                    div([cls("pg-pane pg-editor-pane")], [
-                        div([cls("pane-head")], [
-                            span([cls("pane-title")], [text("playground.sdr")]),
-                            span([id("example-summary"), cls("pane-note")], [text("Loading…")]),
-                        ]),
-                        div([cls("editor-wrap")], [
-                            div([id("editor-gutter"), cls("editor-gutter"), ariaAttr("hidden", "true")], [text("1")]),
-                            div([cls("editor-stage")], [
-                                pre([id("editor-highlight"), cls("editor-highlight"), ariaAttr("hidden", "true")], []),
-                                elem("textarea", [
-                                    id("code-editor"),
-                                    cls("editor-input"),
-                                    attr("spellcheck", "false"),
-                                    attr("autocapitalize", "off"),
-                                    attr("autocomplete", "off"),
-                                    attr("autocorrect", "off"),
-                                    ariaLabel("Sidra source code editor"),
-                                ], []),
+                section([cls("pg-section"), ariaLabel("Live Sidra Playground")], [
+                    div([cls("pg-shell")], [
+                        div([cls("pg-bar")], [
+                            div([id("example-tabs"), cls("pg-examples"), role("tablist"), ariaLabel("Playground examples")], []),
+                            div([cls("pg-actions")], [
+                                button([id("btn-check"), cls("pg-btn pg-btn-quiet"), typeAttr("button"), titleAttr("Fast frontend typecheck")], [text("Check")]),
+                                button([id("btn-run"), cls("pg-btn pg-btn-run"), typeAttr("button"), titleAttr("Compile and run in browser")], [text("▶ Run")]),
+                                button([id("btn-share"), cls("pg-btn pg-btn-quiet"), typeAttr("button"), titleAttr("Copy shareable URL")], [text("Share")]),
+                                button([id("btn-reset"), cls("pg-btn pg-btn-quiet"), typeAttr("button"), titleAttr("Reset example code")], [text("Reset")]),
                             ]),
                         ]),
-                        div([cls("pane-foot")], [
-                            span([id("cursor-pos")], [text("Ln 1, Col 1")]),
-                            span([], [text("Cmd/Ctrl+Enter Run · Shift+Enter Check")]),
-                        ]),
-                    ]),
 
-                    div([cls("pg-pane pg-output-pane")], [
-                        div([cls("pane-head")], [
-                            div([cls("output-tabs"), role("tablist"), ariaLabel("Output view")], [
-                                button([cls("out-tab active"), attr("data-tab", "console"), typeAttr("button"), role("tab"), ariaAttr("selected", "true")], [text("Output")]),
-                                button([cls("out-tab"), attr("data-tab", "canvas"), typeAttr("button"), role("tab"), ariaAttr("selected", "false")], [text("Canvas")]),
-                                button([cls("out-tab"), attr("data-tab", "ir"), typeAttr("button"), role("tab"), ariaAttr("selected", "false")], [text("LLVM IR")]),
+                        div([cls("pg-workbench")], [
+                            div([cls("pg-pane pg-editor-pane")], [
+                                div([cls("pane-head")], [
+                                    span([cls("pane-title")], [text("playground.sdr")]),
+                                    span([id("example-summary"), cls("pane-note")], [text("Loading…")]),
+                                ]),
+                                div([cls("editor-wrap")], [
+                                    div([id("editor-gutter"), cls("editor-gutter"), ariaAttr("hidden", "true")], [text("1")]),
+                                    div([cls("editor-stage")], [
+                                        pre([id("editor-highlight"), cls("editor-highlight"), ariaAttr("hidden", "true")], []),
+                                        elem("textarea", [
+                                            id("code-editor"),
+                                            cls("editor-input"),
+                                            attr("spellcheck", "false"),
+                                            attr("autocapitalize", "off"),
+                                            attr("autocomplete", "off"),
+                                            attr("autocorrect", "off"),
+                                            ariaLabel("Sidra source code editor"),
+                                        ], []),
+                                    ]),
+                                ]),
+                                div([cls("pane-foot")], [
+                                    span([id("cursor-pos")], [text("Ln 1, Col 1")]),
+                                    span([], [text("Cmd/Ctrl+Enter Run · Shift+Enter Check")]),
+                                ]),
                             ]),
-                            span([id("run-badge"), cls("status-text status-idle")], [text("Ready")]),
-                        ]),
 
-                        div([id("panel-console"), cls("out-panel active")], [
-                            pre([id("console-output"), cls("console-pre")], [text("Click \"Run\" to execute in your browser (100% client-side).")]),
-                        ]),
+                            div([cls("pg-pane pg-output-pane")], [
+                                div([cls("pane-head")], [
+                                    div([cls("output-tabs"), role("tablist"), ariaLabel("Output view")], [
+                                        button([cls("out-tab active"), attr("data-tab", "console"), typeAttr("button"), role("tab"), ariaAttr("selected", "true")], [text("Output")]),
+                                        button([cls("out-tab"), attr("data-tab", "canvas"), typeAttr("button"), role("tab"), ariaAttr("selected", "false")], [text("Canvas")]),
+                                        button([cls("out-tab"), attr("data-tab", "ir"), typeAttr("button"), role("tab"), ariaAttr("selected", "false")], [text("LLVM IR")]),
+                                    ]),
+                                    span([id("run-badge"), cls("status-text status-idle")], [text("Ready")]),
+                                ]),
 
-                        div([id("panel-canvas"), cls("out-panel")], [
-                            div([cls("canvas-stage")], [
-                                elem("canvas", [id("pg-canvas"), attr("width", "560"), attr("height", "400")], []),
-                                div([cls("canvas-controls")], [
-                                    span([id("canvas-fps")], [text("60 fps · Canvas2D")]),
-                                    button([id("canvas-toggle"), cls("pg-btn pg-btn-quiet pg-btn-xs"), typeAttr("button")], [text("Pause")]),
+                                div([id("panel-console"), cls("out-panel active")], [
+                                    pre([id("console-output"), cls("console-pre")], [text("Click \"Run\" to execute in your browser (100% client-side).")]),
+                                ]),
+
+                                div([id("panel-canvas"), cls("out-panel")], [
+                                    div([cls("canvas-stage")], [
+                                        elem("canvas", [id("pg-canvas"), attr("width", "560"), attr("height", "400")], []),
+                                        div([cls("canvas-controls")], [
+                                            span([id("canvas-fps")], [text("60 fps · Canvas2D")]),
+                                            button([id("canvas-toggle"), cls("pg-btn pg-btn-quiet pg-btn-xs"), typeAttr("button")], [text("Pause")]),
+                                        ]),
+                                    ]),
+                                ]),
+
+                                div([id("panel-ir"), cls("out-panel")], [
+                                    pre([id("ir-output"), cls("console-pre ir-pre")], [text("Select this tab to inspect LLVM 20 IR (.ll).")]),
+                                ]),
+
+                                div([cls("pane-foot telemetry-foot")], [
+                                    span([], [text("client-side js")]),
+                                    span([], [text("Compile "), strong([id("tel-compile")], [text("—")])]),
+                                    span([], [text("Size "), strong([id("tel-size")], [text("—")])]),
+                                    span([], [text("Run "), strong([id("tel-run")], [text("—")])]),
                                 ]),
                             ]),
                         ]),
-
-                        div([id("panel-ir"), cls("out-panel")], [
-                            pre([id("ir-output"), cls("console-pre ir-pre")], [text("Select this tab to inspect LLVM 20 IR (.ll).")]),
-                        ]),
-
-                        div([cls("pane-foot telemetry-foot")], [
-                            span([], [text("client-side js")]),
-                            span([], [text("Compile "), strong([id("tel-compile")], [text("—")])]),
-                            span([], [text("Size "), strong([id("tel-size")], [text("—")])]),
-                            span([], [text("Run "), strong([id("tel-run")], [text("—")])]),
-                        ]),
                     ]),
                 ]),
             ]),
         ]),
-    ], [moduleScript("../playground/app.js")])
+    ], [moduleScript("../playground/app.js?v=" + styleTag())])
 }

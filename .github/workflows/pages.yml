@@ -5,6 +5,12 @@ on:
     branches: ["main"]
   workflow_dispatch:
   workflow_call:
+    inputs:
+      ref:
+        description: "Optional git ref/SHA of sidra-lang.github.io to build (defaults to triggering SHA)"
+        required: false
+        default: ""
+        type: string
 
 permissions:
   contents: read
@@ -25,6 +31,8 @@ jobs:
     steps:
       - name: Checkout sidra-lang.github.io
         uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
 
       - name: Checkout sidra.sdr main (compiler, docs & brand assets)
         uses: actions/checkout@v4
@@ -71,9 +79,9 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.sidra/cache/p
-          key: sidra-site-pkgs-v1-${{ hashFiles('sidra.lock', 'web/sidra.lock') }}
+          key: sidra-site-pkgs-v2-${{ hashFiles('sidra.lock', 'web/sidra.lock', 'perfview/sidra.lock') }}
           restore-keys: |
-            sidra-site-pkgs-v1-
+            sidra-site-pkgs-v2-
 
       - name: Add Sidra toolchain to PATH
         run: echo "$HOME/.sidra/bin" >> "$GITHUB_PATH"
@@ -82,6 +90,7 @@ jobs:
         run: |
           sidra fetch && sidra check
           (cd web && sidra fetch && sidra check)
+          (cd perfview && sidra fetch && sidra check)
           sidra run --release -- \
             --site-root . \
             --repo-root .sidra-src \
@@ -98,8 +107,11 @@ jobs:
           test -s _site/api/index.html
           test -s _site/playground/index.html
           test -s _site/perf/index.html
+          test -s _site/perf/data/ci-history.json
           test -s _site/assets/style.css
           test -s _site/assets/sidra-web.mjs
+          test -s _site/assets/sidra-perf.mjs
+          test -s _site/assets/dom_host.mjs
           test -s _site/assets/boot.mjs
           test -s _site/prebuilt/examples.json
           test -s _site/prebuilt/sidra-compiler.mjs

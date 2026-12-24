@@ -1,0 +1,117 @@
+// Browser entry for `/perf/` (`sidra build --target js` -> `assets/sidra-perf.mjs`).
+//
+// Reads the compact dataset embedded by the SSG, then mounts pure-Sidra MVU islands
+// (`html.vdom`) over the server-rendered sections. All state, layout math, SVG paths,
+// hover/tooltip logic and filtering run in Sidra; `html.sdr`'s generic `dom_host.mjs`
+// is the only JavaScript involved.
+
+use html.{Node, Attr, onClick, onMouseEnter, onMouseLeave, onInput}
+use html.dom.{byId, getText}
+use html.vdom.{AppHandle, mountIslandById, dispatch}
+use model.{Track, decodeTracks}
+use state.{
+    PerfState, Ev, SetTrack, SetRange, SetRunner, ToggleSeries, Hover, Unhover, QueryInput, ToggleShowAll,
+    initialState, toggleHidden
+}
+use view.{
+    trackOf, visibleEntries, chartSpecs, renderControls, renderKpis, renderRunnerNote,
+    renderChartSlot, renderLog, renderMethod
+}
+
+data Msg { Render }
+
+def gTracks: Cell (List Track) = cell Nil
+def gState: Cell PerfState = cell initialState()
+def gIslands: Cell (List (String, AppHandle Int Msg)) = cell Nil
+
+def refresh(scope: String): Void = {
+    for (k, h) in @gIslands {
+        if (scope == "*" || k == scope) dispatch(h, Render)
+    }
+}
+
+def chartOfKey(key: String): String = {
+    let n = strLen(key);
+    let i = cell 0;
+    while (@i < n && strByteAt(key, @i) != 58) i <- @i + 1;
+    strSlice(key, 0, @i)
+}
+
+def reset(st: PerfState): PerfState = PerfState { ..st, hoverChart: "", hoverIdx: -1 }
+
+def apply(ev: Ev): Void = {
+    let st = @gState;
+    match ev {
+        SetTrack(k) -> if (k != st.track) {
+            gState <- PerfState { ..reset(st), track: k, runner: "", showAll: false };
+            refresh("*")
+        },
+        SetRange(r) -> if (r != st.range) {
+            gState <- PerfState { ..reset(st), range: r };
+            refresh("*")
+        },
+        SetRunner(r) -> if (r != st.runner) {
+            gState <- PerfState { ..reset(st), runner: r };
+            refresh("*")
+        },
+        ToggleSeries(key) -> {
+            gState <- toggleHidden(reset(st), key);
+            refresh("c:" + chartOfKey(key))
+        },
+        Hover(c, i) -> if (c != st.hoverChart || i != st.hoverIdx) {
+            let prev = st.hoverChart;
+            gState <- PerfState { ..st, hoverChart: c, hoverIdx: i };
+            if (strLen(prev) > 0 && prev != c) refresh("c:" + prev);
+            refresh("c:" + c)
+        },
+        Unhover(c) -> if (st.hoverChart == c) {
+            gState <- reset(st);
+            refresh("c:" + c)
+        },
+        QueryInput -> (),
+        ToggleShowAll -> {
+            gState <- PerfState { ..st, showAll: !st.showAll };
+            refresh("log")
+        },
+    }
+}
+
+def bind(ev: Ev): Attr = match ev {
+    Hover(_, _) -> onMouseEnter(() -> apply(ev)),
+    Unhover(_) -> onMouseLeave(() -> apply(ev)),
+    QueryInput -> onInput((v: String) -> {
+        gState <- PerfState { ..@gState, query: v };
+        refresh("log")
+    }),
+    _ -> onClick(() -> apply(ev)),
+}
+
+def mountIsland(key: String, elemId: String, view: PerfState -> Node): Void =
+    match mountIslandById(elemId, 0, (s: Int, _m: Msg) -> s + 1, (_s: Int, _d: Msg -> Void) -> view(@gState)) {
+        Some(h) -> gIslands <- Cons((key, h), @gIslands),
+        None -> (),
+    }
+
+def main(): Void = {
+    match byId("perf-data") {
+        Some(node) -> gTracks <- decodeTracks(getText(node)),
+        None -> (),
+    };
+    mountIsland("controls", "perf-controls", (st: PerfState) -> renderControls(@gTracks, st, bind));
+    mountIsland("kpis", "perf-kpis", (st: PerfState) -> {
+        let t = trackOf(@gTracks, st.track);
+        renderKpis(t, visibleEntries(t, st))
+    });
+    mountIsland("note", "perf-note", (st: PerfState) -> renderRunnerNote(trackOf(@gTracks, st.track)));
+    for spec in chartSpecs() {
+        mountIsland("c:" + spec.id, "slot-" + spec.id, (st: PerfState) -> {
+            let t = trackOf(@gTracks, st.track);
+            renderChartSlot(spec, t, visibleEntries(t, st), st, bind, true)
+        })
+    };
+    mountIsland("log", "perf-log", (st: PerfState) -> {
+        let t = trackOf(@gTracks, st.track);
+        renderLog(t, visibleEntries(t, st), st, bind)
+    });
+    mountIsland("method", "perf-method", (st: PerfState) -> renderMethod(trackOf(@gTracks, st.track)))
+}

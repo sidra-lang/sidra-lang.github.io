@@ -1,0 +1,336 @@
+// Perf data model shared by the native SSG and the browser islands.
+//
+// * `trackFromValue` reads the canonical `perf/data/*.json` schema (v2) written by
+//   `scripts/ci_record_perf.py` (the SSG parses JSON with `json.sdr`).
+// * `encodeTracks` / `decodeTracks` is a compact tab-separated transport embedded
+//   into `/perf/` so the client bundle needs no JSON parser.
+
+use std.bytes.{Bytes, bytesNew, bytesPushByte, bytesPushStr, bytesToString}
+use std.codec.{Value, VNull, VBool, VInt, VFloat, VStr, VArr, VObj}
+use std.list.{listRev, listLen}
+use std.str.{floatToStr, parseFloat, strSplitChar, strJoin, strStartsWith}
+
+pub data Entry {
+    sha: String,
+    shortSha: String,
+    date: String,
+    subject: String,
+    label: String,
+    tag: String,
+    trigger: String,
+    runUrl: String,
+    cpu: String,
+    calib: Option Float,
+    wall: Option Float,
+    lps: Option Float,
+    rss: Option Float,
+    foot: Option Float,
+    bin: Option Float,
+    ir: Option Float,
+    rt: Option Float,
+    gcShort: Option Float,
+    gcGraph: Option Float,
+    gcPar: Option Float,
+    parsec: Option Float,
+    srcLoc: Option Float,
+    testLoc: Option Float,
+    stdLoc: Option Float,
+    rtLoc: Option Float,
+    formalLoc: Option Float,
+}
+
+pub data Track {
+    key: String,
+    title: String,
+    runner: String,
+    updated: String,
+    note: String,
+    entries: MutArray Entry,
+}
+
+pub data Metric {
+    Wall, Lps, Rss, Foot, Bin, Ir, Rt,
+    GcShort, GcGraph, GcPar, Parsec,
+    SrcLoc, TestLoc, StdLoc, RtLoc, FormalLoc,
+}
+
+pub def metric(e: Entry, m: Metric): Option Float = match m {
+    Wall -> e.wall,
+    Lps -> e.lps,
+    Rss -> e.rss,
+    Foot -> e.foot,
+    Bin -> e.bin,
+    Ir -> e.ir,
+    Rt -> e.rt,
+    GcShort -> e.gcShort,
+    GcGraph -> e.gcGraph,
+    GcPar -> e.gcPar,
+    Parsec -> e.parsec,
+    SrcLoc -> e.srcLoc,
+    TestLoc -> e.testLoc,
+    StdLoc -> e.stdLoc,
+    RtLoc -> e.rtLoc,
+    FormalLoc -> e.formalLoc,
+}
+
+pub def emptyEntry(): Entry = Entry {
+    sha: "", shortSha: "", date: "", subject: "", label: "", tag: "",
+    trigger: "", runUrl: "", cpu: "",
+    calib: None, wall: None, lps: None, rss: None, foot: None,
+    bin: None, ir: None, rt: None,
+    gcShort: None, gcGraph: None, gcPar: None, parsec: None,
+    srcLoc: None, testLoc: None, stdLoc: None, rtLoc: None, formalLoc: None,
+}
+
+pub def emptyTrack(key: String): Track = Track {
+    key, title: "", runner: "", updated: "", note: "", entries: arrayNew(0, emptyEntry()),
+}
+
+pub def listToArray(xs: List Entry): MutArray Entry = {
+    let arr = arrayNew(listLen(xs), emptyEntry());
+    let i = cell 0;
+    for x in xs {
+        arraySet(arr, @i, x);
+        i <- @i + 1
+    };
+    arr
+}
+
+// ---------------------------------------------------------------------------
+// Runner identity
+// ---------------------------------------------------------------------------
+
+/// "AMD EPYC 9V45 96-Core Processor" -> "EPYC 9V45", "Intel Xeon 6975P-C" -> "Xeon 6975P-C".
+pub def cpuLabel(cpu: String): String = {
+    let keptRev: Cell (List String) = cell Nil;
+    let count = cell 0;
+    for tok in strSplitChar(cpu, ' ') {
+        let skip = tok == "" || tok == "AMD" || tok == "Intel" || tok == "(R)" || tok == "Processor"
+            || tok == "CPU" || tok == "@" || strStartsWith(tok, "(");
+        let coreTok = strLen(tok) > 5 && strSlice(tok, strLen(tok) - 5, strLen(tok)) == "-Core";
+        if (!skip && !coreTok && @count < 2) {
+            keptRev <- Cons(tok, @keptRev);
+            count <- @count + 1
+        }
+    };
+    strJoin(listRev(@keptRev), " ")
+}
+
+/// Two runs are directly comparable when they share a CI job (same machine) or the same CPU model.
+pub def comparable(a: Entry, b: Entry): Bool =
+    (strLen(a.runUrl) > 0 && a.runUrl == b.runUrl) || (strLen(a.cpu) > 0 && a.cpu == b.cpu)
+
+// ---------------------------------------------------------------------------
+// Canonical JSON schema (v2) -> model
+// ---------------------------------------------------------------------------
+
+def field(fs: List (String, Value), key: String): Value = {
+    let out = cell VNull;
+    for (k, v) in fs {
+        if (k == key) {
+            out <- v;
+            break
+        }
+    };
+    @out
+}
+
+def strOf(v: Value): String = match v {
+    VStr(s) -> s,
+    _ -> "",
+}
+
+def numOf(v: Value): Option Float = match v {
+    VFloat(f) -> Some(f),
+    VInt(i) -> Some(intToFloat(i)),
+    _ -> None,
+}
+
+def entryFromFields(fs: List (String, Value)): Entry = {
+    let gcFs = match field(fs, "gc") { VObj(g) -> g, _ -> Nil };
+    let sha = strOf(field(fs, "sha"));
+    let short0 = strOf(field(fs, "short_sha"));
+    Entry {
+        sha,
+        shortSha: if (strLen(short0) > 0) short0 else if (strLen(sha) >= 7) strSlice(sha, 0, 7) else sha,
+        date: strOf(field(fs, "date")),
+        subject: strOf(field(fs, "subject")),
+        label: strOf(field(fs, "label")),
+        tag: strOf(field(fs, "tag")),
+        trigger: strOf(field(fs, "trigger")),
+        runUrl: strOf(field(fs, "run_url")),
+        cpu: strOf(field(fs, "cpu_model")),
+        calib: numOf(field(fs, "bench_calib_ms")),
+        wall: numOf(field(fs, "wall_s")),
+        lps: numOf(field(fs, "loc_per_sec")),
+        rss: numOf(field(fs, "peak_rss_mib")),
+        foot: numOf(field(fs, "peak_footprint_mib")),
+        bin: numOf(field(fs, "binary_mib")),
+        ir: match numOf(field(fs, "ir_mib")) { Some(v) if (v > 0.0) -> Some(v), _ -> None },
+        rt: numOf(field(fs, "runtime_kib")),
+        gcShort: numOf(field(gcFs, "short_lived_alloc_ms")),
+        gcGraph: numOf(field(gcFs, "large_graph_traverse_ms")),
+        gcPar: numOf(field(gcFs, "multicore_par_ms")),
+        parsec: numOf(field(fs, "parsec_check_ms")),
+        srcLoc: numOf(field(fs, "src_loc")),
+        testLoc: numOf(field(fs, "test_loc")),
+        stdLoc: numOf(field(fs, "stdlib_loc")),
+        rtLoc: numOf(field(fs, "runtime_loc")),
+        formalLoc: numOf(field(fs, "formal_loc")),
+    }
+}
+
+pub def trackFromValue(key: String, v: Value): Track = match v {
+    VObj(fs) -> {
+        let rev: Cell (List Entry) = cell Nil;
+        match field(fs, "entries") {
+            VArr(items) -> for it in items {
+                match it {
+                    VObj(efs) -> rev <- Cons(entryFromFields(efs), @rev),
+                    _ -> (),
+                }
+            },
+            _ -> (),
+        };
+        Track {
+            key,
+            title: strOf(field(fs, "title")),
+            runner: strOf(field(fs, "runner")),
+            updated: strOf(field(fs, "updated_at")),
+            note: strOf(field(fs, "origin_note")),
+            entries: listToArray(listRev(@rev)),
+        }
+    },
+    _ -> emptyTrack(key),
+}
+
+// ---------------------------------------------------------------------------
+// Compact tab-separated transport
+// ---------------------------------------------------------------------------
+
+def clean(s: String): String = {
+    let b = bytesNew();
+    let n = strLen(s);
+    let i = cell 0;
+    while (@i < n) {
+        let c = strByteAt(s, @i);
+        bytesPushByte(b, if (c == 9 || c == 10 || c == 13) 32 else c);
+        i <- @i + 1
+    };
+    bytesToString(b)
+}
+
+def optStr(o: Option Float): String = match o {
+    Some(v) -> floatToStr(v),
+    None -> "",
+}
+
+def optParse(s: String): Option Float =
+    if (strLen(s) == 0) None
+    else match parseFloat(s) {
+        Ok(v) -> Some(v),
+        Err(_) -> None,
+    }
+
+def pushRow(b: Bytes, cols: List String): Void = {
+    let first = cell true;
+    for c in cols {
+        if (!@first) bytesPushByte(b, 9);
+        bytesPushStr(b, clean(c));
+        first <- false
+    };
+    bytesPushByte(b, 10)
+}
+
+pub def encodeTracks(tracks: List Track): String = {
+    let b = bytesNew();
+    for t in tracks {
+        pushRow(b, ["#track", t.key, t.title, t.runner, t.updated, t.note]);
+        let n = arrayLen(t.entries);
+        let i = cell 0;
+        while (@i < n) {
+            let e = arrayGet(t.entries, @i);
+            pushRow(b, [
+                e.sha, e.shortSha, e.date, e.subject, e.label, e.tag, e.trigger, e.runUrl, e.cpu,
+                optStr(e.calib), optStr(e.wall), optStr(e.lps), optStr(e.rss), optStr(e.foot),
+                optStr(e.bin), optStr(e.ir), optStr(e.rt),
+                optStr(e.gcShort), optStr(e.gcGraph), optStr(e.gcPar), optStr(e.parsec),
+                optStr(e.srcLoc), optStr(e.testLoc), optStr(e.stdLoc), optStr(e.rtLoc), optStr(e.formalLoc),
+            ]);
+            i <- @i + 1
+        }
+    };
+    bytesToString(b)
+}
+
+def colsToArray(cols: List String): MutArray String = {
+    let arr = arrayNew(32, "");
+    let i = cell 0;
+    for c in cols {
+        if (@i < 32) arraySet(arr, @i, c);
+        i <- @i + 1
+    };
+    arr
+}
+
+def entryFromCols(c: MutArray String): Entry = Entry {
+    sha: arrayGet(c, 0),
+    shortSha: arrayGet(c, 1),
+    date: arrayGet(c, 2),
+    subject: arrayGet(c, 3),
+    label: arrayGet(c, 4),
+    tag: arrayGet(c, 5),
+    trigger: arrayGet(c, 6),
+    runUrl: arrayGet(c, 7),
+    cpu: arrayGet(c, 8),
+    calib: optParse(arrayGet(c, 9)),
+    wall: optParse(arrayGet(c, 10)),
+    lps: optParse(arrayGet(c, 11)),
+    rss: optParse(arrayGet(c, 12)),
+    foot: optParse(arrayGet(c, 13)),
+    bin: optParse(arrayGet(c, 14)),
+    ir: optParse(arrayGet(c, 15)),
+    rt: optParse(arrayGet(c, 16)),
+    gcShort: optParse(arrayGet(c, 17)),
+    gcGraph: optParse(arrayGet(c, 18)),
+    gcPar: optParse(arrayGet(c, 19)),
+    parsec: optParse(arrayGet(c, 20)),
+    srcLoc: optParse(arrayGet(c, 21)),
+    testLoc: optParse(arrayGet(c, 22)),
+    stdLoc: optParse(arrayGet(c, 23)),
+    rtLoc: optParse(arrayGet(c, 24)),
+    formalLoc: optParse(arrayGet(c, 25)),
+}
+
+pub def decodeTracks(text: String): List Track = {
+    let tracksRev: Cell (List Track) = cell Nil;
+    let cur: Cell (Option Track) = cell None;
+    let rowsRev: Cell (List Entry) = cell Nil;
+    let flush = () -> match @cur {
+        Some(t) -> {
+            tracksRev <- Cons(Track { ..t, entries: listToArray(listRev(@rowsRev)) }, @tracksRev);
+            rowsRev <- Nil
+        },
+        None -> (),
+    };
+    for line in strSplitChar(text, '\n') {
+        if (strLen(line) > 0) {
+            let c = colsToArray(strSplitChar(line, '\t'));
+            if (arrayGet(c, 0) == "#track") {
+                flush();
+                cur <- Some(Track {
+                    key: arrayGet(c, 1),
+                    title: arrayGet(c, 2),
+                    runner: arrayGet(c, 3),
+                    updated: arrayGet(c, 4),
+                    note: arrayGet(c, 5),
+                    entries: arrayNew(0, emptyEntry()),
+                })
+            } else {
+                rowsRev <- Cons(entryFromCols(c), @rowsRev)
+            }
+        }
+    };
+    flush();
+    listRev(@tracksRev)
+}

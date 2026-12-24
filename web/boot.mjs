@@ -142,7 +142,7 @@ document.addEventListener("keydown", (e) => {
 
 // 3. One-click code copy buttons
 document.addEventListener("click", (e) => {
-  const btn = e.target && e.target.closest ? e.target.closest(".copy-btn") : null;
+  const btn = e.target && e.target.closest ? e.target.closest(".copy-btn, [data-copy]") : null;
   if (!btn) return;
   const payload = btn.getAttribute("data-copy") || "";
   const done = () => {

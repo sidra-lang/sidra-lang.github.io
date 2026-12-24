@@ -1,0 +1,29 @@
+// Direct-style effects, statically verified contracts, native speed.
+use std.str.intToStr
+
+effect Log {
+    def log(msg: String): Void
+}
+
+verified def clamp(x: Int, lo: Int, hi: Int): Int
+    requires lo <= hi
+    ensures r -> r >= lo && r <= hi
+= if (x < lo) lo else if (x > hi) hi else x
+
+def brew(doses: List Int): Int / {Log} = {
+    let total = cell 0;
+    for d in doses {
+        let g = clamp(d, 14, 20);
+        Log.log(intToStr(d) + "g -> " + intToStr(g) + "g");
+        total <- @total + g
+    };
+    @total
+}
+
+def main(): Void = {
+    let total = match brew([12, 16, 24]) {
+        v -> v,
+        effect Log.log(msg) -> { printLn(msg); resume(()) },
+    };
+    printLn("total " + intToStr(total) + "g")
+}

@@ -1,0 +1,49 @@
+// UI state & events for the perf dashboard (shared by SSG markup and browser islands).
+
+use std.list.listAny
+
+pub data PerfState {
+    track: String,
+    range: Int,
+    runner: String,
+    hidden: List String,
+    hoverChart: String,
+    hoverIdx: Int,
+    query: String,
+    showAll: Bool,
+}
+
+/// UI intents. The SSG binds them to nothing; the browser binds them to DOM listeners.
+pub data Ev {
+    SetTrack(String),
+    SetRange(Int),
+    SetRunner(String),
+    ToggleSeries(String),
+    Hover(String, Int),
+    Unhover(String),
+    QueryInput,
+    ToggleShowAll,
+}
+
+pub def initialState(): PerfState = PerfState {
+    track: "ci",
+    range: 0,
+    runner: "",
+    hidden: Nil,
+    hoverChart: "",
+    hoverIdx: -1,
+    query: "",
+    showAll: false,
+}
+
+pub def isHidden(st: PerfState, key: String): Bool = listAny(st.hidden, (k: String) -> k == key)
+
+pub def toggleHidden(st: PerfState, key: String): PerfState = {
+    let keptRev: Cell (List String) = cell Nil;
+    let found = cell false;
+    for k in st.hidden {
+        if (k == key) found <- true
+        else keptRev <- Cons(k, @keptRev)
+    };
+    PerfState { ..st, hidden: if (@found) @keptRev else Cons(key, st.hidden) }
+}

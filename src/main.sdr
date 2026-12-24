@@ -1,9 +1,10 @@
 // Pure Sidra Static Website & Unified Documentation Generator (`sidra_site`).
 // Composed strictly from official `sidra-lang` packages:
-//   - `html.sdr` (HTML5 combinators & O(N) XSS-safe renderer)
+//   - `html.sdr` (HTML5 combinators, VDOM islands & O(N) XSS-safe renderer)
 //   - `markdown.sdr` (CommonMark + GFM parser & AST)
 //   - `json.sdr` (RFC 8259 JSON parser & serializer)
 //   - `cli.sdr` (declarative CLI parsing & help)
+//   - `perfview` (shared native + `--target js` performance dashboard & SVG charts)
 
 use std.codec.{Value, VStr, VBool, VInt, VArr, VObj}
 use std.list.{listRev, listLen, listMap, listAppend}
@@ -18,16 +19,18 @@ use cli.{
     stringOpt, optShort, optDefault, optHelp,
     flag, flagHelp, runOrExit, getString, getFlag
 }
-use json.{stringify as stringifyJson}
+use json.{parse as parseJson, stringify as stringifyJson}
 use html.{cls, text, p, fragment}
 use md_render.renderMarkdown
-use theme.{PageChrome, guideSpecs, renderDocLayout, renderNotFoundPage, generateCss}
+use theme.{PageChrome, guideSpecs, initStyle, renderDocLayout, renderNotFoundPage}
 use api.{
     SearchRecord, loadStdlibApi, buildApiNav, buildTypeLinkMap,
     collectApiSearchRecords, renderApiModulePage, renderApiIndexPage
 }
 use home.{ExampleSummary, renderHomePage}
+use perf.renderPerfPage
 use playground.renderPlaygroundPage
+use perfview.model.{Track, emptyTrack, trackFromValue}
 
 data CliOpts {
     siteRoot: String,
@@ -50,6 +53,14 @@ data ExampleSpec {
 }
 
 def exampleSpecs(): List ExampleSpec = [
+    ExampleSpec {
+        id: "overview",
+        file: "00_overview.sdr",
+        title: "Overview",
+        mode: "console",
+        summary: "Direct-style algebraic effects (Log) paired with a Z3-verified clamp contract.",
+        exports: [],
+    },
     ExampleSpec {
         id: "adt-concepts",
         file: "01_adt_concepts.sdr",
@@ -120,13 +131,13 @@ def normalizeBasePath(raw: String): String = {
 def parseCliOpts(): CliOpts = {
     let defaultSite = if (fileExists("examples/01_adt_concepts.sdr")) "." else "..";
     let defaultRepo = if (fileExists(".sidra-src/docs/SPEC.md")) ".sidra-src" else if (fileExists("docs/SPEC.md")) "." else "..";
-    let s0 = withAbout(withVersion(app("sidra_site"), "0.2.0"), "Pure Sidra official website & unified documentation generator");
+    let s0 = withAbout(withVersion(app("sidra_site"), "0.3.0"), "Pure Sidra official website & unified documentation generator");
     let s1 = withOpt(s0, optHelp(optDefault(stringOpt("site-root"), defaultSite), "Path to sidra-lang.github.io repository root"));
     let s2 = withOpt(s1, optHelp(optDefault(stringOpt("repo-root"), defaultRepo), "Path to sidra.sdr repository root (for Markdown docs & brand SVGs)"));
     let s3 = withOpt(s2, optHelp(optDefault(optShort(stringOpt("out"), "o"), "_site"), "Output directory for static site"));
     let s4 = withOpt(s3, optHelp(optDefault(stringOpt("sidra"), "sidra"), "Path to sidra compiler binary"));
     let s5 = withOpt(s4, optHelp(optDefault(stringOpt("base-path"), "/"), "Deployment base path for 404.html (e.g. / or /sidra.sdr/)"));
-    let s6 = withFlag(s5, flagHelp(flag("skip-web-js"), "Skip building web/ --target js bundle"));
+    let s6 = withFlag(s5, flagHelp(flag("skip-web-js"), "Skip building web/ and perfview/ --target js bundles"));
     let s7 = withFlag(s6, flagHelp(flag("skip-examples"), "Skip compiling playground examples/*.sdr"));
     let spec = withFlag(s7, flagHelp(flag("verify-links"), "Verify every generated relative link, #anchor, duplicate id, and search index target"));
     let m = runOrExit(spec);
@@ -175,6 +186,29 @@ def buildWebJsBundle(sidraBin: String, siteRoot: String, assetsDir: String): Res
         Signaled(sig) -> Err("sidra build --target js (web/) killed by signal " + intToStr(sig)),
     }
 }
+
+def buildPerfJsBundle(sidraBin: String, siteRoot: String, assetsDir: String): Result Void String = {
+    let pvDir = pathJoin(siteRoot, "perfview");
+    let res = run(cmdCwd(command(sidraBin, ["build", "--target", "js"]), pvDir))?;
+    match res.status {
+        Exited(0) -> {
+            copyBinaryFile(pathJoin(pvDir, "build/perfview.mjs"), pathJoin(assetsDir, "sidra-perf.mjs"))?;
+            copyBinaryFile(pathJoin(pvDir, "build/dom_host.mjs"), pathJoin(assetsDir, "dom_host.mjs"))
+        },
+        Exited(code) -> Err("sidra build --target js (perfview/) failed (exit " + intToStr(code) + "): " + res.stderr + res.stdout),
+        Signaled(sig) -> Err("sidra build --target js (perfview/) killed by signal " + intToStr(sig)),
+    }
+}
+
+def loadPerfTrack(key: String, jsonPath: String): Result Track String =
+    if (!fileExists(jsonPath)) Ok(emptyTrack(key))
+    else {
+        let raw = readFile(jsonPath)?;
+        match parseJson(raw) {
+            Ok(v) -> Ok(trackFromValue(key, v)),
+            Err(e) -> Err("Failed to parse perf JSON " + jsonPath + ": " + e),
+        }
+    }
 
 def buildPlaygroundExamples(sidraBin: String, siteRoot: String, outDir: String, specs: List ExampleSpec): Result Void String = {
     let examplesDir = pathJoin(siteRoot, "examples");
@@ -377,13 +411,12 @@ def verifyGeneratedLinks(outDir: String, basePath: String, searchRecords: List S
     for relHtml in htmlFiles {
         let content = match mapGet(fileBodies, relHtml) { Some(c) -> c, None -> "" };
         let baseDir = match strSplitChar(relHtml, '/') { Cons(_, Nil) -> "", _ -> pathDirname(relHtml) };
-        let isPerfPage = strStartsWith(relHtml, "perf/");
         for rawRef in extractHtmlRefs(content) {
             if (strStartsWith(rawRef, "http://") || strStartsWith(rawRef, "https://")
                 || strStartsWith(rawRef, "mailto:") || strStartsWith(rawRef, "data:")) {
                 ()
             } else if (strStartsWith(rawRef, "/")) {
-                if ((relHtml == "404.html" || isPerfPage) && strLen(basePath) > 0 && strStartsWith(rawRef, basePath)) {
+                if (relHtml == "404.html" && strLen(basePath) > 0 && strStartsWith(rawRef, basePath)) {
                     let stripped0 = strSlice(rawRef, strLen(basePath), strLen(rawRef));
                     let (pathPart0, _) = splitHrefFragment(stripped0);
                     let pathPart = stripQuery(pathPart0);
@@ -462,44 +495,54 @@ def generateSite(opts: CliOpts): Result Void String = {
     let docsOutDir = pathJoin(opts.outDir, "docs");
     let apiOutDir = pathJoin(opts.outDir, "api");
     let pgOutDir = pathJoin(opts.outDir, "playground");
+    let perfOutDir = pathJoin(opts.outDir, "perf");
 
     mkdirAll(opts.outDir)?;
     mkdirAll(assetsDir)?;
     mkdirAll(docsOutDir)?;
     mkdirAll(apiOutDir)?;
     mkdirAll(pgOutDir)?;
+    mkdirAll(perfOutDir)?;
 
-    // 1. Copy brand SVG assets & write Bourbon Sidra stylesheet
+    // 1. Copy brand SVG assets & fingerprint unified design system stylesheet (`styles/site.css`)
     for fnm in ["hero-light.svg", "hero-dark.svg", "icon.svg", "logo.svg", "logo-dark.svg"] {
         copyBinaryFile(pathJoin(opts.repoRoot, "docs/assets/" + fnm), pathJoin(assetsDir, fnm))?
     };
-    writeFile(pathJoin(assetsDir, "style.css"), generateCss())?;
+    let cssSrc = readFile(pathJoin(opts.siteRoot, "styles/site.css"))?;
+    initStyle(cssSrc);
+    writeFile(pathJoin(assetsDir, "style.css"), cssSrc)?;
     writeFile(pathJoin(opts.outDir, ".nojekyll"), "")?;
 
-    // 2. Copy static browser assets (`styles.css`, `playground/app.js`, preserved `sidra-compiler.mjs`) & `/perf/`
+    // 2. Copy static browser assets (`playground/app.js`, prebuilt browser compiler) & perf JSON data
     let staticDir = pathJoin(opts.siteRoot, "static");
     if (isDir(staticDir)) copyDirRec(staticDir, opts.outDir)?;
-    let perfSrcDir = pathJoin(opts.siteRoot, "public/perf");
-    if (isDir(perfSrcDir)) copyDirRec(perfSrcDir, pathJoin(opts.outDir, "perf"))?;
+    let perfDataSrc = pathJoin(opts.siteRoot, "public/perf/data");
+    if (isDir(perfDataSrc)) copyDirRec(perfDataSrc, pathJoin(perfOutDir, "data"))?;
 
-    // 3. Compile pure Sidra `--target js` frontend app (`web/`)
+    // 3. Compile pure Sidra `--target js` browser bundles (`web/` and `perfview/`)
     if (!opts.skipWebJs) {
-        buildWebJsBundle(opts.sidraBin, opts.siteRoot, assetsDir)?
+        buildWebJsBundle(opts.sidraBin, opts.siteRoot, assetsDir)?;
+        buildPerfJsBundle(opts.sidraBin, opts.siteRoot, assetsDir)?
     };
 
-    // 4. Compile all 7 curated playground examples via pure Sidra SSG (zero Node build script)
+    // 4. Compile all curated playground examples via pure Sidra SSG (zero Node build script)
     let exSpecs = exampleSpecs();
     if (!opts.skipExamples) {
         buildPlaygroundExamples(opts.sidraBin, opts.siteRoot, opts.outDir, exSpecs)?
     };
 
-    // 5. Load std.* / sys.* API metadata via `sidra doc --json` (clean non-project dir)
+    // 5. Load perf history tracks (`ci-history.json` + Apple M5 archive `history.json`)
+    let ciTrack = loadPerfTrack("ci", pathJoin(perfDataSrc, "ci-history.json"))?;
+    let archiveTrack = loadPerfTrack("backfill", pathJoin(perfDataSrc, "history.json"))?;
+    let perfTracks = if (arrayLen(archiveTrack.entries) > 0) [ciTrack, archiveTrack] else [ciTrack];
+
+    // 6. Load std.* / sys.* API metadata via `sidra doc --json` (clean non-project dir)
     let apiMods = loadStdlibApi(opts.sidraBin, opts.outDir)?;
     let apiNav = buildApiNav(apiMods);
     let typeLinks = buildTypeLinkMap(apiMods);
     let guides = guideSpecs();
 
-    // 6. Render Markdown guides via `markdown.sdr` + `html.sdr`
+    // 7. Render Markdown guides via `markdown.sdr` + `html.sdr`
     let guideSearchRev: Cell (List SearchRecord) = cell Nil;
     for g in guides {
         let mdSrc = readFile(pathJoin(opts.repoRoot, g.srcPath))?;
@@ -541,7 +584,7 @@ def generateSite(opts: CliOpts): Result Void String = {
         writeFile(pathJoin(docsOutDir, g.slug + ".html"), pageHtml)?
     };
 
-    // 7. Render API index & per-module pages
+    // 8. Render API index & per-module pages
     writeFile(pathJoin(apiOutDir, "index.html"), renderApiIndexPage(apiMods, guides, apiNav))?;
     let totalApiSymbols = cell 0;
     for m in apiMods {
@@ -549,14 +592,16 @@ def generateSite(opts: CliOpts): Result Void String = {
         writeFile(pathJoin(apiOutDir, m.modKey + ".html"), renderApiModulePage(m, guides, apiNav, typeLinks))?
     };
 
-    // 8. Render Playground, Homepage, 404 & unified search-index.json
+    // 9. Render Playground, Perf, Homepage, 404 & unified search-index.json
     writeFile(pathJoin(pgOutDir, "index.html"), renderPlaygroundPage(guides, apiNav))?;
+    writeFile(pathJoin(perfOutDir, "index.html"), renderPerfPage(guides, apiNav, perfTracks))?;
+    let heroCode = readFile(pathJoin(opts.siteRoot, "examples/00_overview.sdr"))?;
     let exSummaries = listMap(exSpecs, (e: ExampleSpec) -> ExampleSummary {
         id: e.id,
         title: e.title,
         summary: e.summary,
     });
-    writeFile(pathJoin(opts.outDir, "index.html"), renderHomePage(guides, apiNav, exSummaries, @totalApiSymbols))?;
+    writeFile(pathJoin(opts.outDir, "index.html"), renderHomePage(guides, apiNav, exSummaries, @totalApiSymbols, heroCode, ciTrack))?;
     writeFile(pathJoin(opts.outDir, "404.html"), renderNotFoundPage(opts.basePath))?;
     let pageSearchRecords = [
         SearchRecord {
@@ -564,7 +609,7 @@ def generateSite(opts: CliOpts): Result Void String = {
             kind: "guide",
             scope: "Interactive",
             signature: "Interactive in-browser Sidra playground & 60fps Canvas2D examples",
-            summary: "Run all 7 verified examples client-side and inspect LLVM 20 IR.",
+            summary: "Run all curated verified examples client-side and inspect LLVM 20 IR.",
             href: "playground/index.html",
         },
         SearchRecord {
@@ -572,14 +617,14 @@ def generateSite(opts: CliOpts): Result Void String = {
             kind: "guide",
             scope: "Benchmarks",
             signature: "Continuous compiler build speed, peak RSS, artifacts, and runtime GC trends",
-            summary: "Live ubuntu-24.04 CI benchmarks and historical backfill.",
+            summary: "Live ubuntu-24.04 CI benchmarks with explicit runner CPU bands and historical archive.",
             href: "perf/index.html",
         },
     ];
     let allRecords = listAppend(listAppend(listRev(@guideSearchRev), pageSearchRecords), collectApiSearchRecords(apiMods));
     writeFile(pathJoin(opts.outDir, "search-index.json"), searchRecordsToJson(allRecords))?;
 
-    // 9. Optional built-in static link, duplicate-id & search-index integrity verifier
+    // 10. Optional built-in static link, duplicate-id & search-index integrity verifier
     let linkSummary =
         if (opts.verifyLinks) {
             let nLinks = verifyGeneratedLinks(opts.outDir, opts.basePath, allRecords)?;
@@ -591,6 +636,7 @@ def generateSite(opts: CliOpts): Result Void String = {
         + " (" + intToStr(listLen(guides)) + " guides, "
         + intToStr(listLen(apiMods)) + " API modules, "
         + intToStr(listLen(exSpecs)) + " examples, "
+        + intToStr(arrayLen(ciTrack.entries)) + " CI perf runs, "
         + intToStr(listLen(allRecords)) + " search entries"
         + linkSummary + ") in " + intToStr(monotonicMs() - t0) + " ms."
     );

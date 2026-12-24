@@ -1,0 +1,96 @@
+// Pure Sidra Performance Tracker page renderer (`/perf/`) built on `html.sdr` + `perfview`.
+// Server-renders the full initial state (controls, KPIs, vector charts, commit log, methodology)
+// and embeds a compact TSV payload hydrated by pure-Sidra MVU islands (`assets/sidra-perf.mjs`).
+
+use std.list.listRev
+use std.str.intToStr
+use html.{
+    Node, Attr, attr, cls, id, href, hidden, ariaLabel,
+    text, elem, div, header, h1, p, a, code, moduleScript
+}
+use theme.{GuideSpec, ApiNavEntry, PageChrome, renderFullWidthLayoutWithScripts, styleTag}
+use perfview.model.{Track, encodeTracks}
+use perfview.state.{Ev, initialState}
+use perfview.view.{
+    trackOf, visibleEntries, chartSpecs,
+    renderControls, renderKpis, renderRunnerNote, renderChartSlot, renderLog, renderMethod
+}
+use perfview.fmt.{dateIso}
+
+def noopBind(_ev: Ev): Attr = attr("data-ssr", "1")
+
+pub def renderPerfPage(
+    guides: List GuideSpec,
+    apiNav: List ApiNavEntry,
+    tracks: List Track
+): String = {
+    let st = initialState();
+    let t = trackOf(tracks, st.track);
+    let vis = visibleEntries(t, st);
+    let nCi = arrayLen(t.entries);
+    let lastSha = if (nCi > 0) arrayGet(t.entries, nCi - 1).shortSha else "—";
+    let tag = styleTag();
+
+    let slotsRev: Cell (List Node) = cell Nil;
+    for spec in chartSpecs() {
+        let slotCls = if (spec.wide) "chart-slot chart-slot-wide" else "chart-slot";
+        slotsRev <- Cons(
+            div([cls(slotCls), id("slot-" + spec.id)], [
+                renderChartSlot(spec, t, vis, st, noopBind, false),
+            ]),
+            @slotsRev
+        )
+    };
+
+    let ch = PageChrome {
+        pageTitle: "Performance Tracker — Sidra",
+        description: "Continuous compiler self-compile speed, peak RSS memory, artifact sizes, and runtime GC latency benchmarks for Sidra.",
+        rootPrefix: "../",
+        activeSection: "perf",
+        activePath: "perf/index.html",
+        guides,
+        apiNav,
+        toc: Nil,
+        showSidebar: false,
+    };
+
+    renderFullWidthLayoutWithScripts(ch, [
+        div([cls("perf-main")], [
+            div([cls("wrap")], [
+                header([cls("page-head")], [
+                    div([], [
+                        p([cls("eyebrow")], [
+                            elem("b", [], [text("PERF")]),
+                            text(" · CONTINUOUS BENCHMARKS"),
+                        ]),
+                        h1([cls("page-title")], [text("Performance tracker")]),
+                        p([cls("page-lead")], [
+                            text("Cold self-compile timing, memory footprint, emitted artifact sizes, and runtime latency measured on every push to "),
+                            code([], [text("sidra.sdr")]),
+                            text(" main. Tinted CPU bands separate compiler changes from CI runner hardware swaps."),
+                        ]),
+                    ]),
+                    div([cls("page-meta")], [
+                        div([cls("tnum")], [text(intToStr(nCi) + " CI commits · latest " + lastSha)]),
+                        div([], [text("Updated " + dateIso(t.updated))]),
+                        div([], [
+                            a([href("data/ci-history.json")], [text("ci-history.json")]),
+                            text(" · "),
+                            a([href("data/history.json")], [text("history.json")]),
+                        ]),
+                    ]),
+                ]),
+                div([id("perf-controls")], [renderControls(tracks, st, noopBind)]),
+                div([id("perf-kpis")], [renderKpis(t, vis)]),
+                div([id("perf-note")], [renderRunnerNote(t)]),
+                div([cls("charts"), ariaLabel("Performance charts")], listRev(@slotsRev)),
+                div([id("perf-log")], [renderLog(t, vis, st, noopBind)]),
+                div([id("perf-method")], [renderMethod(t)]),
+                div([id("perf-data"), hidden(true)], [text(encodeTracks(tracks))]),
+            ]),
+        ]),
+    ], [
+        moduleScript("../assets/dom_host.mjs?v=" + tag),
+        moduleScript("../assets/sidra-perf.mjs?v=" + tag),
+    ])
+}

@@ -1,0 +1,448 @@
+// Perf dashboard sections (controls, KPI band, charts, commit log, methodology),
+// rendered as `html.sdr` nodes by both the native SSG and the browser islands.
+
+use std.list.{listRev, listLen, listAny}
+use std.str.{intToStr, strContains}
+use html.{
+    Node, Attr, attr, cls, id, href, target, rel, styleAttr, titleAttr, ariaLabel, typeAttr,
+    placeholder, text, empty, elem, div, span, section, h2, h3, p, a, button, input, code,
+    fragment, when
+}
+use model.{Entry, Track, Metric, Wall, Lps, Rss, Foot, Bin, Ir, Rt, GcShort, GcGraph, GcPar, Parsec,
+    SrcLoc, TestLoc, StdLoc, RtLoc, FormalLoc, metric, cpuLabel, comparable, emptyTrack, listToArray}
+use state.{PerfState, Ev, SetTrack, SetRange, SetRunner, QueryInput, ToggleShowAll}
+use chart.{Unit, Secs, PerSec, MiB, KiB, Millis, Lines, Series, ChartSpec, renderChart, hasAnyData, tintOf, fmtVal}
+use fmt.{fixed, whole, signedPct, dateShort, dateLong, dateIso, cleanSubject, lower}
+
+// ---------------------------------------------------------------------------
+// Data selection
+// ---------------------------------------------------------------------------
+
+pub def trackOf(tracks: List Track, key: String): Track = {
+    let out: Cell (Option Track) = cell None;
+    for t in tracks {
+        match @out {
+            None -> if (t.key == key) out <- Some(t),
+            Some(_) -> (),
+        }
+    };
+    match @out {
+        Some(t) -> t,
+        None -> match tracks {
+            Cons(t, _) -> t,
+            Nil -> emptyTrack(key),
+        },
+    }
+}
+
+/// Distinct CPU labels in order of first appearance (stable tint slots).
+pub def runnersOf(t: Track): List String = {
+    let rev: Cell (List String) = cell Nil;
+    let n = arrayLen(t.entries);
+    let i = cell 0;
+    while (@i < n) {
+        let lbl = cpuLabel(arrayGet(t.entries, @i).cpu);
+        if (strLen(lbl) > 0 && !listAny(@rev, (r: String) -> r == lbl)) rev <- Cons(lbl, @rev);
+        i <- @i + 1
+    };
+    listRev(@rev)
+}
+
+def runnerCount(t: Track, lbl: String): Int = {
+    let n = arrayLen(t.entries);
+    let c = cell 0;
+    let i = cell 0;
+    while (@i < n) {
+        if (cpuLabel(arrayGet(t.entries, @i).cpu) == lbl) c <- @c + 1;
+        i <- @i + 1
+    };
+    @c
+}
+
+pub def visibleEntries(t: Track, st: PerfState): MutArray Entry = {
+    let n = arrayLen(t.entries);
+    let rev: Cell (List Entry) = cell Nil;
+    let i = cell 0;
+    while (@i < n) {
+        let e = arrayGet(t.entries, @i);
+        let keep = st.runner == "" || (st.runner == "-" && strLen(e.cpu) == 0) || cpuLabel(e.cpu) == st.runner;
+        if (keep) rev <- Cons(e, @rev);
+        i <- @i + 1
+    };
+    // `rev` is newest-first: take the latest `range` entries, then restore chronological order.
+    let keptRev: Cell (List Entry) = cell Nil;
+    let cnt = cell 0;
+    for e in @rev {
+        if (st.range <= 0 || @cnt < st.range) {
+            keptRev <- Cons(e, @keptRev);
+            cnt <- @cnt + 1
+        }
+    };
+    listToArray(@keptRev)
+}
+
+// ---------------------------------------------------------------------------
+// Chart catalogue
+// ---------------------------------------------------------------------------
+
+def ser(key: String, label: String, m: Metric, right: Bool, c: Int, higherBetter: Bool, u: Unit): Series =
+    Series { key, label, metric: m, right, color: c, higherBetter, neutral: false, unit: u }
+
+pub def chartSpecs(): List ChartSpec = [
+    ChartSpec {
+        id: "speed",
+        title: "Self-compile",
+        note: "Cold build of the compiler by itself · wall time (left) and throughput (right)",
+        series: [ser("wall", "Wall time", Wall, false, 1, false, Secs), ser("lps", "Throughput", Lps, true, 2, true, PerSec)],
+        wide: false,
+    },
+    ChartSpec {
+        id: "memory",
+        title: "Compiler peak memory",
+        note: "Maximum resident set size during the self-compile",
+        series: [ser("rss", "Peak RSS", Rss, false, 3, false, MiB), ser("foot", "Footprint", Foot, false, 6, false, MiB)],
+        wide: false,
+    },
+    ChartSpec {
+        id: "sizes",
+        title: "Artifact sizes",
+        note: "Emitted LLVM IR and stage-2 binary (left) · runtime archive (right)",
+        series: [ser("ir", "LLVM IR", Ir, false, 2, false, MiB), ser("bin", "Binary", Bin, false, 1, false, MiB), ser("rt", "Runtime", Rt, true, 4, false, KiB)],
+        wide: false,
+    },
+    ChartSpec {
+        id: "runtime",
+        title: "Runtime latency",
+        note: "GC microbenchmarks and a frozen parsec.sdr type-check workload",
+        series: [
+            ser("gcs", "GC short-lived", GcShort, false, 1, false, Millis),
+            ser("gcg", "GC graph", GcGraph, false, 3, false, Millis),
+            ser("gcp", "GC multicore", GcPar, false, 4, false, Millis),
+            ser("parsec", "parsec check", Parsec, false, 2, false, Millis),
+        ],
+        wide: false,
+    },
+    ChartSpec {
+        id: "loc",
+        title: "Codebase size",
+        note: "Lines of code tracked per commit",
+        series: [
+            Series { key: "src", label: "Compiler", metric: SrcLoc, right: false, color: 1, higherBetter: false, neutral: true, unit: Lines },
+            Series { key: "test", label: "Tests", metric: TestLoc, right: false, color: 3, higherBetter: false, neutral: true, unit: Lines },
+            Series { key: "formal", label: "Lean 4", metric: FormalLoc, right: false, color: 5, higherBetter: false, neutral: true, unit: Lines },
+            Series { key: "rtloc", label: "Runtime", metric: RtLoc, right: false, color: 4, higherBetter: false, neutral: true, unit: Lines },
+            Series { key: "std", label: "Stdlib", metric: StdLoc, right: false, color: 2, higherBetter: false, neutral: true, unit: Lines },
+        ],
+        wide: true,
+    },
+]
+
+// ---------------------------------------------------------------------------
+// Controls
+// ---------------------------------------------------------------------------
+
+def segBtn(label: String, on: Bool, ev: Ev, bind: Ev -> Attr, count: String): Node =
+    button([typeAttr("button"), cls(if (on) "seg-btn is-on" else "seg-btn"), attr("aria-pressed", if (on) "true" else "false"), bind(ev)], [
+        text(label),
+        when(strLen(count) > 0, span([cls("seg-n")], [text(count)])),
+    ])
+
+pub def renderControls(tracks: List Track, st: PerfState, bind: Ev -> Attr): Node = {
+    let t = trackOf(tracks, st.track);
+    let runners = runnersOf(t);
+    let trackBtns = listRev(listFoldTracks(tracks, st, bind));
+    let unrec = runnerCount(t, "");
+    let chipsRev: Cell (List Node) = cell Nil;
+    chipsRev <- Cons(button([typeAttr("button"), cls(if (st.runner == "") "chip is-on" else "chip"), bind(SetRunner(""))], [text("All runners")]), @chipsRev);
+    for r in runners {
+        let on = st.runner == r;
+        chipsRev <- Cons(button([typeAttr("button"), cls(if (on) "chip is-on" else "chip"), bind(SetRunner(r)), titleAttr("Only runs on " + r)], [
+            span([cls("chip-sw band-" + intToStr(tintOf(runners, r)))], []),
+            text(r),
+            span([cls("chip-n")], [text(intToStr(runnerCount(t, r)))]),
+        ]), @chipsRev)
+    };
+    if (unrec > 0 && listLen(runners) > 0) {
+        chipsRev <- Cons(button([typeAttr("button"), cls(if (st.runner == "-") "chip is-on" else "chip"), bind(SetRunner("-")), titleAttr("Runs recorded before CPU tracking")], [
+            span([cls("chip-sw band-0")], []),
+            text("Unrecorded"),
+            span([cls("chip-n")], [text(intToStr(unrec))]),
+        ]), @chipsRev)
+    };
+    div([cls("controls")], [
+        div([cls("ctl")], [
+            span([cls("ctl-l")], [text("Track")]),
+            div([cls("seg"), ariaLabel("Data track")], trackBtns),
+        ]),
+        div([cls("ctl")], [
+            span([cls("ctl-l")], [text("Range")]),
+            div([cls("seg"), ariaLabel("Commit range")], [
+                segBtn("30", st.range == 30, SetRange(30), bind, ""),
+                segBtn("90", st.range == 90, SetRange(90), bind, ""),
+                segBtn("All", st.range <= 0, SetRange(0), bind, ""),
+            ]),
+        ]),
+        when(listLen(runners) > 0, div([cls("ctl ctl-runners")], [
+            span([cls("ctl-l")], [text("Runner")]),
+            div([cls("chips"), ariaLabel("Filter by CI runner CPU")], listRev(@chipsRev)),
+        ])),
+    ])
+}
+
+def trackLabel(t: Track): String =
+    if (t.key == "ci") "CI · ubuntu-24.04" else "Archive · Apple M5"
+
+def listFoldTracks(tracks: List Track, st: PerfState, bind: Ev -> Attr): List Node = {
+    let rev: Cell (List Node) = cell Nil;
+    for t in tracks {
+        rev <- Cons(segBtn(trackLabel(t), st.track == t.key, SetTrack(t.key), bind, intToStr(arrayLen(t.entries))), @rev)
+    };
+    @rev
+}
+
+// ---------------------------------------------------------------------------
+// KPI band
+// ---------------------------------------------------------------------------
+
+def splitUnit(u: Unit, v: Float): (String, String) = match u {
+    Secs -> (fixed(v, if (v < 10.0) 2 else 1), "s"),
+    PerSec -> (whole(v), "LOC/s"),
+    MiB -> (if (v >= 100.0) whole(v) else fixed(v, 2), "MiB"),
+    KiB -> (if (v >= 100.0) whole(v) else fixed(v, 1), "KiB"),
+    Millis -> (fixed(v, 1), "ms"),
+    Lines -> (whole(v), "LOC"),
+}
+
+def lastWith(es: MutArray Entry, m: Metric): Int = {
+    let i = cell (arrayLen(es) - 1);
+    while (@i >= 0 && match metric(arrayGet(es, @i), m) { Some(_) -> false, None -> true }) i <- @i - 1;
+    @i
+}
+
+/// Most recent earlier entry with a value that ran on comparable hardware (else the plain previous one).
+def baselineFor(es: MutArray Entry, cur: Int, m: Metric): (Int, Bool) = {
+    let e = arrayGet(es, cur);
+    let j = cell (cur - 1);
+    let found = cell (-1);
+    let plain = cell (-1);
+    while (@j >= 0 && @found < 0) {
+        let c = arrayGet(es, @j);
+        match metric(c, m) {
+            Some(_) -> {
+                if (@plain < 0) plain <- @j;
+                if (comparable(e, c)) found <- @j
+            },
+            None -> (),
+        };
+        j <- @j - 1
+    };
+    if (@found >= 0) (@found, true) else (@plain, false)
+}
+
+def kpiCell(es: MutArray Entry, label: String, m: Metric, u: Unit, higherBetter: Bool, note: String): Node = {
+    let li = lastWith(es, m);
+    if (li < 0) div([cls("kpi")], [
+        div([cls("kpi-l")], [text(label)]),
+        div([cls("kpi-v")], [text("—")]),
+        div([cls("kpi-d")], [text("No data in selection")]),
+    ])
+    else {
+        let e = arrayGet(es, li);
+        let v = match metric(e, m) { Some(x) -> x, None -> 0.0 };
+        let (num, unit) = splitUnit(u, v);
+        let (bi, same) = baselineFor(es, li, m);
+        let deltaNode =
+            if (bi < 0) span([cls("kpi-d")], [text(note)])
+            else {
+                let b = arrayGet(es, bi);
+                let bv = match metric(b, m) { Some(x) -> x, None -> 0.0 };
+                let pctv = if (bv > 0.0) (v - bv) / bv * 100.0 else 0.0;
+                let good = (pctv > 0.0) == higherBetter;
+                let klass = if (!same) "d-na" else if (pctv < 0.05 && pctv > -0.05) "d-flat" else if (good) "d-good" else "d-bad";
+                span([cls("kpi-d")], [
+                    span([cls(klass)], [text(signedPct(pctv))]),
+                    text(" vs " + b.shortSha + (if (same) "" else " · other CPU")),
+                ])
+            };
+        div([cls("kpi")], [
+            div([cls("kpi-l")], [text(label)]),
+            div([cls("kpi-v")], [text(num), span([cls("kpi-u")], [text(unit)])]),
+            deltaNode,
+        ])
+    }
+}
+
+def commitUrl(e: Entry): String = "https://github.com/sidra-lang/sidra.sdr/commit/" + e.sha
+
+pub def renderKpis(t: Track, es: MutArray Entry): Node = {
+    let n = arrayLen(es);
+    if (n == 0) div([cls("kpi-empty")], [text("No runs match this selection.")])
+    else {
+        let e = arrayGet(es, n - 1);
+        let cpu = cpuLabel(e.cpu);
+        let subj = cleanSubject(if (strLen(e.subject) > 0) e.subject else e.label);
+        div([cls("kpi-wrap")], [
+            div([cls("latest")], [
+                span([cls("latest-l")], [text("Latest run")]),
+                a([cls("latest-sha"), href(commitUrl(e)), target("_blank"), rel("noopener noreferrer")], [text(e.shortSha)]),
+                span([cls("latest-msg"), titleAttr(subj)], [text(subj)]),
+                span([cls("latest-meta")], [
+                    text(dateLong(e.date)),
+                    when(strLen(cpu) > 0, span([cls("latest-cpu")], [text(" · " + cpu)])),
+                    match e.calib { Some(c) -> text(" · calib " + fixed(c, 1) + " ms"), None -> empty() },
+                ]),
+            ]),
+            div([cls("kpis")], [
+                kpiCell(es, "Self-compile wall", Wall, Secs, false, "First run"),
+                kpiCell(es, "Throughput", Lps, PerSec, true, "First run"),
+                kpiCell(es, "Peak RSS", Rss, MiB, false, "First run"),
+                kpiCell(es, "LLVM IR", Ir, MiB, false, "First run"),
+                kpiCell(es, "Binary", Bin, MiB, false, "First run"),
+                kpiCell(es, "Runtime archive", Rt, KiB, false, "First run"),
+                kpiCell(es, "GC short-lived", GcShort, Millis, false, "First run"),
+                kpiCell(es, "parsec check", Parsec, Millis, false, "First run"),
+            ]),
+        ])
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Charts
+// ---------------------------------------------------------------------------
+
+pub def renderRunnerNote(t: Track): Node =
+    if (listLen(runnersOf(t)) == 0) p([cls("runner-note")], [text(t.runner)])
+    else p([cls("runner-note")], [
+        span([cls("rn-k")], [text("Reading the charts")]),
+        text("GitHub-hosted runners change CPU between jobs. Tinted bands mark the CPU each run used — compare values inside a band; a step at a band edge is the machine, not the compiler. Lines are a 5-run rolling median within one runner; faint lines are raw runs."),
+    ])
+
+pub def renderChartSlot(spec: ChartSpec, t: Track, es: MutArray Entry, st: PerfState, bind: Ev -> Attr, interactive: Bool): Node =
+    renderChart(spec, es, runnersOf(t), st, bind, interactive)
+
+pub def chartVisible(spec: ChartSpec, t: Track): Bool = hasAnyData(spec, t.entries)
+
+// ---------------------------------------------------------------------------
+// Commit log
+// ---------------------------------------------------------------------------
+
+def optCell(o: Option Float, f: Float -> String): Node =
+    elem("td", [cls("num")], [text(match o { Some(v) -> f(v), None -> "—" })])
+
+def matchesQuery(e: Entry, q: String): Bool =
+    strLen(q) == 0
+    || strContains(lower(e.sha), q)
+    || strContains(lower(e.subject), q)
+    || strContains(lower(e.cpu), q)
+    || strContains(lower(e.label), q)
+
+pub def renderLog(t: Track, es: MutArray Entry, st: PerfState, bind: Ev -> Attr): Node = {
+    let runners = runnersOf(t);
+    let q = lower(std.str.strTrim(st.query));
+    let n = arrayLen(es);
+    let limit = if (st.showAll || strLen(q) > 0) n else 12;
+    let rowsRev: Cell (List Node) = cell Nil;
+    let shown = cell 0;
+    let matched = cell 0;
+    let i = cell (n - 1);
+    while (@i >= 0) {
+        let e = arrayGet(es, @i);
+        if (matchesQuery(e, q)) {
+            matched <- @matched + 1;
+            if (@shown < limit) {
+                let cpu = cpuLabel(e.cpu);
+                let subj = cleanSubject(if (strLen(e.subject) > 0) e.subject else e.label);
+                rowsRev <- Cons(elem("tr", [], [
+                    elem("td", [cls("c-sha")], [a([href(commitUrl(e)), target("_blank"), rel("noopener noreferrer")], [text(e.shortSha)])]),
+                    elem("td", [cls("c-msg"), titleAttr(subj)], [text(subj)]),
+                    elem("td", [cls("c-date")], [text(dateIso(e.date))]),
+                    elem("td", [cls("c-cpu")], [
+                        span([cls("chip-sw band-" + intToStr(tintOf(runners, cpu)))], []),
+                        text(if (strLen(cpu) > 0) cpu else "—"),
+                    ]),
+                    optCell(e.wall, (v: Float) -> fixed(v, 2)),
+                    optCell(e.lps, (v: Float) -> whole(v)),
+                    optCell(e.rss, (v: Float) -> whole(v)),
+                    optCell(e.ir, (v: Float) -> fixed(v, 1)),
+                    optCell(e.bin, (v: Float) -> fixed(v, 2)),
+                    optCell(e.gcShort, (v: Float) -> fixed(v, 1)),
+                    optCell(e.parsec, (v: Float) -> fixed(v, 1)),
+                ]), @rowsRev);
+                shown <- @shown + 1
+            }
+        };
+        i <- @i - 1
+    };
+    let th = (label: String, klass: String) -> elem("th", [cls(klass), attr("scope", "col")], [text(label)]);
+    section([cls("log"), ariaLabel("Commit log")], [
+        div([cls("log-head")], [
+            div([], [
+                h2([cls("sec-title")], [text("Commit log")]),
+                p([cls("sec-note")], [text(intToStr(@matched) + (if (strLen(q) > 0) " matching" else "") + " runs · newest first · values in s, LOC/s, MiB and ms")]),
+            ]),
+            input([
+                cls("log-search"),
+                typeAttr("search"),
+                placeholder("Filter commits, subjects, CPUs…"),
+                ariaLabel("Filter commit log"),
+                attr("autocomplete", "off"),
+                attr("spellcheck", "false"),
+                bind(QueryInput),
+            ]),
+        ]),
+        div([cls("table-wrap")], [
+            elem("table", [cls("log-table")], [
+                elem("thead", [], [elem("tr", [], [
+                    th("Commit", ""), th("Change", ""), th("Date", ""), th("Runner", ""),
+                    th("Wall", "num"), th("LOC/s", "num"), th("RSS", "num"), th("IR", "num"),
+                    th("Binary", "num"), th("GC", "num"), th("parsec", "num"),
+                ])]),
+                elem("tbody", [], listRev(@rowsRev)),
+            ]),
+        ]),
+        when(strLen(q) == 0 && n > 12, div([cls("log-foot")], [
+            button([typeAttr("button"), cls("link-btn"), bind(ToggleShowAll)], [
+                text(if (st.showAll) "Show fewer" else "Show all " + intToStr(n) + " runs"),
+            ]),
+        ])),
+        when(strLen(q) > 0 && @matched == 0, p([cls("log-empty")], [text("No runs match “" + st.query + "”.")])),
+    ])
+}
+
+// ---------------------------------------------------------------------------
+// Methodology
+// ---------------------------------------------------------------------------
+
+def mItem(term: String, body: List Node): Node =
+    div([cls("m-item")], [elem("dt", [], [text(term)]), elem("dd", [], body)])
+
+pub def renderMethod(t: Track): Node =
+    section([cls("method"), ariaLabel("Methodology")], [
+        h2([cls("sec-title")], [text("Methodology")]),
+        elem("dl", [cls("m-list")], [
+            mItem("Self-compile", [
+                text("Median of 3 cold "), code([], [text("sidra2 build --no-cache -e")]),
+                text(" runs of the compiler on its own sources; throughput is compiler LOC divided by wall time."),
+            ]),
+            mItem("Memory", [text("Peak resident set size reported by GNU "), code([], [text("/usr/bin/time -v")]), text(".")]),
+            mItem("Artifacts", [text("Size of the emitted stage-3 LLVM IR, the stage-2 compiler binary, and "), code([], [text("libsidra_runtime.a")]), text(".")]),
+            mItem("Runtime", [
+                text("Median wall time of the "), code([], [text("bench_gc")]),
+                text(" suites and a cold "), code([], [text("sidra check")]),
+                text(" of parsec.sdr pinned at 147bb64."),
+            ]),
+            mItem("Runners", [
+                text(t.runner + ". "),
+                code([], [text("calib")]),
+                text(" is a fixed C loop timed on the same machine — a direct gauge of runner speed."),
+            ]),
+            mItem("Source", [
+                a([href("data/ci-history.json")], [text("ci-history.json")]),
+                text(" · "),
+                a([href("data/history.json")], [text("history.json")]),
+                text(" · "),
+                a([href("https://github.com/sidra-lang/sidra-lang.github.io/blob/main/.github/workflows/perf-track.yml"), target("_blank"), rel("noopener noreferrer")], [text("perf-track.yml")]),
+                text(" · updated " + dateIso(t.updated)),
+            ]),
+        ]),
+    ])
