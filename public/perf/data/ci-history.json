@@ -5,7 +5,7 @@
   "runner": "GitHub Actions \u00b7 Ubuntu 24.04.5 LTS (x86_64, 4 vCPU)",
   "clang": "Ubuntu clang version 18.1.3 (1ubuntu1)",
   "llvm": "LLVM",
-  "updated_at": "2026-12-26T11:14:03Z",
+  "updated_at": "2026-12-26T18:58:34Z",
   "origin_note": "Automated tracking via .github/workflows/perf-track.yml against sidra-lang/sidra.sdr main (every 2h + manual dispatch).",
   "entries": [
     {
@@ -7880,6 +7880,112 @@
         "runtime_d1mr_total": 2962254,
         "runtime_llmr_total": 1440755,
         "elapsed_s": 25.9
+      }
+    },
+    {
+      "sha": "f9833a07c233145006632536567fe1f92249b634",
+      "short_sha": "f9833a0",
+      "repo": "sidra-lang/sidra.sdr",
+      "date": "2026-12-26T21:32:35+08:00",
+      "subject": "feat: Wave C1a zero-breaking dead-weight cleanup (-9.9k net LOC) (#419)",
+      "tag": null,
+      "label": "f9833a0",
+      "milestone": "feat: Wave C1a zero-breaking dead-weight cleanup (-9.9k net LOC) (#419)",
+      "era": "ci",
+      "trigger": "schedule",
+      "run_url": "https://github.com/sidra-lang/sidra-lang.github.io/actions/runs/51992982685",
+      "cpu_model": "AMD EPYC 9V45 96-Core Processor",
+      "bench_calib_ms": 231.2,
+      "src_loc": 184937,
+      "runtime_loc": 41032,
+      "stdlib_loc": 11001,
+      "test_loc": 139727,
+      "formal_loc": 71067,
+      "wall_s": 30.89,
+      "loc_per_sec": 5987.0,
+      "peak_rss_mib": 4877.91,
+      "peak_footprint_mib": null,
+      "binary_mib": 11.31,
+      "ir_mib": 36.71,
+      "runtime_kib": 646.8,
+      "gc": {
+        "short_lived_alloc_ms": 60.2,
+        "large_graph_traverse_ms": 93.7,
+        "large_graph_rss_mib": 44.61,
+        "large_array_wb_ms": 55.9,
+        "streaming_large_rss_ms": 43.1,
+        "multicore_par_ms": 108.7,
+        "multicore_rss_mib": 36.61
+      },
+      "parsec_check_ms": null,
+      "markdown_check_ms": null,
+      "cachegrind": {
+        "topology": "I1=32768,8,64 D1=32768,8,64 LL=8388608,16,64",
+        "valgrind": "valgrind-3.22.0",
+        "parsec_emit": {
+          "ir": 659125523,
+          "dr": 166599080,
+          "dw": 110602307,
+          "i1mr": 4898301,
+          "d1mr": 2814547,
+          "d1mw": 2301679,
+          "ilmr": 52330,
+          "dlmr": 501078,
+          "dlmw": 1770687,
+          "llmr": 553408
+        },
+        "short_lived_alloc": {
+          "ir": 162324902,
+          "dr": 33272452,
+          "dw": 21792302,
+          "i1mr": 4179,
+          "d1mr": 673388,
+          "d1mw": 624677,
+          "ilmr": 2003,
+          "dlmr": 3516,
+          "dlmw": 112366,
+          "llmr": 5519
+        },
+        "large_graph_traverse": {
+          "ir": 547878535,
+          "dr": 118216098,
+          "dw": 61079531,
+          "i1mr": 5165,
+          "d1mr": 2015302,
+          "d1mw": 1002202,
+          "ilmr": 4301,
+          "dlmr": 1422599,
+          "dlmw": 754235,
+          "llmr": 1426900
+        },
+        "large_array_wb": {
+          "ir": 211640516,
+          "dr": 39290287,
+          "dw": 29796793,
+          "i1mr": 5059,
+          "d1mr": 178590,
+          "d1mw": 960533,
+          "ilmr": 2051,
+          "dlmr": 2808,
+          "dlmw": 109021,
+          "llmr": 4859
+        },
+        "streaming_large_rss": {
+          "ir": 14859141,
+          "dr": 482392,
+          "dw": 12935160,
+          "i1mr": 2227,
+          "d1mr": 94454,
+          "d1mw": 208054,
+          "ilmr": 1927,
+          "dlmr": 1469,
+          "dlmw": 65908,
+          "llmr": 3396
+        },
+        "runtime_ir_total": 936703094,
+        "runtime_d1mr_total": 2961734,
+        "runtime_llmr_total": 1440674,
+        "elapsed_s": 11.2
       }
     }
   ]
