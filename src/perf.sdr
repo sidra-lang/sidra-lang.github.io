@@ -6,14 +6,14 @@ use std.list.listRev
 use std.str.intToStr
 use html.{
     Node, Attr, attr, cls, id, href, hidden, ariaLabel,
-    text, elem, div, header, h1, p, a, code, moduleScript
+    text, elem, div, header, section, h1, h2, p, a, span, code, moduleScript
 }
 use theme.{GuideSpec, ApiNavEntry, PageChrome, renderFullWidthLayoutWithScripts, styleTag}
 use perfview.model.{Track, encodeTracks}
 use perfview.state.{Ev, initialState}
 use perfview.view.{
-    trackOf, visibleEntries, chartSpecs,
-    renderControls, renderKpis, renderRunnerNote, renderChartSlot, renderLog, renderMethod
+    trackOf, visibleEntries, cgChartSpecs, chartSpecs,
+    renderControls, renderKpis, renderCgKpis, renderRunnerNote, renderChartSlot, renderLog, renderMethod
 }
 use perfview.fmt.{dateIso}
 
@@ -30,6 +30,17 @@ pub def renderPerfPage(
     let nCi = arrayLen(t.entries);
     let lastSha = if (nCi > 0) arrayGet(t.entries, nCi - 1).shortSha else "—";
     let tag = styleTag();
+
+    let cgSlotsRev: Cell (List Node) = cell Nil;
+    for spec in cgChartSpecs() {
+        let slotCls = if (spec.wide) "chart-slot chart-slot-wide" else "chart-slot";
+        cgSlotsRev <- Cons(
+            div([cls(slotCls), id("slot-" + spec.id)], [
+                renderChartSlot(spec, t, vis, st, noopBind, false),
+            ]),
+            @cgSlotsRev
+        )
+    };
 
     let slotsRev: Cell (List Node) = cell Nil;
     for spec in chartSpecs() {
@@ -82,6 +93,31 @@ pub def renderPerfPage(
                 ]),
                 div([id("perf-controls")], [renderControls(tracks, st, noopBind)]),
                 div([id("perf-kpis")], [renderKpis(t, vis)]),
+                section([cls("cg-section"), ariaLabel("Deterministic Cachegrind profiling")], [
+                    div([cls("cg-head")], [
+                        div([], [
+                            p([cls("eyebrow")], [
+                                elem("b", [], [text("CACHEGRIND")]),
+                                text(" · ZERO-JITTER"),
+                            ]),
+                            h2([cls("sec-title")], [text("Deterministic profiling")]),
+                            p([cls("sec-note")], [
+                                text("Instruction reads ("),
+                                code([], [text("Ir")]),
+                                text(") and simulated cache misses ("),
+                                code([], [text("D1mr")]),
+                                text(" / "),
+                                code([], [text("LLmr")]),
+                                text(") under a fixed cache model with "),
+                                code([], [text("SIDRA_JOBS=1")]),
+                                text(" — unaffected by GitHub Actions CPU swaps."),
+                            ]),
+                        ]),
+                        span([cls("cg-spec tnum")], [text("I1/D1 32K·8w · LL 8M·16w · 64B")]),
+                    ]),
+                    div([id("perf-cg-kpis")], [renderCgKpis(t, vis)]),
+                    div([cls("charts cg-charts"), ariaLabel("Cachegrind charts")], listRev(@cgSlotsRev)),
+                ]),
                 div([id("perf-note")], [renderRunnerNote(t)]),
                 div([cls("charts"), ariaLabel("Performance charts")], listRev(@slotsRev)),
                 div([id("perf-log")], [renderLog(t, vis, st, noopBind)]),

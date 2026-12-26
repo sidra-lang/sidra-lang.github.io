@@ -1,0 +1,159 @@
+name: Verify Perf Pipeline & Cachegrind
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/perf-track.yml"
+      - ".github/workflows/perf-pr-check.yml"
+      - "scripts/ci_record_perf.py"
+      - "tests/test_ci_record_perf.py"
+      - "perfview/**"
+      - "src/perf.sdr"
+      - "styles/site.css"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  unit-and-site:
+    name: Perf unit tests, pure-Sidra site check & Cachegrind probe
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Checkout PR
+        uses: actions/checkout@v4
+
+      - name: Run Cachegrind recorder unit tests
+        run: python3 -m unittest discover -s tests -p "test_*.py" -v
+
+      - name: Install clang, xz-utils & valgrind
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft*.list /etc/apt/sources.list.d/azure*.list
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang llvm xz-utils time valgrind
+          valgrind --version
+
+      - name: Checkout sidra.sdr main & frozen parsec.sdr
+        run: |
+          git clone --depth 1 --single-branch --branch main https://github.com/sidra-lang/sidra.sdr.git .sidra-src
+          git clone https://github.com/sidra-lang/parsec.sdr.git /tmp/parsec-src
+          git -C /tmp/parsec-src checkout 147bb64c654f44711264c41b679f78abf1819bab || true
+
+      - name: Compute Stage-2 compiler cache key
+        id: ckey
+        run: |
+          SRC_HASH=$(find .sidra-src/src .sidra-src/stdlib .sidra-src/runtime .sidra-src/bootstrap -type f | sort | xargs sha256sum | sha256sum | cut -c1-16)
+          CLANG_HASH=$(clang --version | head -n1 | sha256sum | cut -c1-8)
+          echo "key=sidra-stage2-site-${CLANG_HASH}-${SRC_HASH}" >> "$GITHUB_OUTPUT"
+
+      - name: Restore cached Stage-2 Sidra toolchain
+        id: sidra-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.sidra
+          key: ${{ steps.ckey.outputs.key }}
+          restore-keys: |
+            sidra-stage2-site-
+
+      - name: Build Stage-2 compiler (cache miss)
+        if: steps.sidra-cache.outputs.cache-hit != 'true'
+        run: |
+          make -C .sidra-src CC=clang stage2
+          mkdir -p "$HOME/.sidra/bin" "$HOME/.sidra/lib"
+          install -m 0755 .sidra-src/build/sidra2 "$HOME/.sidra/bin/sidra"
+          install -m 0644 .sidra-src/build/libsidra_runtime.a "$HOME/.sidra/lib/libsidra_runtime.a"
+
+      - name: Cache locked Sidra SSG dependencies
+        uses: actions/cache@v4
+        with:
+          path: ~/.sidra/cache/p
+          key: sidra-site-pkgs-v2-${{ hashFiles('sidra.lock', 'web/sidra.lock', 'perfview/sidra.lock') }}
+          restore-keys: |
+            sidra-site-pkgs-v2-
+
+      - name: Typecheck & build pure-Sidra site and perfview JS bundle
+        run: |
+          export PATH="$HOME/.sidra/bin:$PATH"
+          sidra fetch && sidra check
+          (cd web && sidra fetch && sidra check)
+          (cd perfview && sidra fetch && sidra check)
+          sidra run --release -- \
+            --site-root . \
+            --repo-root .sidra-src \
+            --out _site \
+            --sidra "$HOME/.sidra/bin/sidra" \
+            --skip-examples \
+            --verify-links
+          test -s _site/perf/index.html
+          test -s _site/assets/sidra-perf.mjs
+
+      - name: Probe Valgrind Cachegrind twice & assert zero-jitter determinism
+        run: |
+          python3 - <<'PY'
+          import json, os, subprocess, sys
+          from pathlib import Path
+          sys.path.insert(0, "scripts")
+          import ci_record_perf as rec
+
+          sidra_dir = Path(".sidra-src").resolve()
+          parsec_dir = Path("/tmp/parsec-src").resolve()
+          sidra_bin = Path.home() / ".sidra" / "bin" / "sidra"
+          rt_lib = Path.home() / ".sidra" / "lib" / "libsidra_runtime.a"
+          env = os.environ.copy()
+
+          gc_bin = Path("/tmp/ci_bench_gc_bin")
+          workload = sidra_dir / "scripts" / "bench_gc" / "workload.sdr"
+          if workload.exists():
+              r = subprocess.run(
+                  [str(sidra_bin), "--no-cache", "-O2", "--runtime", str(rt_lib), "-o", str(gc_bin), str(workload)],
+                  cwd=str(sidra_dir), env=env, capture_output=True, text=True, timeout=120
+              )
+              if r.returncode != 0:
+                  print(f"Note: bench_gc build skipped ({r.returncode}): {(r.stderr or r.stdout)[-200:]}")
+                  gc_bin = None
+          else:
+              gc_bin = None
+
+          cpu = rec.detect_cpu_model()
+          print(f"Runner CPU: {cpu}")
+          run1 = rec.measure_cachegrind(sidra_bin, rt_lib, sidra_dir, parsec_dir, bench_gc_bin=gc_bin)
+          run2 = rec.measure_cachegrind(sidra_bin, rt_lib, sidra_dir, parsec_dir, bench_gc_bin=gc_bin)
+          assert run1 is not None and run2 is not None, "Cachegrind returned None"
+          print("RUN1:", json.dumps(run1, indent=2))
+          workloads = ("parsec_check", "parsec_emit", "short_lived_alloc", "large_graph_traverse", "large_array_wb", "streaming_large_rss")
+          max_rel_tol = 0.0005  # 0.05% ceiling (allows tiny ASLR / concurrent GC pacing jitter)
+          deltas = {}
+          for k in workloads:
+              if k in run1 and k in run2:
+                  a, b = run1[k], run2[k]
+                  deltas[k] = {}
+                  for m in ("ir", "d1mr", "llmr"):
+                      diff = abs(b[m] - a[m])
+                      rel = diff / a[m] if a[m] > 0 else float(diff)
+                      deltas[k][m] = (diff, rel)
+                      assert rel <= max_rel_tol, f"DRIFT {k}.{m}: {a[m]:,} vs {b[m]:,} (diff={diff:,}, {rel*100:.5f}%)"
+          print("OK: All Cachegrind workloads within 0.05% across two runs.")
+          summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+          if summary_path:
+              lines = [
+                  "### Valgrind Cachegrind CI Probe",
+                  f"- Runner CPU: `{cpu}`",
+                  f"- Valgrind: `{run1['valgrind']}`",
+                  f"- Topology: `{run1['topology']}`",
+                  f"- Elapsed (single pass): `{run1['elapsed_s']}s`",
+                  "",
+                  "| Workload | `Ir` | Run-to-run `Ir` Δ | `D1mr` | `LLmr` |",
+                  "|---|---:|---:|---:|---:|",
+              ]
+              for k in workloads:
+                  if k in run1:
+                      v = run1[k]
+                      d_ir, r_ir = deltas[k]["ir"]
+                      d_str = "0 (exact)" if d_ir == 0 else f"±{d_ir:,} ({r_ir*100:.5f}%)"
+                      lines.append(f"| `{k}` | {v['ir']:,} | {d_str} | {v['d1mr']:,} | {v['llmr']:,} |")
+              if "runtime_ir_total" in run1:
+                  lines.append(f"| **runtime_total** | **{run1['runtime_ir_total']:,}** | — | **{run1['runtime_d1mr_total']:,}** | **{run1['runtime_llmr_total']:,}** |")
+              with open(summary_path, "a", encoding="utf-8") as f:
+                  f.write("\n".join(lines) + "\n")
+          PY

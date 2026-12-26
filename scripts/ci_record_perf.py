@@ -10,6 +10,9 @@ and measures:
      - binary_mib (`build/sidra2`), ir_mib (`build/perf_stage3.ll`), runtime_kib (`build/libsidra_runtime.a`)
   2. GC / runtime benchmarks (`scripts/bench_gc/workload.sdr`, 5 scenarios)
   3. Frozen library workload (`parsec.sdr` cold `sidra check --no-cache`)
+  4. Deterministic Valgrind Cachegrind metrics (fixed simulated cache topology,
+     `SIDRA_JOBS=1`) across frozen `parsec.sdr` check/emit and single-threaded
+     scaled `bench_gc` scenarios 1–4.
 
 Persists `ci-history.json` atomically after each measured commit so partial
 progress is never lost if an individual historical commit fails to build.
@@ -37,6 +40,25 @@ GC_SCENARIOS = [
     (3, "large_array_wb", 400),
     (4, "streaming_large_rss", 2000),
     (5, "multicore_par", 12000),
+]
+
+# Fixed simulated cache topology for deterministic, CPU-independent measurements.
+CACHEGRIND_TOPOLOGY = "I1=32768,8,64 D1=32768,8,64 LL=8388608,16,64"
+CACHEGRIND_FLAGS = [
+    "--tool=cachegrind",
+    "--cache-sim=yes",
+    "--I1=32768,8,64",
+    "--D1=32768,8,64",
+    "--LL=8388608,16,64",
+]
+
+# Single-threaded scaled GC workloads for Cachegrind (~20-40x overhead).
+# Scenario 5 (`multicore_par`) is excluded because thread scheduling is non-deterministic.
+CACHEGRIND_GC_SCENARIOS = [
+    (1, "short_lived_alloc", 4000),
+    (2, "large_graph_traverse", 2000),
+    (3, "large_array_wb", 80),
+    (4, "streaming_large_rss", 400),
 ]
 
 
@@ -395,6 +417,186 @@ def resolve_pending_commits(
     return candidates
 
 
+def detect_valgrind_version() -> Optional[str]:
+    if not shutil.which("valgrind"):
+        return None
+    try:
+        r = run_cmd(["valgrind", "--version"], timeout=10)
+        if r.returncode == 0 and r.stdout.strip():
+            return r.stdout.splitlines()[0].strip()
+    except Exception:
+        return None
+    return None
+
+
+def parse_cachegrind_summary(text: str) -> Optional[Dict[str, int]]:
+    """Parse Valgrind Cachegrind `events:` and `summary:` lines into a normalized dict.
+
+    Maps event names dynamically (never hardcodes column indices) so output from
+    different Valgrind versions parses consistently.
+    """
+    events: Optional[List[str]] = None
+    summary_vals: Optional[List[str]] = None
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if line.startswith("events:"):
+            events = line[len("events:"):].split()
+        elif line.startswith("summary:"):
+            summary_vals = line[len("summary:"):].split()
+
+    if not events or not summary_vals or len(events) != len(summary_vals):
+        return None
+
+    parsed: Dict[str, int] = {}
+    for ev, raw_val in zip(events, summary_vals):
+        try:
+            val = int(raw_val)
+        except ValueError:
+            return None
+        if val < 0:
+            return None
+        parsed[ev] = val
+
+    required = ("Ir", "D1mr", "ILmr", "DLmr")
+    if any(k not in parsed for k in required):
+        return None
+
+    return {
+        "ir": parsed["Ir"],
+        "dr": parsed.get("Dr", 0),
+        "dw": parsed.get("Dw", 0),
+        "i1mr": parsed.get("I1mr", 0),
+        "d1mr": parsed["D1mr"],
+        "d1mw": parsed.get("D1mw", 0),
+        "ilmr": parsed["ILmr"],
+        "dlmr": parsed["DLmr"],
+        "dlmw": parsed.get("DLmw", 0),
+        "llmr": parsed["ILmr"] + parsed["DLmr"],
+    }
+
+
+def run_cachegrind(
+    cmd: List[str],
+    cwd: Optional[str] = None,
+    env: Optional[Dict[str, str]] = None,
+    timeout: int = 180,
+    label: str = "",
+) -> Optional[Dict[str, int]]:
+    """Run `cmd` under Valgrind Cachegrind with fixed cache topology and `SIDRA_JOBS=1`."""
+    if not shutil.which("valgrind"):
+        return None
+    cg_env = (env or os.environ).copy()
+    cg_env["SIDRA_JOBS"] = "1"
+    with tempfile.TemporaryDirectory(prefix="sidra_cg_") as td:
+        out_file = Path(td) / "cachegrind.out"
+        full_cmd = ["valgrind", *CACHEGRIND_FLAGS, f"--cachegrind-out-file={out_file}", *cmd]
+        t0 = time.perf_counter()
+        try:
+            proc = subprocess.run(full_cmd, cwd=cwd, env=cg_env, capture_output=True, text=True, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            log(f"  cachegrind[{label}] timed out after {timeout}s")
+            return None
+        elapsed_s = time.perf_counter() - t0
+        if proc.returncode != 0:
+            tail = (proc.stderr or proc.stdout or "")[-240:].strip()
+            log(f"  cachegrind[{label}] failed (rc={proc.returncode}, {elapsed_s:.1f}s): {tail}")
+            return None
+        if not out_file.exists():
+            log(f"  cachegrind[{label}] did not produce {out_file}")
+            return None
+        summary = parse_cachegrind_summary(out_file.read_text(encoding="utf-8", errors="replace"))
+        if summary is None:
+            log(f"  cachegrind[{label}] produced unparseable summary ({elapsed_s:.1f}s)")
+            return None
+        log(
+            f"  cachegrind[{label}] {elapsed_s:.1f}s: "
+            f"Ir={summary['ir']:,} D1mr={summary['d1mr']:,} LLmr={summary['llmr']:,}"
+        )
+        return summary
+
+
+def measure_cachegrind(
+    sidra_bin: Path,
+    rt_lib: Path,
+    sidra_dir: Path,
+    parsec_dir: Optional[Path],
+    bench_gc_bin: Optional[Path] = None,
+    timeout: int = 180,
+) -> Optional[Dict[str, Any]]:
+    """Collect deterministic Cachegrind metrics for compiler & runtime representative workloads."""
+    vg_ver = detect_valgrind_version()
+    if vg_ver is None:
+        log("  valgrind not found; skipping Cachegrind metrics.")
+        return None
+
+    env = os.environ.copy()
+    env["SIDRA_RUNTIME"] = str(rt_lib)
+    env["SIDRA_JOBS"] = "1"
+    if sys.platform == "darwin":
+        env["MACOSX_DEPLOYMENT_TARGET"] = "14.0"
+
+    t_all = time.perf_counter()
+    result: Dict[str, Any] = {
+        "topology": CACHEGRIND_TOPOLOGY,
+        "valgrind": vg_ver,
+    }
+    collected = 0
+
+    if parsec_dir and parsec_dir.is_dir():
+        chk = run_cachegrind(
+            [str(sidra_bin), "check", "--no-cache"],
+            cwd=str(parsec_dir),
+            env=env,
+            timeout=timeout,
+            label="parsec_check",
+        )
+        if chk is not None:
+            result["parsec_check"] = chk
+            collected += 1
+
+        core_sdr = parsec_dir / "src" / "core.sdr"
+        if core_sdr.exists():
+            with tempfile.TemporaryDirectory(prefix="sidra_cg_ll_") as td:
+                ll_out = Path(td) / "core.ll"
+                em = run_cachegrind(
+                    [str(sidra_bin), "--no-cache", "-e", "-o", str(ll_out), "src/core.sdr"],
+                    cwd=str(parsec_dir),
+                    env=env,
+                    timeout=timeout,
+                    label="parsec_emit",
+                )
+                if em is not None:
+                    result["parsec_emit"] = em
+                    collected += 1
+
+    gc_bin = bench_gc_bin if bench_gc_bin is not None else (sidra_dir / "build" / "ci_bench_gc_bin")
+    if gc_bin.exists():
+        rt_entries: List[Dict[str, int]] = []
+        for sid, name, count in CACHEGRIND_GC_SCENARIOS:
+            sc = run_cachegrind(
+                [str(gc_bin), str(sid), str(count)],
+                cwd=str(sidra_dir),
+                env=env,
+                timeout=timeout,
+                label=f"gc_{name}",
+            )
+            if sc is not None:
+                result[name] = sc
+                rt_entries.append(sc)
+                collected += 1
+        # Only publish aggregate runtime totals when every scenario succeeded
+        # so partial failures never masquerade as a speedup.
+        if len(rt_entries) == len(CACHEGRIND_GC_SCENARIOS):
+            result["runtime_ir_total"] = sum(x["ir"] for x in rt_entries)
+            result["runtime_d1mr_total"] = sum(x["d1mr"] for x in rt_entries)
+            result["runtime_llmr_total"] = sum(x["llmr"] for x in rt_entries)
+
+    if collected == 0:
+        return None
+    result["elapsed_s"] = round(time.perf_counter() - t_all, 1)
+    return result
+
+
 def measure_gc(sidra_bin: Path, rt_lib: Path, sidra_dir: Path, repeats: int = 3) -> Optional[Dict[str, Any]]:
     workload = sidra_dir / "scripts" / "bench_gc" / "workload.sdr"
     if not workload.exists():
@@ -473,6 +675,7 @@ def build_and_measure_commit(
     cpu_model: Optional[str] = None,
     bench_calib_ms: Optional[float] = None,
     skip_build: bool = False,
+    skip_cachegrind: bool = False,
 ) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
     meta = git_meta(sidra_dir, sha)
     log(f"=== [{meta['short_sha']}] {meta['subject']} ===")
@@ -534,6 +737,16 @@ def build_and_measure_commit(
 
     gc_obj = measure_gc(sidra_bin, rt_lib, sidra_dir, repeats=3)
     parsec_ms = measure_parsec_check(sidra_bin, rt_lib, parsec_dir, repeats=3) if parsec_dir else None
+    cg_obj = None
+    if not skip_cachegrind:
+        bench_gc_bin = sidra_dir / "build" / "ci_bench_gc_bin"
+        cg_obj = measure_cachegrind(
+            sidra_bin,
+            rt_lib,
+            sidra_dir,
+            parsec_dir,
+            bench_gc_bin=bench_gc_bin if bench_gc_bin.exists() else None,
+        )
 
     entry = {
         "sha": meta["sha"],
@@ -564,12 +777,18 @@ def build_and_measure_commit(
         "gc": gc_obj,
         "parsec_check_ms": parsec_ms,
         "markdown_check_ms": None,
+        "cachegrind": cg_obj,
     }
+    cg_note = (
+        f" | cg_check_Ir={cg_obj['parsec_check']['ir']:,}"
+        if cg_obj and "parsec_check" in cg_obj
+        else ""
+    )
     log(
         f"  OK {meta['short_sha']}: {src_loc:,} LOC in {wall_s}s ({loc_per_sec:,.0f} LOC/s) | "
         f"RSS {entry['peak_rss_mib']} MiB | bin {bin_mib}M / IR {ir_mib}M / RT {rt_kib}K | "
         f"GC short={gc_obj.get('short_lived_alloc_ms') if gc_obj else None}ms | parsec={parsec_ms}ms | "
-        f"cpu={cpu_model or '-'} calib={bench_calib_ms}ms"
+        f"cpu={cpu_model or '-'} calib={bench_calib_ms}ms{cg_note}"
     )
     return entry, None
 
@@ -586,6 +805,7 @@ def main() -> None:
     ap.add_argument("--target-sha", default=None, help="Optional specific commit SHA to measure")
     ap.add_argument("--stage0-cache-dir", default=None, help="Directory to cache stage0*.o keyed by bootstrap seed hash")
     ap.add_argument("--skip-build", action="store_true", help="Measure already-built checkout at HEAD without checkout/make")
+    ap.add_argument("--skip-cachegrind", action="store_true", help="Skip Valgrind Cachegrind deterministic collection")
     ap.add_argument("--check-only", action="store_true", help="Exit 0 if >=1 commit needs measurement, exit 2 if up-to-date")
     ap.add_argument("--force", action="store_true", help="Re-measure even if SHA already exists")
     args = ap.parse_args()
@@ -645,6 +865,7 @@ def main() -> None:
             cpu_model=r_info.get("cpu_model"),
             bench_calib_ms=bench_calib_ms,
             skip_build=args.skip_build and len(pending) == 1,
+            skip_cachegrind=args.skip_cachegrind,
         )
         if entry is None:
             log(f"  SKIPPED {sha[:7]}: {err}")

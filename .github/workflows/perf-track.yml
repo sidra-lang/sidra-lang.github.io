@@ -82,12 +82,13 @@ jobs:
             echo "run=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Install clang & GNU time
+      - name: Install clang, GNU time & valgrind
         if: steps.check.outputs.run == 'true'
         run: |
           sudo rm -f /etc/apt/sources.list.d/microsoft*.list /etc/apt/sources.list.d/azure*.list
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends clang xz-utils time
+          sudo apt-get install -y --no-install-recommends clang xz-utils time valgrind
+          valgrind --version
 
       - name: Compute stage0 cache key
         id: s0key
@@ -106,7 +107,7 @@ jobs:
           restore-keys: |
             stage0-cache-ubuntu24-
 
-      - name: Build & measure all pending commits (stage2, Peak RSS, artifacts, bench_gc & parsec)
+      - name: Build & measure all pending commits (stage2, Peak RSS, artifacts, bench_gc, parsec & Cachegrind)
         id: record
         if: steps.check.outputs.run == 'true'
         run: |
