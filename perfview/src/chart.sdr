@@ -17,7 +17,7 @@ use model.{Entry, Metric, metric, cpuLabel, comparable}
 use state.{PerfState, Ev, Hover, Unhover, ToggleSeries, isHidden}
 use fmt.{fixed, whole, compact, signedPct, dateShort, dateLong, cleanSubject, cssNum}
 
-pub data Unit { Secs, PerSec, MiB, KiB, Millis, Lines }
+pub data Unit { Secs, PerSec, MiB, KiB, Millis, Lines, Count }
 
 pub data Series {
     key: String,
@@ -27,6 +27,7 @@ pub data Series {
     color: Int,
     higherBetter: Bool,
     neutral: Bool,
+    deterministic: Bool,
     unit: Unit,
 }
 
@@ -36,6 +37,8 @@ pub data ChartSpec {
     note: String,
     series: List Series,
     wide: Bool,
+    deterministic: Bool,
+    emptyMsg: String,
 }
 
 pub data Seg {
@@ -64,6 +67,7 @@ pub def unitSuffix(u: Unit): String = match u {
     KiB -> "KiB",
     Millis -> "ms",
     Lines -> "LOC",
+    Count -> "count",
 }
 
 pub def fmtVal(u: Unit, v: Float): String = match u {
@@ -73,11 +77,13 @@ pub def fmtVal(u: Unit, v: Float): String = match u {
     KiB -> (if (v >= 100.0) whole(v) else fixed(v, 1)) + " KiB",
     Millis -> fixed(v, 1) + " ms",
     Lines -> whole(v) + " LOC",
+    Count -> whole(v),
 }
 
 def fmtTick(u: Unit, v: Float, step: Float): String = match u {
     PerSec -> compact(v),
     Lines -> compact(v),
+    Count -> compact(v),
     _ -> if (step < 0.1) fixed(v, 2) else if (step < 1.0) fixed(v, 1) else if (abs(v) >= 10000.0) compact(v) else whole(v),
 }
 
@@ -357,7 +363,7 @@ def deltaNode(s: Series, cur: Float, prev: Option Float, sameRunner: Bool): Node
         let pctv = (cur - pv) / pv * 100.0;
         let klass =
             if (s.neutral || abs(pctv) < 0.05) "d-flat"
-            else if (!sameRunner) "d-na"
+            else if (!s.deterministic && !sameRunner) "d-na"
             else if ((pctv > 0.0) == s.higherBetter) "d-good"
             else "d-bad";
         span([cls("tip-d " + klass)], [text(signedPct(pctv))])
@@ -397,8 +403,9 @@ def tipNode(spec: ChartSpec, ser: List Series, es: MutArray Entry, i: Int, n: In
         when(strLen(subj) > 0, div([cls("tip-msg")], [text(subj)])),
         div([cls("tip-rows")], listRev(@rowsRev)),
         div([cls("tip-foot")], [
-            span([], [text(runnerTxt + calibTxt)]),
-            when(!sameRunner, span([cls("tip-flag")], [text("runner changed")])),
+            span([], [text(if (spec.deterministic) "Deterministic · " + runnerTxt else runnerTxt + calibTxt)]),
+            when(spec.deterministic, span([cls("tip-det")], [text("CPU-independent")])),
+            when(!spec.deterministic && !sameRunner, span([cls("tip-flag")], [text("runner changed")])),
         ]),
     ])
 }
@@ -454,7 +461,7 @@ pub def renderChart(
     let ser = visibleSeries(spec, st);
     let segs = segments(es, runners);
     let ids = segIds(segs, n);
-    let showStrip = listAny(segs, (s: Seg) -> strLen(s.label) > 0);
+    let showStrip = !spec.deterministic && listAny(segs, (s: Seg) -> strLen(s.label) > 0);
 
     // Values & axes
     let leftAcc = cell (0.0, 0.0, false);
@@ -481,7 +488,7 @@ pub def renderChart(
     bytesPushStr(svgB, "<svg class=\"plot-svg\" viewBox=\"0 0 1000 100\" preserveAspectRatio=\"none\" aria-hidden=\"true\">");
     for (s, vs) in vals {
         let ax = axisFor(s);
-        let useSmooth = n >= 12;
+        let useSmooth = !s.deterministic && n >= 12;
         if (useSmooth) {
             bytesPushStr(svgB, "<path class=\"ln-raw\" style=\"stroke:" + color(s.color) + "\" d=\"" + pathD(vs, n, ax) + "\"/>");
             bytesPushStr(svgB, "<path class=\"ln\" style=\"stroke:" + color(s.color) + "\" d=\"" + pathD(smooth(vs, ids, n), n, ax) + "\"/>")
@@ -497,22 +504,24 @@ pub def renderChart(
     let stripRev: Cell (List Node) = cell Nil;
     let switchRev: Cell (List Node) = cell Nil;
     let first = cell true;
-    for sg in segs {
-        let l = colLeft(sg.i0, n);
-        let r = colRight(sg.i1, n);
-        let geo = "left:" + pct(l) + ";width:" + pct(r - l);
-        let runs = sg.i1 - sg.i0 + 1;
-        let fullName = (if (strLen(sg.cpu) > 0) sg.cpu else "Runner not recorded") + " · " + intToStr(runs) + (if (runs == 1) " run" else " runs");
-        let wPct = r - l;
-        let stripLabel = if (strLen(sg.label) > 0) sg.label else "unrecorded";
-        let minW = intToFloat(strLen(stripLabel)) * (if (spec.wide) 0.78 else 1.58) + 2.0;
-        let shownText = if (wPct >= minW) stripLabel else "";
-        if (sg.tint > 0) bandsRev <- Cons(span([cls("band band-" + intToStr(sg.tint)), styleAttr(geo)], []), @bandsRev);
-        stripRev <- Cons(span([cls("rs rs-" + intToStr(sg.tint)), styleAttr(geo), titleAttr(fullName)], [
-            span([cls("rs-t")], [text(shownText)]),
-        ]), @stripRev);
-        if (!@first) switchRev <- Cons(span([cls("sw-line"), styleAttr("left:" + pct(l))], []), @switchRev);
-        first <- false
+    if (!spec.deterministic) {
+        for sg in segs {
+            let l = colLeft(sg.i0, n);
+            let r = colRight(sg.i1, n);
+            let geo = "left:" + pct(l) + ";width:" + pct(r - l);
+            let runs = sg.i1 - sg.i0 + 1;
+            let fullName = (if (strLen(sg.cpu) > 0) sg.cpu else "Runner not recorded") + " · " + intToStr(runs) + (if (runs == 1) " run" else " runs");
+            let wPct = r - l;
+            let stripLabel = if (strLen(sg.label) > 0) sg.label else "unrecorded";
+            let minW = intToFloat(strLen(stripLabel)) * (if (spec.wide) 0.78 else 1.58) + 2.0;
+            let shownText = if (wPct >= minW) stripLabel else "";
+            if (sg.tint > 0) bandsRev <- Cons(span([cls("band band-" + intToStr(sg.tint)), styleAttr(geo)], []), @bandsRev);
+            stripRev <- Cons(span([cls("rs rs-" + intToStr(sg.tint)), styleAttr(geo), titleAttr(fullName)], [
+                span([cls("rs-t")], [text(shownText)]),
+            ]), @stripRev);
+            if (!@first) switchRev <- Cons(span([cls("sw-line"), styleAttr("left:" + pct(l))], []), @switchRev);
+            first <- false
+        }
     };
 
     // Latest-value markers
@@ -580,7 +589,7 @@ pub def renderChart(
             ]),
             div([cls("legend"), role("group"), ariaLabel(spec.title + " series")], legend),
         ]),
-        if (!anyData) div([cls("chart-empty")], [text("No measurements in this selection.")])
+        if (!anyData) div([cls("chart-empty")], [text(if (strLen(spec.emptyMsg) > 0) spec.emptyMsg else "No measurements in this selection.")])
         else div([cls(if (hasRight) "chart-grid has-right" else "chart-grid")], [
             when(showStrip, div([cls("strip"), ariaLabel("CI runner CPU per run")], listRev(@stripRev))),
             div([cls("axis axis-l")], Cons(span([cls("ax-unit")], [text(unitLTxt)]), axisLabels(axL, match unitL { Some(u) -> u, None -> Lines }, "l"))),

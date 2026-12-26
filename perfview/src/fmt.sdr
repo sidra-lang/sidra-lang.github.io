@@ -50,10 +50,11 @@ pub def fixed(x: Float, d: Int): String = {
 /// Integer formatting with grouping.
 pub def whole(x: Float): String = fixed(x, 0)
 
-/// Compact axis label: 7180 -> "7.2k", 164000 -> "164k".
+/// Compact axis label: 7180 -> "7.2k", 164000 -> "164k", 1234000000 -> "1.23G".
 pub def compact(x: Float): String = {
     let ax = abs(x);
-    if (ax >= 1000000.0) fixed(x / 1000000.0, if (ax >= 10000000.0) 0 else 1) + "M"
+    if (ax >= 1000000000.0) fixed(x / 1000000000.0, if (ax >= 10000000000.0) 1 else 2) + "G"
+    else if (ax >= 1000000.0) fixed(x / 1000000.0, if (ax >= 10000000.0) 0 else 1) + "M"
     else if (ax >= 1000.0) fixed(x / 1000.0, if (ax >= 10000.0) 0 else 1) + "k"
     else if (ax >= 100.0 || ax == floor(ax)) fixed(x, 0)
     else if (ax >= 10.0) fixed(x, 1)

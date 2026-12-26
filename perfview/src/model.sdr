@@ -37,6 +37,15 @@ pub data Entry {
     stdLoc: Option Float,
     rtLoc: Option Float,
     formalLoc: Option Float,
+    cgCheckIr: Option Float,
+    cgCheckD1mr: Option Float,
+    cgCheckLlmr: Option Float,
+    cgEmitIr: Option Float,
+    cgEmitD1mr: Option Float,
+    cgEmitLlmr: Option Float,
+    cgRtIr: Option Float,
+    cgRtD1mr: Option Float,
+    cgRtLlmr: Option Float,
 }
 
 pub data Track {
@@ -52,6 +61,9 @@ pub data Metric {
     Wall, Lps, Rss, Foot, Bin, Ir, Rt,
     GcShort, GcGraph, GcPar, Parsec,
     SrcLoc, TestLoc, StdLoc, RtLoc, FormalLoc,
+    CgCheckIr, CgCheckD1mr, CgCheckLlmr,
+    CgEmitIr, CgEmitD1mr, CgEmitLlmr,
+    CgRtIr, CgRtD1mr, CgRtLlmr,
 }
 
 pub def metric(e: Entry, m: Metric): Option Float = match m {
@@ -71,6 +83,15 @@ pub def metric(e: Entry, m: Metric): Option Float = match m {
     StdLoc -> e.stdLoc,
     RtLoc -> e.rtLoc,
     FormalLoc -> e.formalLoc,
+    CgCheckIr -> e.cgCheckIr,
+    CgCheckD1mr -> e.cgCheckD1mr,
+    CgCheckLlmr -> e.cgCheckLlmr,
+    CgEmitIr -> e.cgEmitIr,
+    CgEmitD1mr -> e.cgEmitD1mr,
+    CgEmitLlmr -> e.cgEmitLlmr,
+    CgRtIr -> e.cgRtIr,
+    CgRtD1mr -> e.cgRtD1mr,
+    CgRtLlmr -> e.cgRtLlmr,
 }
 
 pub def emptyEntry(): Entry = Entry {
@@ -80,6 +101,9 @@ pub def emptyEntry(): Entry = Entry {
     bin: None, ir: None, rt: None,
     gcShort: None, gcGraph: None, gcPar: None, parsec: None,
     srcLoc: None, testLoc: None, stdLoc: None, rtLoc: None, formalLoc: None,
+    cgCheckIr: None, cgCheckD1mr: None, cgCheckLlmr: None,
+    cgEmitIr: None, cgEmitD1mr: None, cgEmitLlmr: None,
+    cgRtIr: None, cgRtD1mr: None, cgRtLlmr: None,
 }
 
 pub def emptyTrack(key: String): Track = Track {
@@ -148,6 +172,9 @@ def numOf(v: Value): Option Float = match v {
 
 def entryFromFields(fs: List (String, Value)): Entry = {
     let gcFs = match field(fs, "gc") { VObj(g) -> g, _ -> Nil };
+    let cgFs = match field(fs, "cachegrind") { VObj(g) -> g, _ -> Nil };
+    let cgCheckFs = match field(cgFs, "parsec_check") { VObj(g) -> g, _ -> Nil };
+    let cgEmitFs = match field(cgFs, "parsec_emit") { VObj(g) -> g, _ -> Nil };
     let sha = strOf(field(fs, "sha"));
     let short0 = strOf(field(fs, "short_sha"));
     Entry {
@@ -177,6 +204,15 @@ def entryFromFields(fs: List (String, Value)): Entry = {
         stdLoc: numOf(field(fs, "stdlib_loc")),
         rtLoc: numOf(field(fs, "runtime_loc")),
         formalLoc: numOf(field(fs, "formal_loc")),
+        cgCheckIr: numOf(field(cgCheckFs, "ir")),
+        cgCheckD1mr: numOf(field(cgCheckFs, "d1mr")),
+        cgCheckLlmr: numOf(field(cgCheckFs, "llmr")),
+        cgEmitIr: numOf(field(cgEmitFs, "ir")),
+        cgEmitD1mr: numOf(field(cgEmitFs, "d1mr")),
+        cgEmitLlmr: numOf(field(cgEmitFs, "llmr")),
+        cgRtIr: numOf(field(cgFs, "runtime_ir_total")),
+        cgRtD1mr: numOf(field(cgFs, "runtime_d1mr_total")),
+        cgRtLlmr: numOf(field(cgFs, "runtime_llmr_total")),
     }
 }
 
@@ -256,6 +292,9 @@ pub def encodeTracks(tracks: List Track): String = {
                 optStr(e.bin), optStr(e.ir), optStr(e.rt),
                 optStr(e.gcShort), optStr(e.gcGraph), optStr(e.gcPar), optStr(e.parsec),
                 optStr(e.srcLoc), optStr(e.testLoc), optStr(e.stdLoc), optStr(e.rtLoc), optStr(e.formalLoc),
+                optStr(e.cgCheckIr), optStr(e.cgCheckD1mr), optStr(e.cgCheckLlmr),
+                optStr(e.cgEmitIr), optStr(e.cgEmitD1mr), optStr(e.cgEmitLlmr),
+                optStr(e.cgRtIr), optStr(e.cgRtD1mr), optStr(e.cgRtLlmr),
             ]);
             i <- @i + 1
         }
@@ -264,10 +303,10 @@ pub def encodeTracks(tracks: List Track): String = {
 }
 
 def colsToArray(cols: List String): MutArray String = {
-    let arr = arrayNew(32, "");
+    let arr = arrayNew(40, "");
     let i = cell 0;
     for c in cols {
-        if (@i < 32) arraySet(arr, @i, c);
+        if (@i < 40) arraySet(arr, @i, c);
         i <- @i + 1
     };
     arr
@@ -300,6 +339,15 @@ def entryFromCols(c: MutArray String): Entry = Entry {
     stdLoc: optParse(arrayGet(c, 23)),
     rtLoc: optParse(arrayGet(c, 24)),
     formalLoc: optParse(arrayGet(c, 25)),
+    cgCheckIr: optParse(arrayGet(c, 26)),
+    cgCheckD1mr: optParse(arrayGet(c, 27)),
+    cgCheckLlmr: optParse(arrayGet(c, 28)),
+    cgEmitIr: optParse(arrayGet(c, 29)),
+    cgEmitD1mr: optParse(arrayGet(c, 30)),
+    cgEmitLlmr: optParse(arrayGet(c, 31)),
+    cgRtIr: optParse(arrayGet(c, 32)),
+    cgRtD1mr: optParse(arrayGet(c, 33)),
+    cgRtLlmr: optParse(arrayGet(c, 34)),
 }
 
 pub def decodeTracks(text: String): List Track = {

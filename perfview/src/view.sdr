@@ -1,7 +1,7 @@
 // Perf dashboard sections (controls, KPI band, charts, commit log, methodology),
 // rendered as `html.sdr` nodes by both the native SSG and the browser islands.
 
-use std.list.{listRev, listLen, listAny}
+use std.list.{listRev, listLen, listAny, listAppend}
 use std.str.{intToStr, strContains}
 use html.{
     Node, Attr, attr, cls, id, href, target, rel, styleAttr, titleAttr, ariaLabel, typeAttr,
@@ -9,10 +9,12 @@ use html.{
     fragment, when
 }
 use model.{Entry, Track, Metric, Wall, Lps, Rss, Foot, Bin, Ir, Rt, GcShort, GcGraph, GcPar, Parsec,
-    SrcLoc, TestLoc, StdLoc, RtLoc, FormalLoc, metric, cpuLabel, comparable, emptyTrack, listToArray}
+    SrcLoc, TestLoc, StdLoc, RtLoc, FormalLoc,
+    CgCheckIr, CgCheckD1mr, CgCheckLlmr, CgEmitIr, CgEmitD1mr, CgEmitLlmr, CgRtIr, CgRtD1mr, CgRtLlmr,
+    metric, cpuLabel, comparable, emptyTrack, listToArray}
 use state.{PerfState, Ev, SetTrack, SetRange, SetRunner, QueryInput, ToggleShowAll}
-use chart.{Unit, Secs, PerSec, MiB, KiB, Millis, Lines, Series, ChartSpec, renderChart, hasAnyData, tintOf, fmtVal}
-use fmt.{fixed, whole, signedPct, dateShort, dateLong, dateIso, cleanSubject, lower}
+use chart.{Unit, Secs, PerSec, MiB, KiB, Millis, Lines, Count, Series, ChartSpec, renderChart, hasAnyData, tintOf, fmtVal}
+use fmt.{fixed, whole, compact, signedPct, dateShort, dateLong, dateIso, cleanSubject, lower}
 
 // ---------------------------------------------------------------------------
 // Data selection
@@ -86,7 +88,40 @@ pub def visibleEntries(t: Track, st: PerfState): MutArray Entry = {
 // ---------------------------------------------------------------------------
 
 def ser(key: String, label: String, m: Metric, right: Bool, c: Int, higherBetter: Bool, u: Unit): Series =
-    Series { key, label, metric: m, right, color: c, higherBetter, neutral: false, unit: u }
+    Series { key, label, metric: m, right, color: c, higherBetter, neutral: false, deterministic: false, unit: u }
+
+def serDet(key: String, label: String, m: Metric, right: Bool, c: Int, higherBetter: Bool, u: Unit): Series =
+    Series { key, label, metric: m, right, color: c, higherBetter, neutral: false, deterministic: true, unit: u }
+
+pub def cgChartSpecs(): List ChartSpec = [
+    ChartSpec {
+        id: "cg-instructions",
+        title: "Deterministic instructions (Ir)",
+        note: "Frozen parsec.sdr check/emit (left) and single-threaded bench_gc total (right) · exact counts, zero smoothing",
+        series: [
+            serDet("check-ir", "parsec check", CgCheckIr, false, 1, false, Count),
+            serDet("emit-ir", "parsec emit IR", CgEmitIr, false, 4, false, Count),
+            serDet("rt-ir", "Runtime total", CgRtIr, true, 2, false, Count),
+        ],
+        wide: false,
+        deterministic: true,
+        emptyMsg: "Awaiting Cachegrind data — recorded automatically on Linux CI runs.",
+    },
+    ChartSpec {
+        id: "cg-cache",
+        title: "Simulated cache misses (D1mr / LLmr)",
+        note: "L1 data read misses (left) and LL read misses (right) · fixed 32 KiB L1 / 8 MiB LL model",
+        series: [
+            serDet("check-d1mr", "check D1mr", CgCheckD1mr, false, 1, false, Count),
+            serDet("check-llmr", "check LLmr", CgCheckLlmr, true, 3, false, Count),
+            serDet("rt-d1mr", "Runtime D1mr", CgRtD1mr, false, 2, false, Count),
+            serDet("rt-llmr", "Runtime LLmr", CgRtLlmr, true, 5, false, Count),
+        ],
+        wide: false,
+        deterministic: true,
+        emptyMsg: "Awaiting Cachegrind data — recorded automatically on Linux CI runs.",
+    },
+]
 
 pub def chartSpecs(): List ChartSpec = [
     ChartSpec {
@@ -95,6 +130,8 @@ pub def chartSpecs(): List ChartSpec = [
         note: "Cold build of the compiler by itself · wall time (left) and throughput (right)",
         series: [ser("wall", "Wall time", Wall, false, 1, false, Secs), ser("lps", "Throughput", Lps, true, 2, true, PerSec)],
         wide: false,
+        deterministic: false,
+        emptyMsg: "",
     },
     ChartSpec {
         id: "memory",
@@ -102,6 +139,8 @@ pub def chartSpecs(): List ChartSpec = [
         note: "Maximum resident set size during the self-compile",
         series: [ser("rss", "Peak RSS", Rss, false, 3, false, MiB), ser("foot", "Footprint", Foot, false, 6, false, MiB)],
         wide: false,
+        deterministic: false,
+        emptyMsg: "",
     },
     ChartSpec {
         id: "sizes",
@@ -109,6 +148,8 @@ pub def chartSpecs(): List ChartSpec = [
         note: "Emitted LLVM IR and stage-2 binary (left) · runtime archive (right)",
         series: [ser("ir", "LLVM IR", Ir, false, 2, false, MiB), ser("bin", "Binary", Bin, false, 1, false, MiB), ser("rt", "Runtime", Rt, true, 4, false, KiB)],
         wide: false,
+        deterministic: false,
+        emptyMsg: "",
     },
     ChartSpec {
         id: "runtime",
@@ -121,21 +162,27 @@ pub def chartSpecs(): List ChartSpec = [
             ser("parsec", "parsec check", Parsec, false, 2, false, Millis),
         ],
         wide: false,
+        deterministic: false,
+        emptyMsg: "",
     },
     ChartSpec {
         id: "loc",
         title: "Codebase size",
         note: "Lines of code tracked per commit",
         series: [
-            Series { key: "src", label: "Compiler", metric: SrcLoc, right: false, color: 1, higherBetter: false, neutral: true, unit: Lines },
-            Series { key: "test", label: "Tests", metric: TestLoc, right: false, color: 3, higherBetter: false, neutral: true, unit: Lines },
-            Series { key: "formal", label: "Lean 4", metric: FormalLoc, right: false, color: 5, higherBetter: false, neutral: true, unit: Lines },
-            Series { key: "rtloc", label: "Runtime", metric: RtLoc, right: false, color: 4, higherBetter: false, neutral: true, unit: Lines },
-            Series { key: "std", label: "Stdlib", metric: StdLoc, right: false, color: 2, higherBetter: false, neutral: true, unit: Lines },
+            Series { key: "src", label: "Compiler", metric: SrcLoc, right: false, color: 1, higherBetter: false, neutral: true, deterministic: false, unit: Lines },
+            Series { key: "test", label: "Tests", metric: TestLoc, right: false, color: 3, higherBetter: false, neutral: true, deterministic: false, unit: Lines },
+            Series { key: "formal", label: "Lean 4", metric: FormalLoc, right: false, color: 5, higherBetter: false, neutral: true, deterministic: false, unit: Lines },
+            Series { key: "rtloc", label: "Runtime", metric: RtLoc, right: false, color: 4, higherBetter: false, neutral: true, deterministic: false, unit: Lines },
+            Series { key: "std", label: "Stdlib", metric: StdLoc, right: false, color: 2, higherBetter: false, neutral: true, deterministic: false, unit: Lines },
         ],
         wide: true,
+        deterministic: false,
+        emptyMsg: "",
     },
 ]
+
+pub def allChartSpecs(): List ChartSpec = listAppend(cgChartSpecs(), chartSpecs())
 
 // ---------------------------------------------------------------------------
 // Controls
@@ -211,6 +258,11 @@ def splitUnit(u: Unit, v: Float): (String, String) = match u {
     KiB -> (if (v >= 100.0) whole(v) else fixed(v, 1), "KiB"),
     Millis -> (fixed(v, 1), "ms"),
     Lines -> (whole(v), "LOC"),
+    Count ->
+        if (v >= 1000000000.0) (fixed(v / 1000000000.0, if (v >= 10000000000.0) 1 else 2), "G")
+        else if (v >= 1000000.0) (fixed(v / 1000000.0, if (v >= 10000000.0) 1 else 2), "M")
+        else if (v >= 1000.0) (fixed(v / 1000.0, if (v >= 10000.0) 1 else 2), "k")
+        else (whole(v), ""),
 }
 
 def lastWith(es: MutArray Entry, m: Metric): Int = {
@@ -239,18 +291,27 @@ def baselineFor(es: MutArray Entry, cur: Int, m: Metric): (Int, Bool) = {
     if (@found >= 0) (@found, true) else (@plain, false)
 }
 
-def kpiCell(es: MutArray Entry, label: String, m: Metric, u: Unit, higherBetter: Bool, note: String): Node = {
+def kpiCellImpl(es: MutArray Entry, label: String, m: Metric, u: Unit, higherBetter: Bool, note: String, deterministic: Bool, emptyNote: String): Node = {
     let li = lastWith(es, m);
     if (li < 0) div([cls("kpi")], [
         div([cls("kpi-l")], [text(label)]),
         div([cls("kpi-v")], [text("—")]),
-        div([cls("kpi-d")], [text("No data in selection")]),
+        div([cls("kpi-d")], [text(emptyNote)]),
     ])
     else {
         let e = arrayGet(es, li);
         let v = match metric(e, m) { Some(x) -> x, None -> 0.0 };
         let (num, unit) = splitUnit(u, v);
-        let (bi, same) = baselineFor(es, li, m);
+        let (bi, same) =
+            if (deterministic) {
+                let j = cell (li - 1);
+                let found = cell (-1);
+                while (@j >= 0 && @found < 0) {
+                    match metric(arrayGet(es, @j), m) { Some(_) -> found <- @j, None -> () };
+                    j <- @j - 1
+                };
+                (@found, true)
+            } else baselineFor(es, li, m);
         let deltaNode =
             if (bi < 0) span([cls("kpi-d")], [text(note)])
             else {
@@ -271,6 +332,20 @@ def kpiCell(es: MutArray Entry, label: String, m: Metric, u: Unit, higherBetter:
         ])
     }
 }
+
+def kpiCell(es: MutArray Entry, label: String, m: Metric, u: Unit, higherBetter: Bool, note: String): Node =
+    kpiCellImpl(es, label, m, u, higherBetter, note, false, "No data in selection")
+
+def kpiCellDet(es: MutArray Entry, label: String, m: Metric, u: Unit, higherBetter: Bool, note: String): Node =
+    kpiCellImpl(es, label, m, u, higherBetter, note, true, "Pending first Cachegrind CI run")
+
+pub def renderCgKpis(_t: Track, es: MutArray Entry): Node =
+    div([cls("kpis cg-kpis")], [
+        kpiCellDet(es, "Check Ir", CgCheckIr, Count, false, "First Cachegrind run"),
+        kpiCellDet(es, "Emit Ir", CgEmitIr, Count, false, "First Cachegrind run"),
+        kpiCellDet(es, "Runtime Ir", CgRtIr, Count, false, "First Cachegrind run"),
+        kpiCellDet(es, "Runtime LLmr", CgRtLlmr, Count, false, "First Cachegrind run"),
+    ])
 
 def commitUrl(e: Entry): String = "https://github.com/sidra-lang/sidra.sdr/commit/" + e.sha
 
@@ -360,6 +435,7 @@ pub def renderLog(t: Track, es: MutArray Entry, st: PerfState, bind: Ev -> Attr)
                         span([cls("chip-sw band-" + intToStr(tintOf(runners, cpu)))], []),
                         text(if (strLen(cpu) > 0) cpu else "—"),
                     ]),
+                    optCell(e.cgCheckIr, (v: Float) -> compact(v)),
                     optCell(e.wall, (v: Float) -> fixed(v, 2)),
                     optCell(e.lps, (v: Float) -> whole(v)),
                     optCell(e.rss, (v: Float) -> whole(v)),
@@ -378,7 +454,7 @@ pub def renderLog(t: Track, es: MutArray Entry, st: PerfState, bind: Ev -> Attr)
         div([cls("log-head")], [
             div([], [
                 h2([cls("sec-title")], [text("Commit log")]),
-                p([cls("sec-note")], [text(intToStr(@matched) + (if (strLen(q) > 0) " matching" else "") + " runs · newest first · values in s, LOC/s, MiB and ms")]),
+                p([cls("sec-note")], [text(intToStr(@matched) + (if (strLen(q) > 0) " matching" else "") + " runs · newest first · Check Ir in instructions, others in s, LOC/s, MiB and ms")]),
             ]),
             input([
                 cls("log-search"),
@@ -394,7 +470,7 @@ pub def renderLog(t: Track, es: MutArray Entry, st: PerfState, bind: Ev -> Attr)
             elem("table", [cls("log-table")], [
                 elem("thead", [], [elem("tr", [], [
                     th("Commit", ""), th("Change", ""), th("Date", ""), th("Runner", ""),
-                    th("Wall", "num"), th("LOC/s", "num"), th("RSS", "num"), th("IR", "num"),
+                    th("Check Ir", "num"), th("Wall", "num"), th("LOC/s", "num"), th("RSS", "num"), th("IR", "num"),
                     th("Binary", "num"), th("GC", "num"), th("parsec", "num"),
                 ])]),
                 elem("tbody", [], listRev(@rowsRev)),
@@ -430,6 +506,19 @@ pub def renderMethod(t: Track): Node =
                 text("Median wall time of the "), code([], [text("bench_gc")]),
                 text(" suites and a cold "), code([], [text("sidra check")]),
                 text(" of parsec.sdr pinned at 147bb64."),
+            ]),
+            mItem("Cachegrind", [
+                text("Valgrind Cachegrind with "),
+                code([], [text("--cache-sim=yes --I1=32768,8,64 --D1=32768,8,64 --LL=8388608,16,64")]),
+                text(" and "),
+                code([], [text("SIDRA_JOBS=1")]),
+                text(" across frozen "),
+                code([], [text("parsec.sdr@147bb64")]),
+                text(" check/emit and scaled single-threaded "),
+                code([], [text("bench_gc")]),
+                text(" scenarios 1–4. "),
+                code([], [text("LLmr = ILmr + DLmr")]),
+                text("."),
             ]),
             mItem("Runners", [
                 text(t.runner + ". "),

@@ -14,7 +14,7 @@ use state.{
     initialState, toggleHidden
 }
 use view.{
-    trackOf, visibleEntries, chartSpecs, renderControls, renderKpis, renderRunnerNote,
+    trackOf, visibleEntries, allChartSpecs, renderControls, renderKpis, renderCgKpis, renderRunnerNote,
     renderChartSlot, renderLog, renderMethod
 }
 
@@ -102,8 +102,12 @@ def main(): Void = {
         let t = trackOf(@gTracks, st.track);
         renderKpis(t, visibleEntries(t, st))
     });
+    mountIsland("cg-kpis", "perf-cg-kpis", (st: PerfState) -> {
+        let t = trackOf(@gTracks, st.track);
+        renderCgKpis(t, visibleEntries(t, st))
+    });
     mountIsland("note", "perf-note", (st: PerfState) -> renderRunnerNote(trackOf(@gTracks, st.track)));
-    for spec in chartSpecs() {
+    for spec in allChartSpecs() {
         mountIsland("c:" + spec.id, "slot-" + spec.id, (st: PerfState) -> {
             let t = trackOf(@gTracks, st.track);
             renderChartSlot(spec, t, visibleEntries(t, st), st, bind, true)
