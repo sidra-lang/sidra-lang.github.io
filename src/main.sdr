@@ -98,7 +98,7 @@ def exampleSpecs(): List ExampleSpec = [
         file: "05_send_concurrency.sdr",
         title: "Send & Conc",
         mode: "console",
-        summary: "Compile-time Send checking on parTabulate, plus deterministic virtual-clock std.conc.sim.",
+        summary: "Compile-time Send checking on parTabulate, plus lock-free AtomicInt and numCpu() from std.conc.",
         exports: [],
     },
     ExampleSpec {

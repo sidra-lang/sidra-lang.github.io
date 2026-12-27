@@ -1,6 +1,6 @@
-// Sidra — Compile-Time `Send`, `parTabulate` & Deterministic `Conc` Sim
+// Sidra — Compile-Time `Send`, `parTabulate` & `std.conc` Atomics
 use std.str.intToStr
-use std.conc.sim.{Conc, runConcSim}
+use std.conc.{atomicNew, atomicAdd, atomicLoad, numCpu}
 
 def isPrime(n: Int): Bool =
     if (n < 2) false
@@ -25,12 +25,15 @@ def countPrimesInBucket(start: Int, size: Int): Int = {
 def main(): Void = {
     let buckets = 4;
     let span = 250;
+    let done = atomicNew(0);
 
     // Uncomment `bad` to see compile-time `Send` rejection:
     // let bad = cell 0;
     let counts = parTabulate(buckets, b -> {
         // bad <- b;   // <-- error: Cell is !Send
-        countPrimesInBucket(b * span, span)
+        let c = countPrimesInBucket(b * span, span);
+        let _ = atomicAdd(done, 1);
+        c
     });
 
     let total = cell 0;
@@ -40,14 +43,5 @@ def main(): Void = {
         total <- @total + c
     };
     printLn("Total primes in [0.." + intToStr(buckets * span - 1) + "]: " + intToStr(@total));
-    printLn("-----------------------------------------");
-    let elapsed = runConcSim(42, () -> {
-        Conc.spawn(() -> {
-            Conc.sleepMs(15);
-            printLn("  [sim] worker finished at virtual " + intToStr(Conc.nowMs()) + "ms")
-        });
-        Conc.sleepMs(30);
-        Conc.nowMs()
-    });
-    printLn("Deterministic Conc sim finished at " + intToStr(elapsed) + "ms")
+    printLn("Completed " + intToStr(atomicLoad(done)) + "/" + intToStr(buckets) + " buckets (numCpu=" + intToStr(numCpu()) + ")")
 }

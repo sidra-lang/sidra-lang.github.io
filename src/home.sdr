@@ -186,7 +186,7 @@ def renderLanguageSection(): Node =
                     text(" checks across M:N stackful fibers, structured "), code([], [text("FiberScope")]),
                     text(" cancellation, "), code([], [text("Task")]), text("s, "), code([], [text("Actor")]),
                     text("s, and "), code([], [text("MVar")]), text("/"), code([], [text("Chan")]),
-                    text(" — with deterministic virtual-clock testing via "), code([], [text("std.conc.sim")]), text("."),
+                    text(" — unified in "), code([], [text("std.conc")]), text(" alongside lock-free "), code([], [text("AtomicInt")]), text(" and "), code([], [text("parTabulate")]), text("."),
                 ]),
                 featCard("06", "Write once, target native & web", [
                     text("Compile the same codebase via LLVM 20 to "), code([], [text("native")]),
