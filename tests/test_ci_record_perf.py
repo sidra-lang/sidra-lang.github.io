@@ -236,6 +236,21 @@ class TestMeasureCachegrind(unittest.TestCase):
         ):
             self.assertEqual(rec.detect_cpu_model(), "AMD EPYC 9V45 96-Core Processor")
 
+    def test_format_failure_excerpt_strips_time_and_valgrind_noise(self) -> None:
+        stderr = (
+            "==1234== Memcheck, a memory error detector\n"
+            "/tmp/parsec-src/src/direct.sdr:20:13: error[import]: item 'Reflect' not found in module 'std.eff'\n"
+            "  near: Reflect\n"
+            "==1234== For lists of detected and suppressed errors, rerun with: -s\n"
+            "\tCommand being timed: \"sidra check --no-cache\"\n"
+            "\tVoluntary context switches: 12\n"
+            "\tExit status: 1\n"
+        )
+        got = rec.format_failure_excerpt("", stderr)
+        self.assertIn("item 'Reflect' not found in module 'std.eff'", got)
+        self.assertNotIn("Voluntary context switches", got)
+        self.assertNotIn("==1234==", got)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -475,6 +475,48 @@ def parse_cachegrind_summary(text: str) -> Optional[Dict[str, int]]:
     }
 
 
+def format_failure_excerpt(stdout: str, stderr: str, limit: int = 400) -> str:
+    """Extract the actionable diagnostic excerpt, stripping `/usr/bin/time` and Valgrind noise."""
+    noise_prefixes = (
+        "==",
+        "--",
+        "Command being timed:",
+        "User time (seconds):",
+        "System time (seconds):",
+        "Percent of CPU this job got:",
+        "Elapsed (wall clock) time",
+        "Average shared text size",
+        "Average unshared data size",
+        "Average stack size",
+        "Average total size",
+        "Maximum resident set size",
+        "Average resident set size",
+        "Major (requiring I/O) page faults:",
+        "Minor (reclaiming a frame) page faults:",
+        "Voluntary context switches:",
+        "Involuntary context switches:",
+        "Swaps:",
+        "File system inputs:",
+        "File system outputs:",
+        "Socket messages sent:",
+        "Socket messages received:",
+        "Signals delivered:",
+        "Page size (bytes):",
+        "Exit status:",
+    )
+    cleaned_lines = [
+        raw.strip()
+        for raw in (stderr or "").splitlines()
+        if raw.strip() and not raw.strip().startswith(noise_prefixes)
+    ]
+    text = "\n".join(cleaned_lines).strip()
+    if not text:
+        text = (stdout or "").strip()
+    if not text:
+        text = (stderr or "").strip()
+    return text[:limit]
+
+
 def run_cachegrind(
     cmd: List[str],
     cwd: Optional[str] = None,
@@ -498,8 +540,8 @@ def run_cachegrind(
             return None
         elapsed_s = time.perf_counter() - t0
         if proc.returncode != 0:
-            tail = (proc.stderr or proc.stdout or "")[-240:].strip()
-            log(f"  cachegrind[{label}] failed (rc={proc.returncode}, {elapsed_s:.1f}s): {tail}")
+            excerpt = format_failure_excerpt(proc.stdout or "", proc.stderr or "")
+            log(f"  cachegrind[{label}] failed (rc={proc.returncode}, {elapsed_s:.1f}s): {excerpt}")
             return None
         if not out_file.exists():
             log(f"  cachegrind[{label}] did not produce {out_file}")
@@ -650,7 +692,8 @@ def measure_parsec_check(
     for _ in range(repeats):
         r = run_timed([str(sidra_bin), "check", "--no-cache"], cwd=str(parsec_dir), env=env, timeout=90)
         if not r["ok"]:
-            log(f"  parsec check failed: {(r['stderr'] or r['stdout'])[-200:]}")
+            excerpt = format_failure_excerpt(r["stdout"] or "", r["stderr"] or "")
+            log(f"  parsec check failed (rc={r['returncode']}): {excerpt}")
             return None
         walls.append(r["wall_ms"])
     return round(statistics.median(walls), 1) if walls else None

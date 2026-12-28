@@ -38,7 +38,8 @@ jobs:
         run: |
           git clone --depth 1 --single-branch --branch main https://github.com/sidra-lang/sidra.sdr.git .sidra-src
           git clone https://github.com/sidra-lang/parsec.sdr.git /tmp/parsec-src
-          git -C /tmp/parsec-src checkout 147bb64c654f44711264c41b679f78abf1819bab || true
+          # Pinned at 009dab8 (same src/core.sdr as 147bb64; drops removed std.eff.Reflect bridge after PR #419)
+          git -C /tmp/parsec-src checkout 009dab8508446d8c203bdbc39f26f5d3de7b799e
 
       - name: Compute Stage-2 compiler cache key
         id: ckey

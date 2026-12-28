@@ -505,7 +505,7 @@ pub def renderMethod(t: Track): Node =
             mItem("Runtime", [
                 text("Median wall time of the "), code([], [text("bench_gc")]),
                 text(" suites and a cold "), code([], [text("sidra check")]),
-                text(" of parsec.sdr pinned at 147bb64."),
+                text(" of parsec.sdr pinned at 009dab8 (147bb64 prior to f9833a0; drops removed std.eff.Reflect bridge)."),
             ]),
             mItem("Cachegrind", [
                 text("Valgrind Cachegrind with "),
@@ -513,7 +513,7 @@ pub def renderMethod(t: Track): Node =
                 text(" and "),
                 code([], [text("SIDRA_JOBS=1")]),
                 text(" across frozen "),
-                code([], [text("parsec.sdr@147bb64")]),
+                code([], [text("parsec.sdr@009dab8")]),
                 text(" check/emit and scaled single-threaded "),
                 code([], [text("bench_gc")]),
                 text(" scenarios 1–4. "),
