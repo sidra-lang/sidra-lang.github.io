@@ -3,42 +3,42 @@ use std.str.floatToStr
 use sys.ffi.{withStack, offset, writeF32Le, readF32Le}
 
 def dotProductInScratch(): Float =
-    withStack(1024, (buf) -> {
-        let n = 128;
-        let lhs = buf;
-        let rhs = offset(buf, n * 4);
+  withStack(1024, (buf) -> {
+    let n = 128;
+    let lhs = buf;
+    let rhs = offset(buf, n * 4);
 
-        // Fill two Float32 vectors directly in scratch stack memory
-        let i = cell 0;
-        while (@i < n) {
-            let idx = @i;
-            let off = idx * 4;
-            let v1 = intToFloat(idx + 1) * 0.5;
-            let v2 = intToFloat(n - idx) * 0.25;
-            writeF32Le(lhs, off, floatToF32(v1));
-            writeF32Le(rhs, off, floatToF32(v2));
-            i <- idx + 1
-        };
+    // Fill two Float32 vectors directly in scratch stack memory
+    let i = cell 0;
+    while (@i < n) {
+      let idx = @i;
+      let off = idx * 4;
+      let v1 = intToFloat(idx + 1) * 0.5;
+      let v2 = intToFloat(n - idx) * 0.25;
+      writeF32Le(lhs, off, floatToF32(v1));
+      writeF32Le(rhs, off, floatToF32(v2));
+      i <- idx + 1
+    };
 
-        // Zero-copy dot product inside the `local` stack region
-        let sum = cell 0.0;
-        let j = cell 0;
-        while (@j < n) {
-            let off = @j * 4;
-            let a = f32ToFloat(readF32Le(lhs, off));
-            let b = f32ToFloat(readF32Le(rhs, off));
-            sum <- @sum + a * b;
-            j <- @j + 1
-        };
+    // Zero-copy dot product inside the `local` stack region
+    let sum = cell 0.0;
+    let j = cell 0;
+    while (@j < n) {
+      let off = @j * 4;
+      let a = f32ToFloat(readF32Le(lhs, off));
+      let b = f32ToFloat(readF32Le(rhs, off));
+      sum <- @sum + a * b;
+      j <- @j + 1
+    };
 
-        // Try uncommenting the line below and clicking Check / Run:
-        // lhs   // <-- Compile error: `local Ptr` cannot escape withStack!
-        @sum
-    })
+    // Try uncommenting the line below and clicking Check / Run:
+    // lhs   // <-- Compile error: `local Ptr` cannot escape withStack!
+    @sum
+  })
 
 def main(): Void = {
-    let res = dotProductInScratch();
-    printLn("Zero-copy local stack dot product (n=128):");
-    printLn("  result = " + floatToStr(res));
-    printLn("  status = scratch memory deterministically reclaimed at scope exit")
+  let res = dotProductInScratch();
+  printLn("Zero-copy local stack dot product (n=128):");
+  printLn("  result = " + floatToStr(res));
+  printLn("  status = scratch memory deterministically reclaimed at scope exit")
 }

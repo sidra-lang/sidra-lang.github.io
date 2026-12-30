@@ -3,52 +3,52 @@ use std.str.{intToStr, floatToStr}
 use std.math.pi
 
 pub data Shape {
-    Circle(Float),
-    Rect { w: Float, h: Float },
-    Triangle { base: Float, height: Float },
+  Circle(Float),
+  Rect { w: Float, h: Float },
+  Triangle { base: Float, height: Float },
 } : Eq
 
 pub data Ratio {
-    num: Int,
-    den: Int,
+  num: Int,
+  den: Int,
 }
 
 instance Eq Ratio {
-    def (==)(a: Ratio, b: Ratio): Bool = a.num * b.den == b.num * a.den
+  def (==)(a: Ratio, b: Ratio): Bool = a.num * b.den == b.num * a.den
 }
 
 pub concept Describe a {
-    def describe(x: a): String
+  def describe(x: a): String
 }
 
 instance Describe Shape {
-    def describe(s: Shape): String = match s {
-        Circle(r) -> "Circle(r=" + floatToStr(r) + ")",
-        Rect { w, h } -> "Rect(" + floatToStr(w) + " x " + floatToStr(h) + ")",
-        Triangle { base, height } -> "Triangle(b=" + floatToStr(base) + ", h=" + floatToStr(height) + ")",
-    }
+  def describe(s: Shape): String = match s {
+    Circle(r) -> "Circle(r=" + floatToStr(r) + ")",
+    Rect { w, h } -> "Rect(" + floatToStr(w) + " x " + floatToStr(h) + ")",
+    Triangle { base, height } -> "Triangle(b=" + floatToStr(base) + ", h=" + floatToStr(height) + ")",
+  }
 }
 
 def area(s: Shape): Float = match s {
-    Circle(r) -> pi() * r * r,
-    Rect { w, h } -> w * h,
-    Triangle { base, height } -> 0.5 * base * height,
+  Circle(r) -> pi() * r * r,
+  Rect { w, h } -> w * h,
+  Triangle { base, height } -> 0.5 * base * height,
 }
 
 def main(): Void = {
-    let shapes = [
-        Circle(3.0),
-        Rect { w: 4.5, h: 2.0 },
-        Triangle { base: 6.0, height: 3.5 },
-    ];
-    for s in shapes {
-        printLn("  " + describe(s) + "  ->  area = " + floatToStr(area(s)))
-    };
-    let total = foldl(shapes, 0.0, (acc, s) -> acc + area(s));
-    let half = Ratio { num: 1, den: 2 };
-    let twoQuarters = Ratio { num: 2, den: 4 };
-    printLn("-----------------------------------------");
-    printLn("Total area: " + floatToStr(total));
-    printLn("Derived Eq (Circle(3.0) == Circle(3.0)): " + if (Circle(3.0) == Circle(3.0)) "true" else "false");
-    printLn("Custom def (==) (1/2 == 2/4): " + if (half == twoQuarters) "true" else "false")
+  let shapes = [
+    Circle(3.0),
+    Rect { w: 4.5, h: 2.0 },
+    Triangle { base: 6.0, height: 3.5 },
+  ];
+  for s in shapes {
+    printLn("  " + describe(s) + "  ->  area = " + floatToStr(area(s)))
+  };
+  let total = foldl(shapes, 0.0, (acc, s) -> acc + area(s));
+  let half = Ratio { num: 1, den: 2 };
+  let twoQuarters = Ratio { num: 2, den: 4 };
+  printLn("-----------------------------------------");
+  printLn("Total area: " + floatToStr(total));
+  printLn("Derived Eq (Circle(3.0) == Circle(3.0)): " + if (Circle(3.0) == Circle(3.0)) "true" else "false");
+  printLn("Custom def (==) (1/2 == 2/4): " + if (half == twoQuarters) "true" else "false")
 }
