@@ -89,9 +89,9 @@ def exampleSpecs(): List ExampleSpec = [
     ExampleSpec {
         id: "scoped-arena",
         file: "04_scoped_arena.sdr",
-        title: "$Scoped",
+        title: "local Stack",
         mode: "console",
-        summary: "Deterministic $Scoped stack scratchpad with RawPtr and compile-time lifetime enforcement.",
+        summary: "Deterministic local stack scratchpad with local Ptr and compile-time region enforcement.",
         exports: [],
     },
     ExampleSpec {
@@ -617,7 +617,7 @@ def generateSite(opts: CliOpts): Result Void String = {
             title: "Performance Tracker",
             kind: "guide",
             scope: "Benchmarks",
-            signature: "Continuous compiler build speed, peak RSS, artifacts, and runtime GC trends",
+            signature: "Continuous compiler build speed, peak RSS, artifacts, and runtime RC trends",
             summary: "Live ubuntu-24.04 CI benchmarks with explicit runner CPU bands and historical archive.",
             href: "perf/index.html",
         },

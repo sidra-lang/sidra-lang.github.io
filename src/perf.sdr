@@ -5,7 +5,7 @@
 use std.list.listRev
 use std.str.intToStr
 use html.{
-    Node, Attr, attr, cls, id, href, hidden, ariaLabel,
+    Node, Attr, attr, cls, id, href, target, rel, hidden, ariaLabel,
     text, elem, div, header, section, h1, h2, p, a, span, code, moduleScript
 }
 use theme.{GuideSpec, ApiNavEntry, PageChrome, renderFullWidthLayoutWithScripts, styleTag}
@@ -55,7 +55,7 @@ pub def renderPerfPage(
 
     let ch = PageChrome {
         pageTitle: "Performance Tracker — Sidra",
-        description: "Continuous compiler self-compile speed, peak RSS memory, artifact sizes, and runtime GC latency benchmarks for Sidra.",
+        description: "Continuous compiler self-compile speed, peak RSS memory, artifact sizes, and Perceus RC runtime latency benchmarks for Sidra.",
         rootPrefix: "../",
         activeSection: "perf",
         activePath: "perf/index.html",
@@ -88,6 +88,8 @@ pub def renderPerfPage(
                             a([href("data/ci-history.json")], [text("ci-history.json")]),
                             text(" · "),
                             a([href("data/history.json")], [text("history.json")]),
+                            text(" · "),
+                            a([href("https://github.com/sidra-lang/benchmarks"), target("_blank"), rel("noopener noreferrer")], [text("benchmarks ↗")]),
                         ]),
                     ]),
                 ]),

@@ -155,11 +155,11 @@ pub def chartSpecs(): List ChartSpec = [
     ChartSpec {
         id: "runtime",
         title: "Runtime latency",
-        note: "GC microbenchmarks and a frozen parsec.sdr type-check workload",
+        note: "Perceus RC runtime microbenchmarks and a frozen parsec.sdr type-check workload",
         series: [
-            ser("gcs", "GC short-lived", GcShort, false, 1, false, Millis),
-            ser("gcg", "GC graph", GcGraph, false, 3, false, Millis),
-            ser("gcp", "GC multicore", GcPar, false, 4, false, Millis),
+            ser("gcs", "RC short-lived", GcShort, false, 1, false, Millis),
+            ser("gcg", "RC graph", GcGraph, false, 3, false, Millis),
+            ser("gcp", "RC multicore", GcPar, false, 4, false, Millis),
             ser("parsec", "parsec check", Parsec, false, 2, false, Millis),
         ],
         wide: false,
@@ -375,7 +375,7 @@ pub def renderKpis(t: Track, es: MutArray Entry): Node = {
                 kpiCell(es, "LLVM IR", Ir, MiB, false, "First run"),
                 kpiCell(es, "Binary", Bin, MiB, false, "First run"),
                 kpiCell(es, "Runtime archive", Rt, KiB, false, "First run"),
-                kpiCell(es, "GC short-lived", GcShort, Millis, false, "First run"),
+                kpiCell(es, "RC short-lived", GcShort, Millis, false, "First run"),
                 kpiCell(es, "parsec check", Parsec, Millis, false, "First run"),
             ]),
         ])
@@ -472,7 +472,7 @@ pub def renderLog(t: Track, es: MutArray Entry, st: PerfState, bind: Ev -> Attr)
                 elem("thead", [], [elem("tr", [], [
                     th("Commit", ""), th("Change", ""), th("Date", ""), th("Runner", ""),
                     th("Check Ir", "num"), th("Wall", "num"), th("LOC/s", "num"), th("RSS", "num"), th("IR", "num"),
-                    th("Binary", "num"), th("GC", "num"), th("parsec", "num"),
+                    th("Binary", "num"), th("RC", "num"), th("parsec", "num"),
                 ])]),
                 elem("tbody", [], listRev(@rowsRev)),
             ]),

@@ -9,11 +9,11 @@ pub def isSidraKeyword(w: String): Bool =
     w == "pub" || w == "opaque" || w == "def" || w == "data" || w == "type"
     || w == "concept" || w == "auto" || w == "instance" || w == "effect"
     || w == "use" || w == "extern" || w == "noalloc" || w == "ptr" || w == "init"
-    || w == "verified" || w == "requires" || w == "ensures" || w == "invariant" || w == "decreases"
+    || w == "verified" || w == "requires" || w == "ensures" || w == "invariant" || w == "decreases" || w == "modifies"
     || w == "let" || w == "cell" || w == "if" || w == "else" || w == "while"
     || w == "for" || w == "in" || w == "break" || w == "continue" || w == "defer"
-    || w == "match" || w == "boundary" || w == "exit" || w == "reify" || w == "resume"
-    || w == "multi" || w == "forall" || w == "exists" || w == "old"
+    || w == "match" || w == "boundary" || w == "exit" || w == "resume"
+    || w == "forall" || w == "exists" || w == "old"
     || w == "true" || w == "false"
 
 def pushSpan(b: Bytes, clsName: String, content: String): Void = {

@@ -1,4 +1,4 @@
-// Sidra — $Scoped Zero-Copy Stack Scratchpad (Compile-Time Lifetime Safety)
+// Sidra — `local` Zero-Copy Stack Scratchpad (Compile-Time Region Safety)
 use std.str.floatToStr
 use sys.ffi.{withStack, offset, writeF32Le, readF32Le}
 
@@ -20,7 +20,7 @@ def dotProductInScratch(): Float =
             i <- idx + 1
         };
 
-        // Zero-copy dot product inside the $Scoped region
+        // Zero-copy dot product inside the `local` stack region
         let sum = cell 0.0;
         let j = cell 0;
         while (@j < n) {
@@ -32,13 +32,13 @@ def dotProductInScratch(): Float =
         };
 
         // Try uncommenting the line below and clicking Check / Run:
-        // lhs   // <-- Compile error: $Scoped pointer cannot escape withStack!
+        // lhs   // <-- Compile error: `local Ptr` cannot escape withStack!
         @sum
     })
 
 def main(): Void = {
     let res = dotProductInScratch();
-    printLn("Zero-copy $Scoped dot product (n=128):");
+    printLn("Zero-copy local stack dot product (n=128):");
     printLn("  result = " + floatToStr(res));
     printLn("  status = scratch memory deterministically reclaimed at scope exit")
 }

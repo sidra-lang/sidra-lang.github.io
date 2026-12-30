@@ -60,9 +60,22 @@ export async function createSidraPlayground(compilerUrl = "/prebuilt/sidra-compi
     const prevPrint = globalThis.__sidra_print;
     globalThis.__sidra_print = (line) => stdout.push(String(line));
     try {
-      const runnable = jsCode
-        .replace(/^export function /gm, "function ")
-        .replace(/^export const /gm, "const ") +
+      const runnable =
+        jsCode
+          .replace(/^\s*export\s*\{([^}]*)\}\s*;?\s*$/gm, (_, specList) =>
+            specList
+              .split(",")
+              .map((s) => s.trim())
+              .filter(Boolean)
+              .map((spec) => {
+                const m = spec.match(/^([A-Za-z_$][\w$]*)\s+as\s+([A-Za-z_$][\w$]*)$/);
+                return m && m[1] !== m[2] ? `const ${m[2]} = ${m[1]};` : "";
+              })
+              .filter(Boolean)
+              .join("\n")
+          )
+          .replace(/^\s*export\s+default\s+/gm, "")
+          .replace(/^\s*export\s+(?=(?:async\s+)?(?:function|const|let|var|class)\b)/gm, "") +
         '\nif (typeof main === "function") main();\n';
       const fn = new Function(runnable);
       fn();

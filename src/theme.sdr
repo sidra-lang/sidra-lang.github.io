@@ -96,7 +96,7 @@ pub def guideSpecs(): List GuideSpec = [
         slug: "formal",
         title: "Formal Semantics (Lean 4)",
         navTitle: "Formal Proofs",
-        subtitle: "22 zero-sorry Lean 4 modules mechanizing Core Sidra safety, concurrency, GC, VCG, and optimization soundness.",
+        subtitle: "22 zero-sorry Lean 4 modules mechanizing Core Sidra safety, concurrency, memory/regions, VCG, and optimization soundness.",
         srcPath: "formal/SPEC.md",
     },
 ]
@@ -324,6 +324,7 @@ def renderFooter(rootPrefix: String): Node =
                     ul([], [
                         li([], [a([href(rootPrefix + "playground/index.html")], [text("Playground")])]),
                         li([], [a([href(rootPrefix + "perf/index.html")], [text("Performance Tracker")])]),
+                        li([], [a([href("https://github.com/sidra-lang/benchmarks"), target("_blank"), rel("noopener noreferrer")], [text("Benchmark Suites ↗")])]),
                         li([], [a([href(rootPrefix + "docs/formal.html")], [text("Lean 4 Proofs")])]),
                         li([], [a([href("https://github.com/sidra-lang/sidra.sdr/releases/latest"), target("_blank"), rel("noopener noreferrer")], [text("Releases ↗")])]),
                     ]),

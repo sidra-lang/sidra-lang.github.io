@@ -32,7 +32,7 @@ def renderHero(heroCode: String): Node =
             div([], [
                 p([cls("eyebrow")], [
                     elem("b", [], [text("SIDRA")]),
-                    text(" · V0.8 · FUNCTIONAL-SYSTEMS LANGUAGE"),
+                    text(" · V0.9 · FUNCTIONAL-SYSTEMS LANGUAGE"),
                 ]),
                 h1([cls("hero-title")], [
                     text("Clarity"),
@@ -41,7 +41,7 @@ def renderHero(heroCode: String): Node =
                     span([cls("soft")], [text("all the way down.")]),
                 ]),
                 p([cls("hero-lead")], [
-                    text("Direct-style algebraic effects, built-in Z3 contract proofs, and LLVM 20 native speed — compiling cleanly to native binaries, iOS, WebAssembly GC, and JavaScript."),
+                    text("Direct-style algebraic effects, Perceus reference counting with zero STW pauses, built-in Z3 contract proofs, and LLVM 20 native speed — compiling cleanly to native binaries, iOS, WebAssembly GC, and JavaScript."),
                 ]),
                 div([cls("hero-actions")], [
                     a([cls("btn btn-primary"), href("docs/getting-started.html")], [
@@ -92,27 +92,26 @@ def latestEntry(t: Track): Option Entry = {
 }
 
 def renderFacts(ciTrack: Track): Node = {
-    let (lpsVal, locDesc, rtVal) = match latestEntry(ciTrack) {
+    let (lpsVal, rtVal) = match latestEntry(ciTrack) {
         Some(e) -> {
-            let lpsStr = match e.lps { Some(v) -> whole(v), None -> "7,100+" };
-            let locStr = match e.srcLoc { Some(v) -> whole(v) + "-LOC", None -> "160k-LOC" };
-            let rtStr = match e.rt { Some(v) -> whole(v) + " KiB", None -> "690 KiB" };
-            (lpsStr, locStr, rtStr)
+            let lpsStr = match e.lps { Some(v) -> whole(v), None -> "4,200+" };
+            let rtStr = match e.rt { Some(v) -> whole(v) + " KiB", None -> "490 KiB" };
+            (lpsStr, rtStr)
         },
-        None -> ("7,100+", "160k-LOC", "690 KiB"),
+        None -> ("4,200+", "490 KiB"),
     };
     div([cls("wrap")], [
         section([cls("facts"), ariaLabel("Key capabilities")], [
             div([cls("fact")], [
-                div([cls("fact-v")], [text("0"), span([cls("fact-u")], [text("async coloring")])]),
+                div([cls("fact-v")], [text("0"), span([cls("fact-u")], [text("STW pauses")])]),
                 p([cls("fact-l")], [
-                    text("Direct-style algebraic effects specialize hot handlers into direct calls with zero heap allocation."),
+                    text("Perceus reference counting, borrow inference, FBIP in-place reuse, and static stack/scope allocation — zero tracing GC pauses."),
                 ]),
             ]),
             div([cls("fact")], [
-                div([cls("fact-v")], [text("Z3"), span([cls("fact-u")], [text("static proofs")])]),
+                div([cls("fact-v")], [text("1,070+"), span([cls("fact-u")], [text("Z3 proofs")])]),
                 p([cls("fact-l")], [
-                    text("In-place contracts and bounded protocol checks proved at compile time and erased in release. "),
+                    text("500+ verified compiler functions proved statically by Z3/Bitwuzla and erased in release, alongside 22 zero-sorry Lean 4 modules. "),
                     a([href("docs/formal.html")], [text("Formal core")]),
                 ]),
             ]),
@@ -126,7 +125,7 @@ def renderFacts(ciTrack: Track): Node = {
             div([cls("fact")], [
                 div([cls("fact-v")], [text(lpsVal), span([cls("fact-u")], [text("LOC/s")])]),
                 p([cls("fact-l")], [
-                    text("Cold build speed on a " + locDesc + " codebase, paired with a " + rtVal + " runtime archive. "),
+                    text("Cold build speed across a ~257k-LOC pure-Sidra self-hosted toolchain, paired with a " + rtVal + " runtime archive. "),
                     a([href("perf/index.html")], [text("Benchmarks")]),
                 ]),
             ]),
@@ -158,15 +157,16 @@ def renderLanguageSection(): Node =
                     code([], [text("match ... { effect Op(...) -> ... }")]),
                     text(". No "), code([], [text("async")]), text("/"), code([], [text("await")]),
                     text(" split or monad stacks: L1 tail-resumptive handlers compile to direct calls, L2 aborts unwind with "),
-                    code([], [text("defer")]), text(", and L3 powers fibers and multi-shot control."),
+                    code([], [text("defer")]), text(", and L3 compiles one-shot continuations to native Fibers and Selective CPS."),
                 ]),
                 featCard("02", "Built-in Z3 verification", [
                     text("Annotate critical functions with "), code([], [text("verified def")]), text(", "),
                     code([], [text("requires")]), text(", "), code([], [text("ensures")]), text(", "),
                     code([], [text("invariant")]), text(", "), code([], [text("decreases")]),
                     text(", and "), code([], [text("modifies")]),
-                    text(" — plus bounded "), code([], [text("--protocol")]),
-                    text(" state-machine checks. Proved statically by Z3/Bitwuzla, checked in tests, and erased to zero cost in release."),
+                    text(" — plus "), code([], [text("--protocol --induction")]), text(", "), code([], [text("--equiv")]),
+                    text(", "), code([], [text("--bound-adt")]), text(", and "), code([], [text("--check-wired")]),
+                    text(". Proved statically by Z3/Bitwuzla, checked in tests, and erased to zero cost in release."),
                 ]),
                 featCard("03", "Hindley-Milner & open Concepts", [
                     text("Full type inference, algebraic data types with Maranget exhaustiveness checking, "),
@@ -174,19 +174,20 @@ def renderLanguageSection(): Node =
                     code([], [text("Generic")]), text(" deriving ("), code([], [text(": Eq, Ord")]), text(")."),
                 ]),
                 featCard("04", "Direct-style ergonomics", [
-                    text("Write linear, readable code with "), code([], [text("for x in xs")]),
-                    text(", lexical "), code([], [text("boundary")]), text("/"), code([], [text("exit")]),
+                    text("Write linear, readable code with immutable state loops ("), code([], [text("for (i = 0, acc = 0)")]),
+                    text("), "), code([], [text("for x in xs")]), text(" ("), code([], [text("Iterable")]), text("/"), code([], [text("Cursor")]),
+                    text("), "), code([], [text("f\"...\"")]), text(" interpolation, lexical "), code([], [text("boundary")]), text("/"), code([], [text("exit")]),
                     text(", LIFO "), code([], [text("defer")]), text(", "), code([], [text("?")]),
-                    text(" propagation, "), code([], [text("??")]), text(" coalescing, "),
-                    code([], [text("let..else")]), text(", record updates ("),
-                    code([], [text("{ ..base, x }")]), text("), and operator overloading."),
+                    text(", "), code([], [text("??")]), text(", "), code([], [text("let..else")]),
+                    text(", and record updates ("), code([], [text("{ ..base, x }")]), text(")."),
                 ]),
                 featCard("05", "Structured Send concurrency", [
                     text("Compile-time race freedom via coinductive "), code([], [text("Send")]),
                     text(" checks across M:N stackful fibers, structured "), code([], [text("FiberScope")]),
                     text(" cancellation, "), code([], [text("Task")]), text("s, "), code([], [text("Actor")]),
                     text("s, and "), code([], [text("MVar")]), text("/"), code([], [text("Chan")]),
-                    text(" — unified in "), code([], [text("std.conc")]), text(" alongside lock-free "), code([], [text("AtomicInt")]), text(" and "), code([], [text("parTabulate")]), text("."),
+                    text(" — unified in O(1)-stack "), code([], [text("std.conc")]), text(" alongside "), code([], [text("std.conc.sim")]),
+                    text(", lock-free "), code([], [text("AtomicInt")]), text(", and "), code([], [text("parTabulate")]), text("."),
                 ]),
                 featCard("06", "Write once, target native & web", [
                     text("Compile the same codebase via LLVM 20 to "), code([], [text("native")]),
@@ -199,18 +200,18 @@ def renderLanguageSection(): Node =
     ])
 
 def renderPerformanceSection(ciTrack: Track): Node = {
-    let (lpsNum, wallNote, rtNum, gcNum) = match latestEntry(ciTrack) {
+    let (lpsNum, wallNote, rtNum, rcNum) = match latestEntry(ciTrack) {
         Some(e) -> {
-            let lpsStr = match e.lps { Some(v) -> whole(v), None -> "7,178" };
+            let lpsStr = match e.lps { Some(v) -> whole(v), None -> "4,192" };
             let wallStr = match (e.wall, e.srcLoc) {
-                (Some(w), Some(loc)) -> fixed(w, 1) + " s cold build (" + whole(loc) + " LOC)",
+                (Some(w), Some(loc)) -> fixed(w, 1) + " s cold build (" + whole(loc) + " compiler LOC)",
                 _ -> "Cold full-build throughput",
             };
-            let rtStr = match e.rt { Some(v) -> whole(v), None -> "689" };
-            let gcStr = match e.gcShort { Some(v) -> fixed(v, 1), None -> "58.2" };
-            (lpsStr, wallStr, rtStr, gcStr)
+            let rtStr = match e.rt { Some(v) -> whole(v), None -> "489" };
+            let rcStr = match e.gcShort { Some(v) -> fixed(v, 1), None -> "64.0" };
+            (lpsStr, wallStr, rtStr, rcStr)
         },
-        None -> ("7,178", "Cold full-build throughput", "689", "58.2"),
+        None -> ("4,192", "Cold full-build throughput", "489", "64.0"),
     };
     section([cls("sec"), id("performance"), ariaLabel("Performance")], [
         div([cls("wrap sec-grid")], [
@@ -218,9 +219,14 @@ def renderPerformanceSection(ciTrack: Track): Node = {
                 p([cls("eyebrow")], [elem("b", [], [text("02")]), text(" · PERFORMANCE")]),
                 h2([cls("sec-h")], [text("Zero-cost abstractions, down to machine code.")]),
                 p([cls("sec-p")], [
-                    text("High-level types, algebraic effects, and safety checks should never tax the hot path. Sidra lowers them to flat layouts, stack slots, SIMD loops, and LLVM 20 ThinLTO."),
+                    text("High-level types, algebraic effects, and safety checks should never tax the hot path. Sidra lowers them to flat layouts, stack slots, Perceus RC + FBIP reuse, SIMD loops, and LLVM 20 ThinLTO."),
                 ]),
-                a([cls("sec-link"), href("perf/index.html")], [text("View live benchmarks →")]),
+                p([], [
+                    a([cls("sec-link"), href("perf/index.html")], [text("View live CI benchmarks →")]),
+                ]),
+                p([], [
+                    a([cls("sec-link"), href("https://github.com/sidra-lang/benchmarks"), target("_blank"), rel("noopener noreferrer")], [text("Benchmark suites (Grace, Blood, ripgrep, jq) ↗")]),
+                ]),
             ]),
             div([], [
                 div([cls("snap-kpis")], [
@@ -232,12 +238,12 @@ def renderPerformanceSection(ciTrack: Track): Node = {
                     div([cls("snap-kpi")], [
                         div([cls("kpi-l")], [text("Runtime archive")]),
                         div([cls("kpi-v")], [text(rtNum), span([cls("kpi-u")], [text("KiB")])]),
-                        span([cls("kpi-d")], [text("Bitcode-linked with ThinLTO")]),
+                        span([cls("kpi-d")], [text("Pure-Sidra Perceus RC · ThinLTO")]),
                     ]),
                     div([cls("snap-kpi")], [
-                        div([cls("kpi-l")], [text("GC short-lived bench")]),
-                        div([cls("kpi-v")], [text(gcNum), span([cls("kpi-u")], [text("ms")])]),
-                        span([cls("kpi-d")], [text("256 KB thread-local nursery")]),
+                        div([cls("kpi-l")], [text("RC short-lived bench")]),
+                        div([cls("kpi-v")], [text(rcNum), span([cls("kpi-u")], [text("ms")])]),
+                        span([cls("kpi-d")], [text("Perceus RC · zero STW pauses")]),
                     ]),
                 ]),
                 div([cls("features")], [
@@ -248,21 +254,21 @@ def renderPerformanceSection(ciTrack: Track): Node = {
                     featCard("02", "Zero-overhead L1 effects", [
                         text("Static handler specialization devirtualizes hot tail-resumptive handlers into direct calls and unboxes evidence records, eliminating closure allocation and indirection."),
                     ]),
-                    featCard("03", "Compact layouts & FBIP reuse", [
-                        text("Transparent newtypes and zero-sized types erase completely; tagged unions overlap variant payloads in memory; local exclusive ADTs reuse allocations in place."),
+                    featCard("03", "Perceus RC, borrows & FBIP reuse", [
+                        text("Interprocedural borrow inference elides redundant refcount ops, transparent newtypes and tagged unions pack tightly, and uniquely owned ADTs reuse allocations in place via FBIP."),
                     ]),
-                    featCard("04", "Escape analysis & stack cells", [
-                        text("Two-phase interprocedural escape analysis promotes non-escaping "),
-                        code([], [text("Cell")]),
-                        text("s directly to stack slots, avoiding heap allocation, GC scanning, and write barriers."),
+                    featCard("04", "Static stack & scope allocation", [
+                        text("Two-phase interprocedural escape analysis, "), code([], [text("ScopeRegion")]), text(", and "),
+                        code([], [text("local")]), text(" stack allocation promote non-escaping "), code([], [text("Cell")]),
+                        text("s, closures, and scratch buffers directly to stack slots, avoiding heap allocation and RC traffic."),
                     ]),
                     featCard("05", "Hardware SIMD & tight loops", [
                         text("Portable "), code([], [text("Simd n e")]),
                         text(" vectors compile to native NEON/AVX instructions, paired with loop bounds-check elimination (BCE), LICM, and join-point tail-loop lowering."),
                     ]),
-                    featCard("06", "Generational GC & zero-copy FFI", [
-                        text("A 256 KB thread-local nursery (TLAB), 31 size classes, and exact 40-bit pointer maps keep allocation fast; "),
-                        code([], [text("$Scoped")]), text(" regions and "), code([], [text("ForeignPtr")]),
+                    featCard("06", "Zero-pause slab allocator & FFI", [
+                        text("A 4 MiB TLS slab allocator, bounded O(1)-stack deferred drop queue, and incremental cycle collector deliver zero STW pauses; "),
+                        code([], [text("local Ptr")]), text(" regions and "), code([], [text("ForeignPtr")]),
                         text(" pass buffers across C/Metal/WebGPU without copies."),
                     ]),
                 ]),
@@ -307,26 +313,34 @@ def renderEcosystemSection(apiModCount: Int, totalApiSymbols: Int): Node =
                         h3([cls("col-t")], [text("Frameworks & engines")]),
                         ul([cls("rows")], [
                             ecoRow("carafe", "Cross-platform GPU UI framework for Metal and WebGL2"),
+                            ecoRow("carafe-ui", "Standalone pure-Sidra UI component library (theme, form, markdown, chart)"),
                             ecoRow("web.sdr", "Web backend for native servers and Cloudflare Workers"),
+                            ecoRow("cloudflare.sdr", "Cloudflare Workers runtime adapters and bindings"),
                             ecoRow("tensor.sdr", "Deep learning and tensor compute across CPU, Metal, and CUDA"),
+                            ecoRow("kernel.sdr", "Staged GPU/CPU kernel and differentiable compute framework"),
                             ecoRow("tabular.sdr", "Columnar DataFrame and lazy query engine"),
                             ecoRow("plot.sdr", "Grammar of Graphics visualization for SVG and PNG"),
                             ecoRow("duckdb.sdr", "DuckDB bindings and composable typed query DSL"),
                             ecoRow("net.sdr", "TCP, TLS, HTTP/HTTPS, and WebSockets stack"),
                             ecoRow("three.sdr", "Lightweight WebGPU 3D rendering and shaders"),
+                            ecoRow("orrery", "2D+3D deterministic game engine for Metal and WebGPU"),
                         ]),
                     ]),
                     div([], [
-                        h3([cls("col-t")], [text("Documentation")]),
+                        h3([cls("col-t")], [text("Documentation & Benchmarks")]),
                         ul([cls("rows")], [
                             docRow("docs/getting-started.html", "Getting Started", "Install the toolchain, REPL, scripts, and project setup"),
-                            docRow("docs/spec.html", "Language Spec", "Normative reference for types, effects, Concepts, and FFI"),
+                            docRow("docs/spec.html", "Language Spec", "Normative reference for types, effects, Concepts, Perceus RC, and FFI"),
                             docRow("api/index.html", "API Reference", intToStr(apiModCount) + " modules · " + intToStr(totalApiSymbols) + " documented std.* / sys.* symbols"),
                             docRow("docs/packages-and-targets.html", "Packages & Targets", "Git/MVS packages, LLVM 20, iOS/macOS bundles, WasmGC, JS"),
                             docRow("docs/debugging.html", "Debugging", "DWARF debug builds with LLDB, GDB, and VS Code"),
                             docRow("docs/agent-guide.html", "Agent Guide", "Compact syntax and pitfalls (also built into sidra guide)"),
-                            docRow("docs/formal.html", "Formal Semantics", "Mechanized Lean 4 proofs of Core soundness and VCG"),
-                            docRow("perf/index.html", "Benchmarks", "Compiler speed, peak RSS, artifact sizes, and GC latency"),
+                            docRow("docs/formal.html", "Formal Semantics", "22 zero-sorry Lean 4 proofs of Core soundness and VCG"),
+                            docRow("perf/index.html", "CI Performance Tracker", "Compiler speed, peak RSS, artifact sizes, and RC latency"),
+                            li([], [
+                                a([href("https://github.com/sidra-lang/benchmarks"), target("_blank"), rel("noopener noreferrer")], [text("Benchmark Suites ↗")]),
+                                span([], [text("Reproducible suites vs Grace, Blood, ripgrep & jq (grace-toml-yaml, blood-effects)")]),
+                            ]),
                         ]),
                     ]),
                 ]),
@@ -336,7 +350,8 @@ def renderEcosystemSection(apiModCount: Int, totalApiSymbols: Int): Node =
                         "html.sdr", "markdown.sdr", "json.sdr", "toml.sdr", "yaml.sdr",
                         "parsec.sdr", "regex.sdr", "cli.sdr", "crypto.sdr", "compress.sdr",
                         "datetime.sdr", "semver.sdr", "uuid.sdr", "quickcheck.sdr",
-                        "sql.sdr", "sqlite.sdr", "num.sdr", "objc.sdr", "sidra-vscode",
+                        "sql.sdr", "sqlite.sdr", "num.sdr", "js.sdr", "objc.sdr",
+                        "zoetrope", "starter.sdr", "sidra-vscode", "sidra.tmLanguage",
                     ], libLink)
                 )),
             ]),
@@ -356,7 +371,7 @@ def renderInstallSection(): Node =
                     text("Download a prebuilt archive for macOS or Linux, build from source with Clang + LLVM 20, or run code right now in the browser playground."),
                 ]),
                 a([cls("sec-link"), href("https://github.com/sidra-lang/sidra.sdr/releases/latest"), target("_blank"), rel("noopener noreferrer")], [
-                    text("Latest release (v0.8.0) ↗"),
+                    text("Latest release (v0.9.0) ↗"),
                 ]),
             ]),
             div([], [
@@ -424,7 +439,7 @@ pub def renderHomePage(
     let _ = examples;
     let ch = PageChrome {
         pageTitle: "Sidra — Clarity, all the way down.",
-        description: "Sidra (.sdr) is a functional-systems language with direct-style algebraic effects, Hindley-Milner inference, built-in Z3 contract verification, and LLVM 20 native speed. Compiles to native binaries, iOS, WebAssembly GC, and JavaScript.",
+        description: "Sidra (.sdr) is a functional-systems language with direct-style algebraic effects, Perceus reference counting (zero STW pauses), Hindley-Milner inference, built-in Z3 contract verification, and LLVM 20 native speed. Compiles to native binaries, iOS, WebAssembly GC, and JavaScript.",
         rootPrefix: "",
         activeSection: "home",
         activePath: "index.html",

@@ -4,7 +4,7 @@
 // - Self-hosted Sidra compiler compiled to ES Module (`sidra-compiler.mjs` via `sidra-playground.mjs`)
 //   for live client-side `sidra check`, JS execution, and LLVM 20 IR emission of any edit.
 
-import { createSidraPlayground } from "/prebuilt/sidra-playground.mjs?v=3";
+import { createSidraPlayground } from "/prebuilt/sidra-playground.mjs?v=4";
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => [...document.querySelectorAll(sel)];
@@ -46,7 +46,7 @@ let playgroundPromise = null;
 
 async function getPlaygroundEngine() {
   if (!playgroundPromise) {
-    playgroundPromise = createSidraPlayground("/prebuilt/sidra-compiler.mjs?v=3");
+    playgroundPromise = createSidraPlayground("/prebuilt/sidra-compiler.mjs?v=4");
   }
   return playgroundPromise;
 }
@@ -126,10 +126,10 @@ async function getBrowserCompiler() {
 // ---- Sidra Syntax Highlighter ----
 const KEYWORDS = new Set([
   "pub", "opaque", "verified", "auto", "def", "data", "type", "concept", "instance",
-  "effect", "multi", "reify", "use", "as", "let", "in", "if", "else", "match",
+  "effect", "use", "as", "let", "in", "if", "else", "match",
   "while", "for", "break", "continue", "defer", "boundary", "exit", "cell",
-  "extern", "requires", "ensures", "invariant", "decreases", "forall", "exists",
-  "assert", "assume", "old", "true", "false",
+  "extern", "requires", "ensures", "invariant", "decreases", "modifies",
+  "forall", "exists", "assert", "assume", "old", "true", "false",
 ]);
 
 function escapeHtml(s) {
@@ -351,7 +351,7 @@ async function startCanvasJs(jsUrl) {
   };
 
   const t0 = performance.now();
-  const mod = await import(`${jsUrl}?v=3`);
+  const mod = await import(`${jsUrl}?v=4`);
   if (prevPrint === undefined) delete globalThis.__sidra_print;
   else globalThis.__sidra_print = prevPrint;
 
@@ -407,11 +407,18 @@ canvasToggleBtn.addEventListener("click", () => {
 
 async function fetchPrebuiltJs(ex) {
   if (prebuiltJsCache.has(ex.jsUrl)) return prebuiltJsCache.get(ex.jsUrl);
-  const resp = await fetch(`${ex.jsUrl}?v=3`);
+  const resp = await fetch(`${ex.jsUrl}?v=4`);
   if (!resp.ok) throw new Error(`Failed to fetch ${ex.jsUrl}`);
   const text = await resp.text();
   prebuiltJsCache.set(ex.jsUrl, text);
   return text;
+}
+
+function stripEsmExports(jsCode) {
+  return jsCode
+    .replace(/^\s*export\s*\{[^}]*\}\s*;?\s*$/gm, "")
+    .replace(/^\s*export\s+default\s+/gm, "")
+    .replace(/^\s*export\s+(?=(?:async\s+)?(?:function|const|let|var|class)\b)/gm, "");
 }
 
 // ---- Actions (100% Pure Client-Side) ----
@@ -432,7 +439,7 @@ async function runCheck() {
       consoleOutputEl.className = "console-pre is-ok-note";
       consoleOutputEl.textContent =
         `✓ sidra check passed in-browser (${durationMs} ms)\n` +
-        `  Zero type, exhaustiveness, $Scoped, Send, effect, or contract errors (self-hosted JS compiler).`;
+        `  Zero type, exhaustiveness, local, Send, effect, or contract errors (self-hosted JS compiler).`;
       telCompileEl.textContent = `${durationMs} ms (browser)`;
     } else {
       const errText = (res.error || "Check failed").replaceAll("<input>", "playground.sdr");
@@ -482,9 +489,7 @@ async function runCurrentCode() {
         globalThis.__sidra_print = (line) => stdout.push(String(line));
         let runErr = null;
         try {
-          const runnable = jsText
-            .replace(/^export function /gm, "function ")
-            .replace(/^export const /gm, "const ");
+          const runnable = stripEsmExports(jsText);
           new Function(runnable)();
         } catch (err) {
           runErr = err && err.message ? err.message : String(err);
@@ -508,7 +513,7 @@ async function runCurrentCode() {
         }
       }
       if (activeTab === "ir") {
-        const irResp = await fetch(`${matched.irUrl}?v=3`);
+        const irResp = await fetch(`${matched.irUrl}?v=4`);
         if (irResp.ok) {
           const ir = await irResp.text();
           irOutputEl.textContent = `; LLVM 20 IR (${ir.split("\n").length} lines · prebuilt)\n\n${ir}`;
@@ -566,7 +571,7 @@ async function emitLlvmIrInBrowser() {
   if (matched) {
     irOutputEl.textContent = "; Loading prebuilt LLVM 20 IR…";
     try {
-      const irResp = await fetch(`${matched.irUrl}?v=3`);
+      const irResp = await fetch(`${matched.irUrl}?v=4`);
       if (irResp.ok) {
         const ir = await irResp.text();
         irOutputEl.textContent = `; LLVM 20 IR (${ir.split("\n").length} lines · prebuilt)\n\n${ir}`;
@@ -647,7 +652,7 @@ btnShare.addEventListener("click", async () => {
 });
 
 async function init() {
-  const res = await fetch("/prebuilt/examples.json?v=3");
+  const res = await fetch("/prebuilt/examples.json?v=4");
   const data = await res.json();
   examples = data.examples || [];
 
