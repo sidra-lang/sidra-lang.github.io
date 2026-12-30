@@ -6,7 +6,8 @@
 // overlay positioned in percent — identical markup works at 1440px and 390px.
 
 use std.bytes.{Bytes, bytesNew, bytesPushStr, bytesToString}
-use std.list.{listRev, listLen, listAny}
+use std.list.listRev
+use std.control.{len, any}
 use std.math.{floor, log, pow, abs}
 use std.str.intToStr
 use html.{
@@ -461,7 +462,7 @@ pub def renderChart(
     let ser = visibleSeries(spec, st);
     let segs = segments(es, runners);
     let ids = segIds(segs, n);
-    let showStrip = !spec.deterministic && listAny(segs, (s: Seg) -> strLen(s.label) > 0);
+    let showStrip = !spec.deterministic && any(segs, (s: Seg) -> strLen(s.label) > 0);
 
     // Values & axes
     let leftAcc = cell (0.0, 0.0, false);

@@ -2,7 +2,8 @@
 // built on `sidra-lang/html.sdr`. Styles live in `styles/site.css` and are
 // fingerprinted once at build time.
 
-use std.list.{listMap, listRev}
+use std.list.listRev
+use std.control.map
 use std.str.{intToStr, strStartsWith}
 use std.hash.hash
 use html.{
@@ -205,7 +206,7 @@ def renderSearchModal(): Node =
     ])
 
 def renderSidebar(ch: PageChrome): Node = {
-    let guideLinks = listMap(ch.guides, (g: GuideSpec) -> {
+    let guideLinks = map(ch.guides, (g: GuideSpec) -> {
         let pth = "docs/" + g.slug + ".html";
         let linkCls = if (ch.activePath == pth) "side-link is-active" else "side-link";
         li([], [a([cls(linkCls), href(ch.rootPrefix + pth)], [text(g.navTitle)])])
@@ -280,7 +281,7 @@ def renderSidebar(ch: PageChrome): Node = {
 def renderToc(toc: List TocEntry): Node = match toc {
     Nil -> empty(),
     entries -> {
-        let links = listMap(entries, (e: TocEntry) -> {
+        let links = map(entries, (e: TocEntry) -> {
             let lcls = if (e.level >= 3) "toc-link toc-sub" else "toc-link";
             li([], [a([cls(lcls), href("#" + e.anchor), dataAttr("toc-id", e.anchor)], [text(e.title)])])
         });

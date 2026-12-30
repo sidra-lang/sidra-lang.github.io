@@ -4,8 +4,8 @@ entry = "src/main.sdr"
 src_dir = "src"
 
 [deps]
-html = { git = "github.com/sidra-lang/html.sdr", version = "0.1.0" }
-json = { git = "github.com/sidra-lang/json.sdr", version = "0.2.1" }
+html = { git = "github.com/sidra-lang/html.sdr", rev = "2f1e621e39befd485ba30f746438d469558bdeef" }
+json = { git = "github.com/sidra-lang/json.sdr", version = "0.2.2" }
 
 [target.js]
 exports = [

@@ -7,7 +7,8 @@
 //   - `perfview` (shared native + `--target js` performance dashboard & SVG charts)
 
 use std.codec.{Value, VStr, VBool, VInt, VArr, VObj}
-use std.list.{listRev, listLen, listMap, listAppend}
+use std.list.{listRev, listAppend}
+use std.control.{len, map}
 use std.map.{Map, mapNew, mapGet, mapInsert, mapContains}
 use std.path.{pathJoin, pathDirname}
 use std.str.{intToStr, strStartsWith, strEndsWith, strSplitChar, strJoin}
@@ -255,7 +256,7 @@ def buildPlaygroundExamples(sidraBin: String, siteRoot: String, outDir: String, 
             ("jsUrl", VStr("/prebuilt/" + jsFile)),
             ("irUrl", VStr("/prebuilt/" + irFile)),
             ("bundleBytes", VInt(sz)),
-            ("exports", VArr(listMap(ex.exports, e -> VStr(e)))),
+            ("exports", VArr(map(ex.exports, e -> VStr(e)))),
             ("hasCanvas", VBool(hasCanvas)),
         ]), @jsonItemsRev)
     };
@@ -267,7 +268,7 @@ def buildPlaygroundExamples(sidraBin: String, siteRoot: String, outDir: String, 
 def returnErr(msg: String): Result Void String = Err(msg)
 
 def searchRecordsToJson(records: List SearchRecord): String =
-    stringifyJson(VArr(listMap(records, (r: SearchRecord) -> VObj([
+    stringifyJson(VArr(map(records, (r: SearchRecord) -> VObj([
         ("t", VStr(r.title)),
         ("k", VStr(r.kind)),
         ("m", VStr(r.scope)),
@@ -481,7 +482,7 @@ def verifyGeneratedLinks(outDir: String, basePath: String, searchRecords: List S
 
     match listRev(@brokenRev) {
         Nil -> Ok(@checkedLinks),
-        errs -> Err("Site verification failed (" + intToStr(listLen(errs)) + " issue(s)):\n  - " + strJoin(errs, "\n  - ")),
+        errs -> Err("Site verification failed (" + intToStr(len(errs)) + " issue(s)):\n  - " + strJoin(errs, "\n  - ")),
     }
 }
 
@@ -588,7 +589,7 @@ def generateSite(opts: CliOpts): Result Void String = {
     writeFile(pathJoin(apiOutDir, "index.html"), renderApiIndexPage(apiMods, guides, apiNav))?;
     let totalApiSymbols = cell 0;
     for m in apiMods {
-        totalApiSymbols <- @totalApiSymbols + listLen(m.items);
+        totalApiSymbols <- @totalApiSymbols + len(m.items);
         writeFile(pathJoin(apiOutDir, m.modKey + ".html"), renderApiModulePage(m, guides, apiNav, typeLinks))?
     };
 
@@ -596,7 +597,7 @@ def generateSite(opts: CliOpts): Result Void String = {
     writeFile(pathJoin(pgOutDir, "index.html"), renderPlaygroundPage(guides, apiNav))?;
     writeFile(pathJoin(perfOutDir, "index.html"), renderPerfPage(guides, apiNav, perfTracks))?;
     let heroCode = readFile(pathJoin(opts.siteRoot, "examples/00_overview.sdr"))?;
-    let exSummaries = listMap(exSpecs, (e: ExampleSpec) -> ExampleSummary {
+    let exSummaries = map(exSpecs, (e: ExampleSpec) -> ExampleSummary {
         id: e.id,
         title: e.title,
         summary: e.summary,
@@ -633,11 +634,11 @@ def generateSite(opts: CliOpts): Result Void String = {
 
     printLn(
         "Generated Sidra site in " + opts.outDir
-        + " (" + intToStr(listLen(guides)) + " guides, "
-        + intToStr(listLen(apiMods)) + " API modules, "
-        + intToStr(listLen(exSpecs)) + " examples, "
+        + " (" + intToStr(len(guides)) + " guides, "
+        + intToStr(len(apiMods)) + " API modules, "
+        + intToStr(len(exSpecs)) + " examples, "
         + intToStr(arrayLen(ciTrack.entries)) + " CI perf runs, "
-        + intToStr(listLen(allRecords)) + " search entries"
+        + intToStr(len(allRecords)) + " search entries"
         + linkSummary + ") in " + intToStr(monotonicMs() - t0) + " ms."
     );
     Ok(())

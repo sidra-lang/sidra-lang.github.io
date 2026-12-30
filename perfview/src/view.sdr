@@ -1,7 +1,8 @@
 // Perf dashboard sections (controls, KPI band, charts, commit log, methodology),
 // rendered as `html.sdr` nodes by both the native SSG and the browser islands.
 
-use std.list.{listRev, listLen, listAny, listAppend}
+use std.list.{listRev, listAppend}
+use std.control.{len, any}
 use std.str.{intToStr, strContains}
 use html.{
     Node, Attr, attr, cls, id, href, target, rel, styleAttr, titleAttr, ariaLabel, typeAttr,
@@ -44,7 +45,7 @@ pub def runnersOf(t: Track): List String = {
     let i = cell 0;
     while (@i < n) {
         let lbl = cpuLabel(arrayGet(t.entries, @i).cpu);
-        if (strLen(lbl) > 0 && !listAny(@rev, (r: String) -> r == lbl)) rev <- Cons(lbl, @rev);
+        if (strLen(lbl) > 0 && !any(@rev, (r: String) -> r == lbl)) rev <- Cons(lbl, @rev);
         i <- @i + 1
     };
     listRev(@rev)
@@ -209,7 +210,7 @@ pub def renderControls(tracks: List Track, st: PerfState, bind: Ev -> Attr): Nod
             span([cls("chip-n")], [text(intToStr(runnerCount(t, r)))]),
         ]), @chipsRev)
     };
-    if (unrec > 0 && listLen(runners) > 0) {
+    if (unrec > 0 && len(runners) > 0) {
         chipsRev <- Cons(button([typeAttr("button"), cls(if (st.runner == "-") "chip is-on" else "chip"), bind(SetRunner("-")), titleAttr("Runs recorded before CPU tracking")], [
             span([cls("chip-sw band-0")], []),
             text("Unrecorded"),
@@ -229,7 +230,7 @@ pub def renderControls(tracks: List Track, st: PerfState, bind: Ev -> Attr): Nod
                 segBtn("All", st.range <= 0, SetRange(0), bind, ""),
             ]),
         ]),
-        when(listLen(runners) > 0, div([cls("ctl ctl-runners")], [
+        when(len(runners) > 0, div([cls("ctl ctl-runners")], [
             span([cls("ctl-l")], [text("Runner")]),
             div([cls("chips"), ariaLabel("Filter by CI runner CPU")], listRev(@chipsRev)),
         ])),
@@ -386,7 +387,7 @@ pub def renderKpis(t: Track, es: MutArray Entry): Node = {
 // ---------------------------------------------------------------------------
 
 pub def renderRunnerNote(t: Track): Node =
-    if (listLen(runnersOf(t)) == 0) p([cls("runner-note")], [text(t.runner)])
+    if (len(runnersOf(t)) == 0) p([cls("runner-note")], [text(t.runner)])
     else p([cls("runner-note")], [
         span([cls("rn-k")], [text("Reading the charts")]),
         text("GitHub-hosted runners change CPU between jobs. Tinted bands mark the CPU each run used — compare values inside a band; a step at a band edge is the machine, not the compiler. Lines are a 5-run rolling median within one runner; faint lines are raw runs."),

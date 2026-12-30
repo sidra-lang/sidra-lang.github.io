@@ -1,7 +1,7 @@
 // Sidra Official Homepage renderer (`/`) built on `sidra-lang/html.sdr`.
 // Focused strictly on language capabilities, native performance, ecosystem, and getting started.
 
-use std.list.{listLen, listMap}
+use std.control.{len, map}
 use std.str.intToStr
 use html.{
     Node, attr, cls, id, href, rel, target, typeAttr, ariaLabel, ariaAttr, dataAttr,
@@ -332,7 +332,7 @@ def renderEcosystemSection(apiModCount: Int, totalApiSymbols: Int): Node =
                 ]),
                 p([cls("libs")], Cons(
                     span([cls("libs-t")], [text("Core libraries & tooling")]),
-                    listMap([
+                    map([
                         "html.sdr", "markdown.sdr", "json.sdr", "toml.sdr", "yaml.sdr",
                         "parsec.sdr", "regex.sdr", "cli.sdr", "crypto.sdr", "compress.sdr",
                         "datetime.sdr", "semver.sdr", "uuid.sdr", "quickcheck.sdr",
@@ -438,7 +438,7 @@ pub def renderHomePage(
         renderFacts(ciTrack),
         renderLanguageSection(),
         renderPerformanceSection(ciTrack),
-        renderEcosystemSection(listLen(apiNav), totalApiSymbols),
+        renderEcosystemSection(len(apiNav), totalApiSymbols),
         renderInstallSection(),
     ])
 }

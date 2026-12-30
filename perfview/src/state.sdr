@@ -1,6 +1,6 @@
 // UI state & events for the perf dashboard (shared by SSG markup and browser islands).
 
-use std.list.listAny
+use std.control.any
 
 pub data PerfState {
     track: String,
@@ -36,7 +36,7 @@ pub def initialState(): PerfState = PerfState {
     showAll: false,
 }
 
-pub def isHidden(st: PerfState, key: String): Bool = listAny(st.hidden, (k: String) -> k == key)
+pub def isHidden(st: PerfState, key: String): Bool = any(st.hidden, (k: String) -> k == key)
 
 pub def toggleHidden(st: PerfState, key: String): PerfState = {
     let keptRev: Cell (List String) = cell Nil;

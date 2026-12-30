@@ -5,7 +5,8 @@
 
 use std.bytes.{bytesNew, bytesPushByte, bytesToString}
 use std.codec.{Value, VStr, VArr, VObj}
-use std.list.{listRev, listLen}
+use std.list.listRev
+use std.control.len
 use std.str.{strStartsWith, strContains, strTrim, strSplitChar, parseInt}
 use json.{parse as parseJson}
 use html.{Node, a, div, span, text, cls, href, role, when, renderHtml, fragment}
@@ -80,7 +81,7 @@ pub def loadIndex(jsonText: String): Int32 = match parseJson(jsonText) {
             }
         };
         let items = listRev(@rev);
-        let cnt = listLen(items);
+        let cnt = len(items);
         let arr = arrayNew(cnt, emptyEntry());
         let idx = cell 0;
         for it in items {

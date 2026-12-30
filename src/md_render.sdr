@@ -1,14 +1,15 @@
 // Thin AST -> `html.Node` adapter over `sidra-lang/markdown.sdr` + `sidra-lang/html.sdr`.
 
 use std.bytes.{bytesNew, bytesPushByte, bytesToString}
-use std.list.{listRev, listMap}
+use std.list.listRev
+use std.control.map
 use std.map.{Map, mapNew, mapContains, mapInsert}
 use std.str.{intToStr, isAlphaNumByte, strStartsWith, strTrim}
 use markdown.{
     parse, inlinesPlainText,
     Document, Block, Inline, ListItem, Align, AlignLeft, AlignCenter, AlignRight,
     Heading, Paragraph, Rule, Quote, Callout, ListBlock, Table, CodeBlock, Custom,
-    Text as MdText, Code as MdCode, Emphasis, Strong, Strike, Link as MdLink, Image as MdImage,
+    Text as MdText, Code as MdCode, Math, Emphasis, Strong, Strike, Link as MdLink, Image as MdImage,
     SoftBreak, HardBreak
 }
 use html.{
@@ -112,6 +113,7 @@ pub def renderCodeBlockNode(lang: String, rawCode: String): Node = {
 def renderInline(inl: Inline, rootPrefix: String): Node = match inl {
     MdText(s) -> text(s),
     MdCode(s) -> code([], [text(s)]),
+    Math(s) -> code([cls("math")], [text(s)]),
     Emphasis(xs) -> em([], renderInlines(xs, rootPrefix)),
     Strong(xs) -> strong([], renderInlines(xs, rootPrefix)),
     Strike(xs) -> elem("del", [], renderInlines(xs, rootPrefix)),
@@ -139,7 +141,7 @@ def renderInline(inl: Inline, rootPrefix: String): Node = match inl {
 }
 
 def renderInlines(xs: List Inline, rootPrefix: String): List Node =
-    listMap(xs, x -> renderInline(x, rootPrefix))
+    map(xs, x -> renderInline(x, rootPrefix))
 
 def alignAttr(al: Option Align): List Attr = match al {
     Some(AlignCenter) -> [styleAttr("text-align:center")],
@@ -193,7 +195,7 @@ def renderBlock(
             fragment(renderBlocks(blocks, rootPrefix, seenSlugs, tocRev, pageTitle)),
         ]),
     ListBlock { ordered, start, items } -> {
-        let liNodes = listMap(items, (it: ListItem) -> {
+        let liNodes = map(items, (it: ListItem) -> {
             let bodyNodes = renderBlocks(it.blocks, rootPrefix, seenSlugs, tocRev, pageTitle);
             let content = match it.checked {
                 Some(isDone) -> Cons(input([typeAttr("checkbox"), disabled(true), checked(isDone)]), Cons(text(" "), bodyNodes)),
@@ -215,7 +217,7 @@ def renderBlock(
             thRev <- Cons(th(alignAttr(nthAlign(aligns, @hi)), renderInlines(cellInl, rootPrefix)), @thRev);
             hi <- @hi + 1
         };
-        let trNodes = listMap(rows, row -> {
+        let trNodes = map(rows, row -> {
             let tdRev: Cell (List Node) = cell Nil;
             let ci = cell 0;
             for cellInl in row {
@@ -242,7 +244,7 @@ def renderBlocks(
     tocRev: Cell (List TocEntry),
     pageTitle: Cell String
 ): List Node =
-    listMap(blks, b -> renderBlock(b, rootPrefix, seenSlugs, tocRev, pageTitle))
+    map(blks, b -> renderBlock(b, rootPrefix, seenSlugs, tocRev, pageTitle))
 
 pub def renderMarkdown(src: String, rootPrefix: String): RenderedMd = {
     let Document { blocks } = parse(src);
