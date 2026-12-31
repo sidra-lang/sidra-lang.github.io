@@ -251,6 +251,41 @@ class TestMeasureCachegrind(unittest.TestCase):
         self.assertNotIn("Voluntary context switches", got)
         self.assertNotIn("==1234==", got)
 
+    def test_extract_parsec_lock_rev(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "sidra.lock").write_text(
+                'version = 2\n\n'
+                '[[pkg]]\n'
+                'name = "json"\n'
+                'rev = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"\n\n'
+                '[[pkg]]\n'
+                'name = "parsec"\n'
+                'url = "github.com/sidra-lang/parsec.sdr"\n'
+                'rev = "3bd5944e6fbe1625a0cf3e5cec952e5af93942a8"\n',
+                encoding="utf-8",
+            )
+            self.assertEqual(
+                rec.extract_parsec_lock_rev(root),
+                "3bd5944e6fbe1625a0cf3e5cec952e5af93942a8",
+            )
+
+    def test_missing_parsec_metrics(self) -> None:
+        ok_entry = {
+            "parsec_check_ms": 180.5,
+            "cachegrind": {"parsec_check": {"ir": 1}, "parsec_emit": {"ir": 2}},
+        }
+        self.assertEqual(rec.missing_parsec_metrics(ok_entry, expect_cachegrind=True), [])
+        bad_entry = {"parsec_check_ms": None, "cachegrind": {"runtime_ir_total": 10}}
+        self.assertEqual(
+            rec.missing_parsec_metrics(bad_entry, expect_cachegrind=True),
+            ["parsec_check_ms", "cachegrind.parsec_check", "cachegrind.parsec_emit"],
+        )
+        self.assertEqual(
+            rec.missing_parsec_metrics(bad_entry, expect_cachegrind=False),
+            ["parsec_check_ms"],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
