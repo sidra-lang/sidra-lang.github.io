@@ -38,8 +38,8 @@ jobs:
         run: |
           git clone --depth 1 --single-branch --branch main https://github.com/sidra-lang/sidra.sdr.git .sidra-src
           git clone https://github.com/sidra-lang/parsec.sdr.git /tmp/parsec-src
-          # Pinned at 009dab8 (same src/core.sdr as 147bb64; drops removed std.eff.Reflect bridge after PR #419)
-          git -C /tmp/parsec-src checkout 009dab8508446d8c203bdbc39f26f5d3de7b799e
+          # Pinned at v0.4.3 (3bd5944; matches sidra.sdr/sidra.lock after PR #459 migrated std.list.listLen -> std.control.len)
+          git -C /tmp/parsec-src checkout 3bd5944e6fbe1625a0cf3e5cec952e5af93942a8
 
       - name: Compute Stage-2 compiler cache key
         id: ckey
@@ -121,6 +121,8 @@ jobs:
           run1 = rec.measure_cachegrind(sidra_bin, rt_lib, sidra_dir, parsec_dir, bench_gc_bin=gc_bin)
           run2 = rec.measure_cachegrind(sidra_bin, rt_lib, sidra_dir, parsec_dir, bench_gc_bin=gc_bin)
           assert run1 is not None and run2 is not None, "Cachegrind returned None"
+          for required in ("parsec_check", "parsec_emit"):
+              assert required in run1 and required in run2, f"Required Cachegrind workload missing: {required}"
           print("RUN1:", json.dumps(run1, indent=2))
           workloads = ("parsec_check", "parsec_emit", "short_lived_alloc", "large_graph_traverse", "large_array_wb", "streaming_large_rss")
           max_rel_tol = 0.0005  # 0.05% ceiling (allows tiny ASLR / concurrent GC pacing jitter)

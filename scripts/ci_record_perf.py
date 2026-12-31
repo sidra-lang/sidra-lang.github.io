@@ -699,6 +699,46 @@ def measure_parsec_check(
     return round(statistics.median(walls), 1) if walls else None
 
 
+def extract_parsec_lock_rev(sidra_dir: Path) -> Optional[str]:
+    """Return the `parsec` rev pinned in `sidra_dir/sidra.lock`, if present."""
+    lock_path = sidra_dir / "sidra.lock"
+    if not lock_path.exists():
+        return None
+    try:
+        text = lock_path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    in_parsec = False
+    for raw in text.splitlines():
+        line = raw.strip()
+        if line == "[[pkg]]":
+            in_parsec = False
+            continue
+        m_name = re.match(r'^name\s*=\s*"([^"]+)"', line)
+        if m_name:
+            in_parsec = m_name.group(1) == "parsec"
+            continue
+        if in_parsec:
+            m_rev = re.match(r'^rev\s*=\s*"([0-9a-fA-F]+)"', line)
+            if m_rev:
+                return m_rev.group(1)
+    return None
+
+
+def missing_parsec_metrics(entry: Dict[str, Any], expect_cachegrind: bool) -> List[str]:
+    """Return names of missing parsec metrics on a recorded entry."""
+    missing: List[str] = []
+    if entry.get("parsec_check_ms") is None:
+        missing.append("parsec_check_ms")
+    if expect_cachegrind:
+        cg = entry.get("cachegrind") or {}
+        if "parsec_check" not in cg:
+            missing.append("cachegrind.parsec_check")
+        if "parsec_emit" not in cg:
+            missing.append("cachegrind.parsec_emit")
+    return missing
+
+
 def save_json_atomic(path: Path, data: Dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".json.tmp")
@@ -833,6 +873,16 @@ def build_and_measure_commit(
         f"GC short={gc_obj.get('short_lived_alloc_ms') if gc_obj else None}ms | parsec={parsec_ms}ms | "
         f"cpu={cpu_model or '-'} calib={bench_calib_ms}ms{cg_note}"
     )
+    if parsec_dir and parsec_dir.is_dir():
+        expect_cg = not skip_cachegrind and detect_valgrind_version() is not None
+        missing = missing_parsec_metrics(entry, expect_cachegrind=expect_cg)
+        if missing:
+            hint_rev = extract_parsec_lock_rev(sidra_dir)
+            hint = f" (sidra.lock pins parsec rev={hint_rev[:12]})" if hint_rev else ""
+            msg = f"parsec metrics missing for {meta['short_sha']}: {', '.join(missing)}{hint}"
+            log(f"  WARNING: {msg}")
+            if os.environ.get("GITHUB_ACTIONS") == "true":
+                print(f"::warning::{msg}", flush=True)
     return entry, None
 
 

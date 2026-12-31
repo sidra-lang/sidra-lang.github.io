@@ -52,8 +52,8 @@ jobs:
         run: |
           git clone --single-branch --branch main https://github.com/sidra-lang/sidra.sdr.git /tmp/sidra-src
           git clone https://github.com/sidra-lang/parsec.sdr.git /tmp/parsec-src
-          # Pinned at 009dab8 (same src/core.sdr as 147bb64; drops removed std.eff.Reflect bridge after PR #419)
-          git -C /tmp/parsec-src checkout 009dab8508446d8c203bdbc39f26f5d3de7b799e
+          # Pinned at v0.4.3 (3bd5944; matches sidra.sdr/sidra.lock after PR #459 migrated std.list.listLen -> std.control.len)
+          git -C /tmp/parsec-src checkout 3bd5944e6fbe1625a0cf3e5cec952e5af93942a8
 
       - name: Check for unmeasured commits
         id: check
@@ -153,6 +153,34 @@ jobs:
             git push origin main
           fi
           echo "head_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Verify latest entry recorded all parsec workloads
+        if: steps.check.outputs.run == 'true'
+        run: |
+          python3 - <<'PY'
+          import json, sys
+          data = json.load(open("public/perf/data/ci-history.json", encoding="utf-8"))
+          if not data.get("entries"):
+              sys.exit(0)
+          latest = data["entries"][-1]
+          missing = []
+          if latest.get("parsec_check_ms") is None:
+              missing.append("parsec_check_ms")
+          cg = latest.get("cachegrind") or {}
+          if "parsec_check" not in cg:
+              missing.append("cachegrind.parsec_check")
+          if "parsec_emit" not in cg:
+              missing.append("cachegrind.parsec_emit")
+          if missing:
+              msg = (
+                  f"Latest entry {latest.get('short_sha')} is missing parsec metrics: "
+                  f"{', '.join(missing)}. Check whether pinned parsec.sdr needs a bump "
+                  f"to match sidra.sdr/sidra.lock."
+              )
+              print(f"::error::{msg}")
+              sys.exit(1)
+          print(f"OK: {latest.get('short_sha')} recorded all parsec workloads.")
+          PY
 
   deploy:
     name: Deploy updated pure-Sidra site
