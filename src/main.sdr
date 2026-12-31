@@ -59,7 +59,7 @@ def exampleSpecs(): List ExampleSpec = [
     file: "00_overview.sdr",
     title: "Overview",
     mode: "console",
-    summary: "Direct-style algebraic effects (Log) paired with a Z3-verified clamp contract.",
+    summary: "Direct-style algebraic effects (Log), dot-syntax UFCS, f-strings, and a Z3-verified clamp contract.",
     exports: [],
   },
   ExampleSpec {

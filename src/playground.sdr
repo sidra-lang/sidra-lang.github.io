@@ -37,7 +37,7 @@ pub def renderPlaygroundPage(
             ]),
           ]),
           div([cls("page-meta")], [
-            div([], [text("Zero backend · ES Module JS")]),
+            div([], [text("Sidra v0.11.0 · Zero backend · ES Module JS")]),
             div([], [a([href("../docs/getting-started.html")], [text("Install local toolchain →")])]),
           ]),
         ]),

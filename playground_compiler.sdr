@@ -1,13 +1,21 @@
 use std.option.None
 use std.result.{Result, Ok, Err}
-use loader.loadSingleSourceProgram
+use loader.{PkgSpec, loadSingleSourceProgramWithPkgs}
 use infer.inferProgram
 use core.pipeline.{lowerToCoreForCheck, lowerToCoreOptMode}
 use codegen.emitProgramLlvmIrForTarget
 use codegen.js.emitProgramJs
 
+def emptyRootPkg(): PkgSpec = PkgSpec {
+  entryLibraryId: "",
+  pkgId: "",
+  pkgName: "",
+  srcRoots: Nil,
+  deps: Nil,
+}
+
 pub def sidraCheck(src: String): String =
-  match loadSingleSourceProgram(src) {
+  match loadSingleSourceProgramWithPkgs(src, emptyRootPkg(), Nil, Nil) {
     Err(m) -> "ERR:" + m,
     Ok(raw) -> match inferProgram(raw) {
       Err(m) -> "ERR:" + m,
@@ -19,7 +27,7 @@ pub def sidraCheck(src: String): String =
   }
 
 pub def sidraCompileJs(src: String): String =
-  match loadSingleSourceProgram(src) {
+  match loadSingleSourceProgramWithPkgs(src, emptyRootPkg(), Nil, Nil) {
     Err(m) -> "ERR:" + m,
     Ok(raw) -> match inferProgram(raw) {
       Err(m) -> "ERR:" + m,
@@ -34,7 +42,7 @@ pub def sidraCompileJs(src: String): String =
   }
 
 pub def sidraEmitIr(src: String): String =
-  match loadSingleSourceProgram(src) {
+  match loadSingleSourceProgramWithPkgs(src, emptyRootPkg(), Nil, Nil) {
     Err(m) -> "ERR:" + m,
     Ok(raw) -> match inferProgram(raw) {
       Err(m) -> "ERR:" + m,

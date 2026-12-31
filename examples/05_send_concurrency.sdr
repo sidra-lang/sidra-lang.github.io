@@ -1,26 +1,20 @@
 // Sidra — Compile-Time `Send`, `parTabulate` & `std.conc` Atomics
-use std.str.intToStr
 use std.conc.{atomicNew, atomicAdd, atomicLoad, numCpu}
 
 def isPrime(n: Int): Bool =
   if (n < 2) false
-  else {
-    let d = cell 2;
-    let ok = cell true;
-    while (@d * @d <= n && @ok) {
-      if (n % @d == 0) { ok <- false };
-      d <- @d + 1
-    };
-    @ok
+  else for (d = 2) {
+    if (d * d <= n) {
+      if (n % d == 0) false else continue(d + 1)
+    } else true
   }
 
-def countPrimesInBucket(start: Int, size: Int): Int = {
-  let count = cell 0;
-  for i in range(0, size) {
-    if (isPrime(start + i)) { count <- @count + 1 }
-  };
-  @count
-}
+def countPrimesInBucket(start: Int, size: Int): Int =
+  for (i = 0, count = 0) {
+    if (i < size) {
+      continue(i + 1, if (isPrime(start + i)) count + 1 else count)
+    } else count
+  }
 
 def main(): Void = {
   let buckets = 4;
@@ -39,9 +33,12 @@ def main(): Void = {
   let total = cell 0;
   for idx in range(0, buckets) {
     let c = immArrayGet(counts, idx);
-    printLn("  bucket [" + intToStr(idx * span) + ".." + intToStr((idx + 1) * span - 1) + "] -> " + intToStr(c) + " primes");
+    let lo = idx * span;
+    let hi = lo + span - 1;
+    printLn(f"  bucket [{lo}..{hi}] -> {c} primes");
     total <- @total + c
   };
-  printLn("Total primes in [0.." + intToStr(buckets * span - 1) + "]: " + intToStr(@total));
-  printLn("Completed " + intToStr(atomicLoad(done)) + "/" + intToStr(buckets) + " buckets (numCpu=" + intToStr(numCpu()) + ")")
+  let limit = buckets * span - 1;
+  printLn(f"Total primes in [0..{limit}]: {@total}");
+  printLn(f"Completed {atomicLoad(done)}/{buckets} buckets (numCpu={numCpu()})")
 }

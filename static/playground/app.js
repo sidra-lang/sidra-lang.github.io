@@ -4,7 +4,7 @@
 // - Self-hosted Sidra compiler compiled to ES Module (`sidra-compiler.mjs` via `sidra-playground.mjs`)
 //   for live client-side `sidra check`, JS execution, and LLVM 20 IR emission of any edit.
 
-import { createSidraPlayground } from "/prebuilt/sidra-playground.mjs?v=4";
+import { createSidraPlayground } from "/prebuilt/sidra-playground.mjs?v=5";
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => [...document.querySelectorAll(sel)];
@@ -46,7 +46,7 @@ let playgroundPromise = null;
 
 async function getPlaygroundEngine() {
   if (!playgroundPromise) {
-    playgroundPromise = createSidraPlayground("/prebuilt/sidra-compiler.mjs?v=4");
+    playgroundPromise = createSidraPlayground("/prebuilt/sidra-compiler.mjs?v=5");
   }
   return playgroundPromise;
 }
@@ -246,8 +246,8 @@ editorEl.addEventListener("keydown", (e) => {
     e.preventDefault();
     const start = editorEl.selectionStart;
     const end = editorEl.selectionEnd;
-    editorEl.value = editorEl.value.slice(0, start) + "    " + editorEl.value.slice(end);
-    editorEl.selectionStart = editorEl.selectionEnd = start + 4;
+    editorEl.value = editorEl.value.slice(0, start) + "  " + editorEl.value.slice(end);
+    editorEl.selectionStart = editorEl.selectionEnd = start + 2;
     renderEditorHighlight();
     updateCursorPos();
   }
@@ -351,7 +351,7 @@ async function startCanvasJs(jsUrl) {
   };
 
   const t0 = performance.now();
-  const mod = await import(`${jsUrl}?v=4`);
+  const mod = await import(`${jsUrl}?v=5`);
   if (prevPrint === undefined) delete globalThis.__sidra_print;
   else globalThis.__sidra_print = prevPrint;
 
@@ -407,7 +407,7 @@ canvasToggleBtn.addEventListener("click", () => {
 
 async function fetchPrebuiltJs(ex) {
   if (prebuiltJsCache.has(ex.jsUrl)) return prebuiltJsCache.get(ex.jsUrl);
-  const resp = await fetch(`${ex.jsUrl}?v=4`);
+  const resp = await fetch(`${ex.jsUrl}?v=5`);
   if (!resp.ok) throw new Error(`Failed to fetch ${ex.jsUrl}`);
   const text = await resp.text();
   prebuiltJsCache.set(ex.jsUrl, text);
@@ -513,7 +513,7 @@ async function runCurrentCode() {
         }
       }
       if (activeTab === "ir") {
-        const irResp = await fetch(`${matched.irUrl}?v=4`);
+        const irResp = await fetch(`${matched.irUrl}?v=5`);
         if (irResp.ok) {
           const ir = await irResp.text();
           irOutputEl.textContent = `; LLVM 20 IR (${ir.split("\n").length} lines · prebuilt)\n\n${ir}`;
@@ -571,7 +571,7 @@ async function emitLlvmIrInBrowser() {
   if (matched) {
     irOutputEl.textContent = "; Loading prebuilt LLVM 20 IR…";
     try {
-      const irResp = await fetch(`${matched.irUrl}?v=4`);
+      const irResp = await fetch(`${matched.irUrl}?v=5`);
       if (irResp.ok) {
         const ir = await irResp.text();
         irOutputEl.textContent = `; LLVM 20 IR (${ir.split("\n").length} lines · prebuilt)\n\n${ir}`;
@@ -652,7 +652,7 @@ btnShare.addEventListener("click", async () => {
 });
 
 async function init() {
-  const res = await fetch("/prebuilt/examples.json?v=4");
+  const res = await fetch("/prebuilt/examples.json?v=5");
   const data = await res.json();
   examples = data.examples || [];
 
