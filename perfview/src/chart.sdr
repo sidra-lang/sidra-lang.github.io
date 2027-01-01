@@ -113,23 +113,17 @@ def fitAxis(mn0: Float, mx0: Float, k: Int): Axis = {
   let lo0 = if (mn0 >= 0.0 && lo0raw < 0.0) 0.0 else lo0raw;
   let hi0 = mx + span * 0.08;
   let kf = intToFloat(k);
-  let step = cell niceAtLeast((hi0 - lo0) / kf);
-  let lo = cell (floor(lo0 / @step) * @step);
-  let tries = cell 0;
-  let done = cell false;
-  while (!@done && @tries < 16) {
-    let s = @step;
-    let l = floor(lo0 / s) * s;
-    let l2 = if (mn0 >= 0.0 && l < 0.0) 0.0 else l;
-    if (l2 + s * kf >= hi0 - s * 0.000001) {
-      lo <- l2;
-      done <- true
-    } else {
-      step <- niceAtLeast(s * 1.05);
-      tries <- @tries + 1
-    }
+  let initStep = niceAtLeast((hi0 - lo0) / kf);
+  let initLo = floor(lo0 / initStep) * initStep;
+  let (finalLo, finalStep) = for (tries = 0, s = initStep, curLo = initLo) {
+    if (tries < 16) {
+      let l = floor(lo0 / s) * s;
+      let l2 = if (mn0 >= 0.0 && l < 0.0) 0.0 else l;
+      if (l2 + s * kf >= hi0 - s * 0.000001) (l2, s)
+      else continue(tries + 1, niceAtLeast(s * 1.05), curLo)
+    } else (curLo, s)
   };
-  Axis { lo: @lo, hi: @lo + @step * kf, step: @step, k }
+  Axis { lo: finalLo, hi: finalLo + finalStep * kf, step: finalStep, k }
 }
 
 def yPct(a: Axis, v: Float): Float = {
@@ -173,28 +167,27 @@ pub def tintOf(runners: List String, label: String): Int =
 
 pub def segments(es: MutArray Entry, runners: List String): List Seg = {
   let n = arrayLen(es);
-  let outRev: Cell (List Seg) = cell Nil;
-  let i = cell 0;
-  while (@i < n) {
-    let start = @i;
-    let e0 = arrayGet(es, start);
-    let lbl = cpuLabel(e0.cpu);
-    let j = cell (start + 1);
-    while (@j < n && cpuLabel(arrayGet(es, @j).cpu) == lbl) j <- @j + 1;
-    outRev <- Cons(Seg { i0: start, i1: @j - 1, label: lbl, cpu: e0.cpu, tint: tintOf(runners, lbl) }, @outRev);
-    i <- @j
-  };
-  listRev(@outRev)
+  listRev(for (i = 0, outRev = Nil) {
+    if (i < n) {
+      let e0 = arrayGet(es, i);
+      let lbl = cpuLabel(e0.cpu);
+      let jEnd = for (j = i + 1) {
+        if (j < n && cpuLabel(arrayGet(es, j).cpu) == lbl) continue(j + 1) else j
+      };
+      continue(jEnd, Cons(Seg { i0: i, i1: jEnd - 1, label: lbl, cpu: e0.cpu, tint: tintOf(runners, lbl) }, outRev))
+    } else outRev
+  })
 }
 
 def segIds(segs: List Seg, n: Int): MutArray Int = {
   let ids = arrayNew(if (n > 0) n else 1, 0);
   let sid = cell 0;
   for s in segs {
-    let k = cell s.i0;
-    while (@k <= s.i1 && @k < n) {
-      arraySet(ids, @k, @sid);
-      k <- @k + 1
+    for (k = s.i0) {
+      if (k <= s.i1 && k < n) {
+        arraySet(ids, k, @sid);
+        continue(k + 1)
+      } else ()
     };
     sid <- @sid + 1
   };
@@ -208,10 +201,11 @@ def segIds(segs: List Seg, n: Int): MutArray Int = {
 def seriesVals(es: MutArray Entry, m: Metric): MutArray (Option Float) = {
   let n = arrayLen(es);
   let out: MutArray (Option Float) = arrayNew(if (n > 0) n else 1, None);
-  let i = cell 0;
-  while (@i < n) {
-    arraySet(out, @i, metric(arrayGet(es, @i), m));
-    i <- @i + 1
+  for (i = 0) {
+    if (i < n) {
+      arraySet(out, i, metric(arrayGet(es, i), m));
+      continue(i + 1)
+    } else ()
   };
   out
 }
@@ -234,74 +228,63 @@ def nthOr(xs: List Float, k: Int, dflt: Float): Float = {
 /// Centered 5-run rolling median that never mixes different runners (preserves step changes).
 def smooth(vals: MutArray (Option Float), ids: MutArray Int, n: Int): MutArray (Option Float) = {
   let out: MutArray (Option Float) = arrayNew(if (n > 0) n else 1, None);
-  let i = cell 0;
-  while (@i < n) {
-    let c = @i;
-    match arrayGet(vals, c) {
-      Some(_) -> {
-        let win: Cell (List Float) = cell Nil;
-        let cnt = cell 0;
-        let j = cell (c - 2);
-        while (@j <= c + 2) {
-          let q = @j;
-          if (q >= 0 && q < n && arrayGet(ids, q) == arrayGet(ids, c)) {
-            match arrayGet(vals, q) {
-              Some(v) -> {
-                win <- insertSorted(@win, v);
-                cnt <- @cnt + 1
-              },
-              None -> (),
-            }
+  for (c = 0) {
+    if (c < n) {
+      match arrayGet(vals, c) {
+        Some(_) -> {
+          let (win, cnt) = for (q = c - 2, win = Nil, cnt = 0) {
+            if (q <= c + 2) {
+              if (q >= 0 && q < n && arrayGet(ids, q) == arrayGet(ids, c)) {
+                match arrayGet(vals, q) {
+                  Some(v) -> continue(q + 1, insertSorted(win, v), cnt + 1),
+                  None -> continue(q + 1, win, cnt),
+                }
+              } else continue(q + 1, win, cnt)
+            } else (win, cnt)
           };
-          j <- q + 1
-        };
-        arraySet(out, c, Some(nthOr(@win, @cnt / 2, 0.0)))
-      },
-      None -> (),
-    };
-    i <- c + 1
+          arraySet(out, c, Some(nthOr(win, cnt / 2, 0.0)))
+        },
+        None -> (),
+      };
+      continue(c + 1)
+    } else ()
   };
   out
 }
 
 def pathD(vals: MutArray (Option Float), n: Int, a: Axis): String = {
   let b = bytesNew();
-  let pen = cell false;
-  let i = cell 0;
-  while (@i < n) {
-    match arrayGet(vals, @i) {
-      Some(v) -> {
-        bytesPushStr(b, if (@pen) "L" else "M");
-        bytesPushStr(b, cssNum(xPct(@i, n) * 10.0));
-        bytesPushStr(b, ",");
-        bytesPushStr(b, cssNum(yPct(a, v)));
-        pen <- true
-      },
-      None -> pen <- false,
-    };
-    i <- @i + 1
+  let _ = for (i = 0, pen = false) {
+    if (i < n) {
+      match arrayGet(vals, i) {
+        Some(v) -> {
+          bytesPushStr(b, if (pen) "L" else "M");
+          bytesPushStr(b, cssNum(xPct(i, n) * 10.0));
+          bytesPushStr(b, ",");
+          bytesPushStr(b, cssNum(yPct(a, v)));
+          continue(i + 1, true)
+        },
+        None -> continue(i + 1, false),
+      }
+    } else pen
   };
   bytesToString(b)
 }
 
 def rangeOf(vals: MutArray (Option Float), n: Int, acc: (Float, Float, Bool)): (Float, Float, Bool) = {
   let (mn0, mx0, any0) = acc;
-  let mn = cell mn0;
-  let mx = cell mx0;
-  let any = cell any0;
-  let i = cell 0;
-  while (@i < n) {
-    match arrayGet(vals, @i) {
-      Some(v) -> {
-        if (!@any || v < @mn) mn <- v;
-        if (!@any || v > @mx) mx <- v;
-        any <- true
-      },
-      None -> (),
-    };
-    i <- @i + 1
-  };
-  (@mn, @mx, @any)
+  for (i = 0, mn = mn0, mx = mx0, any = any0) {
+    if (i < n) {
+      match arrayGet(vals, i) {
+        Some(v) -> {
+          let nextMn = if (!any || v < mn) v else mn;
+          let nextMx = if (!any || v > mx) v else mx;
+          continue(i + 1, nextMn, nextMx, true)
+        },
+        None -> continue(i + 1, mn, mx, any),
+      }
+    } else (mn, mx, any)
+  }
 }
 
 def color(c: Int): String = "var(--s" + intToStr(c) + ")"
@@ -320,10 +303,13 @@ pub def hasAnyData(spec: ChartSpec, es: MutArray Entry): Bool = {
   let n = arrayLen(es);
   let found = cell false;
   for s in spec.series {
-    let i = cell 0;
-    while (!@found && @i < n) {
-      match metric(arrayGet(es, @i), s.metric) { Some(_) -> found <- true, None -> () };
-      i <- @i + 1
+    if (!@found) {
+      let hit = for (i = 0) {
+        if (i < n) {
+          match metric(arrayGet(es, i), s.metric) { Some(_) -> true, None -> continue(i + 1) }
+        } else false
+      };
+      if (hit) found <- true
     }
   };
   @found
@@ -336,23 +322,22 @@ pub def hasAnyData(spec: ChartSpec, es: MutArray Entry): Bool = {
 def xTickIdx(es: MutArray Entry, wide: Bool): List Int = {
   let n = arrayLen(es);
   let minGap = if (wide) 9.5 else 16.5;
-  let keptRev: Cell (List Int) = cell Nil;
-  let prevDay = cell "";
-  let lastX = cell (-100.0);
-  let i = cell 0;
-  while (@i < n) {
-    let d = dateShort(arrayGet(es, @i).date);
-    if (d != @prevDay) {
-      let x = xPct(@i, n);
-      if (x - @lastX >= minGap && (x <= 95.0 || @lastX < 0.0)) {
-        keptRev <- Cons(@i, @keptRev);
-        lastX <- x
-      };
-      prevDay <- d
-    };
-    i <- @i + 1
+  let (keptRev, _, _) = for (i = 0, keptRev = Nil, prevDay = "", lastX = -100.0) {
+    if (i < n) {
+      let d = dateShort(arrayGet(es, i).date);
+      if (d != prevDay) {
+        let x = xPct(i, n);
+        if (x - lastX >= minGap && (x <= 95.0 || lastX < 0.0)) {
+          continue(i + 1, Cons(i, keptRev), d, x)
+        } else {
+          continue(i + 1, keptRev, d, lastX)
+        }
+      } else {
+        continue(i + 1, keptRev, prevDay, lastX)
+      }
+    } else (keptRev, prevDay, lastX)
   };
-  listRev(@keptRev)
+  listRev(keptRev)
 }
 
 // ---------------------------------------------------------------------------
@@ -416,28 +401,23 @@ def tipNode(spec: ChartSpec, ser: List Series, es: MutArray Entry, i: Int, n: In
 // ---------------------------------------------------------------------------
 
 def axisLabels(a: Axis, u: Unit, side: String): List Node = {
-  let rev: Cell (List Node) = cell Nil;
-  let t = cell 0;
-  while (@t <= a.k) {
-    let v = a.lo + a.step * intToFloat(@t);
-    rev <- Cons(span([cls("yt"), styleAttr("top:" + pct(yPct(a, v)))], [text(fmtTick(u, v, a.step))]), @rev);
-    t <- @t + 1
-  };
   let _ = side;
-  listRev(@rev)
+  listRev(for (t = 0, rev = Nil) {
+    if (t <= a.k) {
+      let v = a.lo + a.step * intToFloat(t);
+      continue(t + 1, Cons(span([cls("yt"), styleAttr("top:" + pct(yPct(a, v)))], [text(fmtTick(u, v, a.step))]), rev))
+    } else rev
+  })
 }
 
-def gridLines(a: Axis): List Node = {
-  let rev: Cell (List Node) = cell Nil;
-  let t = cell 0;
-  while (@t <= a.k) {
-    let v = a.lo + a.step * intToFloat(@t);
-    let klass = if (@t == 0) "gl gl-base" else "gl";
-    rev <- Cons(span([cls(klass), styleAttr("top:" + pct(yPct(a, v)))], []), @rev);
-    t <- @t + 1
-  };
-  listRev(@rev)
-}
+def gridLines(a: Axis): List Node =
+  listRev(for (t = 0, rev = Nil) {
+    if (t <= a.k) {
+      let v = a.lo + a.step * intToFloat(t);
+      let klass = if (t == 0) "gl gl-base" else "gl";
+      continue(t + 1, Cons(span([cls(klass), styleAttr("top:" + pct(yPct(a, v)))], []), rev))
+    } else rev
+  })
 
 def unitOfSide(ser: List Series, right: Bool): Option Unit = {
   let out: Cell (Option Unit) = cell None;
@@ -528,27 +508,29 @@ pub def renderChart(
   // Latest-value markers
   let lastRev: Cell (List Node) = cell Nil;
   for (s, vs) in vals {
-    let li = cell (n - 1);
-    while (@li >= 0 && match arrayGet(vs, @li) { Some(_) -> false, None -> true }) li <- @li - 1;
-    if (@li >= 0) {
-      match arrayGet(vs, @li) {
-        Some(v) -> lastRev <- Cons(span([cls("pt pt-last"), styleAttr("left:" + pct(xPct(@li, n)) + ";top:" + pct(yPct(axisFor(s), v)) + ";--c:" + color(s.color))], []), @lastRev),
+    let li = for (idx = n - 1) {
+      if (idx >= 0) {
+        match arrayGet(vs, idx) { Some(_) -> idx, None -> continue(idx - 1) }
+      } else -1
+    };
+    if (li >= 0) {
+      match arrayGet(vs, li) {
+        Some(v) -> lastRev <- Cons(span([cls("pt pt-last"), styleAttr("left:" + pct(xPct(li, n)) + ";top:" + pct(yPct(axisFor(s), v)) + ";--c:" + color(s.color))], []), @lastRev),
         None -> (),
       }
     }
   };
 
   // Hit columns (hover / tap targets)
-  let hitsRev: Cell (List Node) = cell Nil;
-  if (interactive) {
-    let i = cell 0;
-    while (@i < n) {
-      let l = colLeft(@i, n);
-      let r = colRight(@i, n);
-      hitsRev <- Cons(span([cls("hit"), styleAttr("left:" + pct(l) + ";width:" + pct(r - l)), bind(Hover(spec.id, @i))], []), @hitsRev);
-      i <- @i + 1
+  let hitsRev = if (interactive) {
+    for (i = 0, rev = Nil) {
+      if (i < n) {
+        let l = colLeft(i, n);
+        let r = colRight(i, n);
+        continue(i + 1, Cons(span([cls("hit"), styleAttr("left:" + pct(l) + ";width:" + pct(r - l)), bind(Hover(spec.id, i))], []), rev))
+      } else rev
     }
-  };
+  } else Nil;
 
   // Hover layer
   let hoverNode =
@@ -600,7 +582,7 @@ pub def renderChart(
         fragment(listRev(@switchRev)),
         svgNode,
         fragment(listRev(@lastRev)),
-        div([cls("hits")], listRev(@hitsRev)),
+        div([cls("hits")], listRev(hitsRev)),
         hoverNode,
       ]),
       when(hasRight, div([cls("axis axis-r")], Cons(span([cls("ax-unit")], [text(unitRTxt)]), axisLabels(axR, match unitR { Some(u) -> u, None -> Lines }, "r")))),

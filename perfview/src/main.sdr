@@ -32,9 +32,10 @@ def refresh(scope: String): Void = {
 
 def chartOfKey(key: String): String = {
   let n = strLen(key);
-  let i = cell 0;
-  while (@i < n && strByteAt(key, @i) != 58) i <- @i + 1;
-  strSlice(key, 0, @i)
+  let i = for (idx = 0) {
+    if (idx < n && strByteAt(key, idx) != 58) continue(idx + 1) else idx
+  };
+  strSlice(key, 0, i)
 }
 
 def reset(st: PerfState): PerfState = PerfState { ..st, hoverChart: "", hoverIdx: -1 }

@@ -13,12 +13,12 @@ pub def groupInt(n: Int): String = {
   let len = strLen(s);
   let b = bytesNew();
   if (n < 0) bytesPushStr(b, "-");
-  let i = cell 0;
-  while (@i < len) {
-    let k = @i;
-    if (k > 0 && (len - k) % 3 == 0) bytesPushByte(b, 44);
-    bytesPushByte(b, strByteAt(s, k));
-    i <- k + 1
+  for (k = 0) {
+    if (k < len) {
+      if (k > 0 && (len - k) % 3 == 0) bytesPushByte(b, 44);
+      bytesPushByte(b, strByteAt(s, k));
+      continue(k + 1)
+    } else ()
   };
   bytesToString(b)
 }
@@ -26,10 +26,11 @@ pub def groupInt(n: Int): String = {
 def padFrac(f: Int, d: Int): String = {
   let s = intToStr(f);
   let b = bytesNew();
-  let pad = cell (d - strLen(s));
-  while (@pad > 0) {
-    bytesPushByte(b, 48);
-    pad <- @pad - 1
+  for (pad = d - strLen(s)) {
+    if (pad > 0) {
+      bytesPushByte(b, 48);
+      continue(pad - 1)
+    } else ()
   };
   bytesPushStr(b, s);
   bytesToString(b)
@@ -73,16 +74,13 @@ def monthName(m: Int): String = match m {
   _ -> "",
 }
 
-def digitsAt(s: String, start: Int, count: Int): Int = {
-  let acc = cell 0;
-  let i = cell 0;
-  while (@i < count && start + @i < strLen(s)) {
-    let c = strByteAt(s, start + @i);
-    if (c >= 48 && c <= 57) acc <- @acc * 10 + (c - 48);
-    i <- @i + 1
-  };
-  @acc
-}
+def digitsAt(s: String, start: Int, count: Int): Int =
+  for (i = 0, acc = 0) {
+    if (i < count && start + i < strLen(s)) {
+      let c = strByteAt(s, start + i);
+      continue(i + 1, if (c >= 48 && c <= 57) acc * 10 + (c - 48) else acc)
+    } else acc
+  }
 
 /// "2026-12-24T08:30:15+08:00" -> "Dec 24".
 pub def dateShort(iso: String): String =
@@ -101,36 +99,32 @@ pub def dateIso(iso: String): String = if (strLen(iso) >= 10) strSlice(iso, 0, 1
 pub def lower(s: String): String = {
   let b = bytesNew();
   let n = strLen(s);
-  let i = cell 0;
-  while (@i < n) {
-    let c = strByteAt(s, @i);
-    bytesPushByte(b, if (c >= 65 && c <= 90) c + 32 else c);
-    i <- @i + 1
+  for (i = 0) {
+    if (i < n) {
+      let c = strByteAt(s, i);
+      bytesPushByte(b, if (c >= 65 && c <= 90) c + 32 else c);
+      continue(i + 1)
+    } else ()
   };
   bytesToString(b)
 }
 
 /// Drop housekeeping prefixes such as `[docs-exempt] ` from commit subjects.
-pub def cleanSubject(s: String): String = {
-  let t = cell s;
-  let again = cell true;
-  while (@again) {
-    again <- false;
-    let cur = @t;
+pub def cleanSubject(s: String): String =
+  for (cur = s) {
     if (strLen(cur) > 0 && strByteAt(cur, 0) == 91) {
       let n = strLen(cur);
-      let j = cell 1;
-      while (@j < n && strByteAt(cur, @j) != 93) j <- @j + 1;
-      if (@j < n && @j < 24) {
-        let k = cell (@j + 1);
-        while (@k < n && strByteAt(cur, @k) == 32) k <- @k + 1;
-        t <- strSlice(cur, @k, n);
-        again <- true
-      }
-    }
-  };
-  @t
-}
+      let jEnd = for (j = 1) {
+        if (j < n && strByteAt(cur, j) != 93) continue(j + 1) else j
+      };
+      if (jEnd < n && jEnd < 24) {
+        let kEnd = for (k = jEnd + 1) {
+          if (k < n && strByteAt(cur, k) == 32) continue(k + 1) else k
+        };
+        continue(strSlice(cur, kEnd, n))
+      } else cur
+    } else cur
+  }
 
 /// Plain CSS/SVG number with 2 decimals, ASCII sign and no grouping: -3.14159 -> "-3.14".
 pub def cssNum(x: Float): String = {

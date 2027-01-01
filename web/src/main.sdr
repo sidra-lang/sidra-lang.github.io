@@ -34,11 +34,12 @@ def gEntries: Cell (MutArray SearchEntry) = cell arrayNew(0, emptyEntry())
 def toLowerStr(s: String): String = {
   let b = bytesNew();
   let n = strLen(s);
-  let i = cell 0;
-  while (@i < n) {
-    let c = strByteAt(s, @i);
-    bytesPushByte(b, if (c >= 65 && c <= 90) c + 32 else c);
-    i <- @i + 1
+  for (i = 0) {
+    if (i < n) {
+      let c = strByteAt(s, i);
+      bytesPushByte(b, if (c >= 65 && c <= 90) c + 32 else c);
+      continue(i + 1)
+    } else ()
   };
   bytesToString(b)
 }
@@ -145,54 +146,46 @@ pub def searchHtml(query: String, rootPrefix: String, maxResults: Int32): String
       let lim = if (lim0 <= 0) 15 else if (lim0 > 40) 40 else lim0;
       let topScores = arrayNew(lim, 0);
       let topIdx = arrayNew(lim, -1);
-      let count = cell 0;
-
-      let i = cell 0;
-      while (@i < n) {
-        let idx = @i;
-        let sc = scoreEntry(arrayGet(entries, idx), tokens);
-        if (sc > 0) {
-          let curCnt = @count;
-          if (curCnt < lim || sc > arrayGet(topScores, lim - 1)) {
-            let pos = cell (if (curCnt < lim) curCnt else lim - 1);
-            if (curCnt < lim) count <- curCnt + 1;
-            while (@pos > 0 && sc > arrayGet(topScores, @pos - 1)) {
-              let p = @pos;
-              arraySet(topScores, p, arrayGet(topScores, p - 1));
-              arraySet(topIdx, p, arrayGet(topIdx, p - 1));
-              pos <- p - 1
+      let found = for (idx = 0, count = 0) {
+        if (idx < n) {
+          let sc = scoreEntry(arrayGet(entries, idx), tokens);
+          if (sc > 0 && (count < lim || sc > arrayGet(topScores, lim - 1))) {
+            let startPos = if (count < lim) count else lim - 1;
+            let nextCount = if (count < lim) count + 1 else count;
+            let pos = for (p = startPos) {
+              if (p > 0 && sc > arrayGet(topScores, p - 1)) {
+                arraySet(topScores, p, arrayGet(topScores, p - 1));
+                arraySet(topIdx, p, arrayGet(topIdx, p - 1));
+                continue(p - 1)
+              } else p
             };
-            arraySet(topScores, @pos, sc);
-            arraySet(topIdx, @pos, idx)
-          }
-        };
-        i <- idx + 1
+            arraySet(topScores, pos, sc);
+            arraySet(topIdx, pos, idx);
+            continue(idx + 1, nextCount)
+          } else continue(idx + 1, count)
+        } else count
       };
 
-      let found = @count;
       if (found == 0) {
         renderHtml(div([cls("search-empty")], [text("No results for \"" + strTrim(query) + "\".")]))
       } else {
-        let nodesRev: Cell (List Node) = cell Nil;
-        let k = cell 0;
-        while (@k < found) {
-          let e = arrayGet(entries, arrayGet(topIdx, @k));
-          let sub = if (strLen(e.sig) > 0) e.sig else e.summary;
-          let itemCls = if (@k == 0) "sr-item is-selected" else "sr-item";
-          nodesRev <- Cons(
-            a([cls(itemCls), role("option"), href(rootPrefix + e.href)], [
+        let nodesRev = for (k = 0, acc = Nil) {
+          if (k < found) {
+            let e = arrayGet(entries, arrayGet(topIdx, k));
+            let sub = if (strLen(e.sig) > 0) e.sig else e.summary;
+            let itemCls = if (k == 0) "sr-item is-selected" else "sr-item";
+            let node = a([cls(itemCls), role("option"), href(rootPrefix + e.href)], [
               div([cls("sr-top")], [
                 span([cls("sr-kind")], [text(e.kind)]),
                 span([cls("sr-title")], [text(e.title)]),
                 span([cls("sr-scope")], [text(e.scope)]),
               ]),
               when(strLen(sub) > 0, div([cls("sr-sig")], [text(sub)])),
-            ]),
-            @nodesRev
-          );
-          k <- @k + 1
+            ]);
+            continue(k + 1, Cons(node, acc))
+          } else acc
         };
-        renderHtml(fragment(listRev(@nodesRev)))
+        renderHtml(fragment(listRev(nodesRev)))
       }
     },
   }
@@ -218,23 +211,18 @@ pub def copyButtonLabel(copied: Bool): String =
 
 pub def activeTocId(offsetsCsv: String, idsCsv: String, scrollY: Int32): String = {
   let target = i32ToInt(scrollY) + 96;
-  let best = cell "";
-  let firstId = cell "";
-  let curOff = cell strSplitChar(offsetsCsv, ',');
-  let curId = cell strSplitChar(idsCsv, ',');
-  while (match @curOff { Nil -> false, _ -> true } && match @curId { Nil -> false, _ -> true }) {
-    match (@curOff, @curId) {
+  let (best, firstId) = for (curOff = strSplitChar(offsetsCsv, ','), curId = strSplitChar(idsCsv, ','), best = "", firstId = "") {
+    match (curOff, curId) {
       (Cons(os, ro), Cons(idStr, ri)) -> {
-        if (strLen(@firstId) == 0 && strLen(idStr) > 0) firstId <- idStr;
-        match parseInt(strTrim(os)) {
-          Ok(y) -> if (y <= target) best <- idStr,
-          Err(_) -> (),
+        let nextFirst = if (strLen(firstId) == 0 && strLen(idStr) > 0) idStr else firstId;
+        let nextBest = match parseInt(strTrim(os)) {
+          Ok(y) -> if (y <= target) idStr else best,
+          Err(_) -> best,
         };
-        curOff <- ro;
-        curId <- ri
+        continue(ro, ri, nextBest, nextFirst)
       },
-      _ -> break,
+      _ -> (best, firstId),
     }
   };
-  if (strLen(@best) > 0) @best else @firstId
+  if (strLen(best) > 0) best else firstId
 }

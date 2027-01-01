@@ -74,28 +74,28 @@ def isPlainAnchorByte(c: Int): Bool =
 //     -> `sym-` + reversible `_HH` hex encoding for every non-alphanumeric byte.
 pub def encodeApiAnchorBase(name: String): String = {
   let n = strLen(name);
-  let plain = cell (n > 0);
-  let i = cell 0;
-  while (@i < n && @plain) {
-    if (!isPlainAnchorByte(strByteAt(name, @i))) plain <- false;
-    i <- @i + 1
+  let plain = if (n == 0) false else for (i = 0) {
+    if (i < n) {
+      if (!isPlainAnchorByte(strByteAt(name, i))) false else continue(i + 1)
+    } else true
   };
-  if (@plain) {
+  if (plain) {
     "item-" + name
   } else {
     let b = bytesNew();
     bytesPushStr(b, "sym-");
-    let j = cell 0;
-    while (@j < n) {
-      let c = strByteAt(name, @j);
-      if (isAlphaNumByte(c)) {
-        bytesPushByte(b, c)
-      } else {
-        bytesPushByte(b, 95);
-        bytesPushByte(b, hexNibble((c >>> 4) & 15));
-        bytesPushByte(b, hexNibble(c & 15))
-      };
-      j <- @j + 1
+    for (j = 0) {
+      if (j < n) {
+        let c = strByteAt(name, j);
+        if (isAlphaNumByte(c)) {
+          bytesPushByte(b, c)
+        } else {
+          bytesPushByte(b, 95);
+          bytesPushByte(b, hexNibble((c >>> 4) & 15));
+          bytesPushByte(b, hexNibble(c & 15))
+        };
+        continue(j + 1)
+      } else ()
     };
     bytesToString(b)
   }
@@ -117,18 +117,16 @@ pub def assignModuleAnchors(items: List ApiItem): List AnchoredItem = {
   let rev: Cell (List AnchoredItem) = cell Nil;
   for it in items {
     let base = encodeApiAnchorBase(it.name);
-    let cand = cell base;
-    if (mapContains(used, @cand)) {
+    let cand = if (mapContains(used, base)) {
       let typed = base + "-" + it.kind;
-      cand <- typed;
-      let k = cell 2;
-      while (mapContains(used, @cand)) {
-        cand <- typed + "-" + intToStr(@k);
-        k <- @k + 1
+      if (!mapContains(used, typed)) typed
+      else for (k = 2) {
+        let c = typed + "-" + intToStr(k);
+        if (mapContains(used, c)) continue(k + 1) else c
       }
-    };
-    mapInsert(used, @cand, true);
-    rev <- Cons(AnchoredItem { item: it, anchor: @cand }, @rev)
+    } else base;
+    mapInsert(used, cand, true);
+    rev <- Cons(AnchoredItem { item: it, anchor: cand }, @rev)
   };
   listRev(@rev)
 }

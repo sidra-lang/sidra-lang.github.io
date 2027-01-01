@@ -40,42 +40,38 @@ pub def trackOf(tracks: List Track, key: String): Track = {
 
 /// Distinct CPU labels in order of first appearance (stable tint slots).
 pub def runnersOf(t: Track): List String = {
-  let rev: Cell (List String) = cell Nil;
   let n = arrayLen(t.entries);
-  let i = cell 0;
-  while (@i < n) {
-    let lbl = cpuLabel(arrayGet(t.entries, @i).cpu);
-    if (strLen(lbl) > 0 && !any(@rev, (r: String) -> r == lbl)) rev <- Cons(lbl, @rev);
-    i <- @i + 1
-  };
-  listRev(@rev)
+  listRev(for (i = 0, rev = Nil) {
+    if (i < n) {
+      let lbl = cpuLabel(arrayGet(t.entries, i).cpu);
+      if (strLen(lbl) > 0 && !any(rev, (r: String) -> r == lbl)) continue(i + 1, Cons(lbl, rev))
+      else continue(i + 1, rev)
+    } else rev
+  })
 }
 
 def runnerCount(t: Track, lbl: String): Int = {
   let n = arrayLen(t.entries);
-  let c = cell 0;
-  let i = cell 0;
-  while (@i < n) {
-    if (cpuLabel(arrayGet(t.entries, @i).cpu) == lbl) c <- @c + 1;
-    i <- @i + 1
-  };
-  @c
+  for (i = 0, c = 0) {
+    if (i < n) {
+      continue(i + 1, if (cpuLabel(arrayGet(t.entries, i).cpu) == lbl) c + 1 else c)
+    } else c
+  }
 }
 
 pub def visibleEntries(t: Track, st: PerfState): MutArray Entry = {
   let n = arrayLen(t.entries);
-  let rev: Cell (List Entry) = cell Nil;
-  let i = cell 0;
-  while (@i < n) {
-    let e = arrayGet(t.entries, @i);
-    let keep = st.runner == "" || (st.runner == "-" && strLen(e.cpu) == 0) || cpuLabel(e.cpu) == st.runner;
-    if (keep) rev <- Cons(e, @rev);
-    i <- @i + 1
+  let rev = for (i = 0, acc = Nil) {
+    if (i < n) {
+      let e = arrayGet(t.entries, i);
+      let keep = st.runner == "" || (st.runner == "-" && strLen(e.cpu) == 0) || cpuLabel(e.cpu) == st.runner;
+      continue(i + 1, if (keep) Cons(e, acc) else acc)
+    } else acc
   };
   // `rev` is newest-first: take the latest `range` entries, then restore chronological order.
   let keptRev: Cell (List Entry) = cell Nil;
   let cnt = cell 0;
-  for e in @rev {
+  for e in rev {
     if (st.range <= 0 || @cnt < st.range) {
       keptRev <- Cons(e, @keptRev);
       cnt <- @cnt + 1
@@ -266,30 +262,28 @@ def splitUnit(u: Unit, v: Float): (String, String) = match u {
     else (whole(v), ""),
 }
 
-def lastWith(es: MutArray Entry, m: Metric): Int = {
-  let i = cell (arrayLen(es) - 1);
-  while (@i >= 0 && match metric(arrayGet(es, @i), m) { Some(_) -> false, None -> true }) i <- @i - 1;
-  @i
-}
+def lastWith(es: MutArray Entry, m: Metric): Int =
+  for (i = arrayLen(es) - 1) {
+    if (i >= 0) {
+      match metric(arrayGet(es, i), m) { Some(_) -> i, None -> continue(i - 1) }
+    } else -1
+  }
 
 /// Most recent earlier entry with a value that ran on comparable hardware (else the plain previous one).
 def baselineFor(es: MutArray Entry, cur: Int, m: Metric): (Int, Bool) = {
   let e = arrayGet(es, cur);
-  let j = cell (cur - 1);
-  let found = cell (-1);
-  let plain = cell (-1);
-  while (@j >= 0 && @found < 0) {
-    let c = arrayGet(es, @j);
-    match metric(c, m) {
-      Some(_) -> {
-        if (@plain < 0) plain <- @j;
-        if (comparable(e, c)) found <- @j
-      },
-      None -> (),
-    };
-    j <- @j - 1
-  };
-  if (@found >= 0) (@found, true) else (@plain, false)
+  for (j = cur - 1, plain = -1) {
+    if (j >= 0) {
+      let c = arrayGet(es, j);
+      match metric(c, m) {
+        Some(_) -> {
+          let nextPlain = if (plain < 0) j else plain;
+          if (comparable(e, c)) (j, true) else continue(j - 1, nextPlain)
+        },
+        None -> continue(j - 1, plain),
+      }
+    } else (plain, false)
+  }
 }
 
 def kpiCellImpl(es: MutArray Entry, label: String, m: Metric, u: Unit, higherBetter: Bool, note: String, deterministic: Bool, emptyNote: String): Node = {
@@ -305,13 +299,12 @@ def kpiCellImpl(es: MutArray Entry, label: String, m: Metric, u: Unit, higherBet
     let (num, unit) = splitUnit(u, v);
     let (bi, same) =
       if (deterministic) {
-        let j = cell (li - 1);
-        let found = cell (-1);
-        while (@j >= 0 && @found < 0) {
-          match metric(arrayGet(es, @j), m) { Some(_) -> found <- @j, None -> () };
-          j <- @j - 1
+        let found = for (j = li - 1) {
+          if (j >= 0) {
+            match metric(arrayGet(es, j), m) { Some(_) -> j, None -> continue(j - 1) }
+          } else -1
         };
-        (@found, true)
+        (found, true)
       } else baselineFor(es, li, m);
     let deltaNode =
       if (bi < 0) span([cls("kpi-d")], [text(note)])
@@ -417,45 +410,46 @@ pub def renderLog(t: Track, es: MutArray Entry, st: PerfState, bind: Ev -> Attr)
   let q = lower(std.str.strTrim(st.query));
   let n = arrayLen(es);
   let limit = if (st.showAll || strLen(q) > 0) n else 12;
-  let rowsRev: Cell (List Node) = cell Nil;
-  let shown = cell 0;
-  let matched = cell 0;
-  let i = cell (n - 1);
-  while (@i >= 0) {
-    let e = arrayGet(es, @i);
-    if (matchesQuery(e, q)) {
-      matched <- @matched + 1;
-      if (@shown < limit) {
-        let cpu = cpuLabel(e.cpu);
-        let subj = cleanSubject(if (strLen(e.subject) > 0) e.subject else e.label);
-        rowsRev <- Cons(elem("tr", [], [
-          elem("td", [cls("c-sha")], [a([href(commitUrl(e)), target("_blank"), rel("noopener noreferrer")], [text(e.shortSha)])]),
-          elem("td", [cls("c-msg"), titleAttr(subj)], [text(subj)]),
-          elem("td", [cls("c-date")], [text(dateIso(e.date))]),
-          elem("td", [cls("c-cpu")], [
-            span([cls("chip-sw band-" + intToStr(tintOf(runners, cpu)))], []),
-            text(if (strLen(cpu) > 0) cpu else "—"),
-          ]),
-          optCell(e.cgCheckIr, (v: Float) -> compact(v)),
-          optCell(e.wall, (v: Float) -> fixed(v, 2)),
-          optCell(e.lps, (v: Float) -> whole(v)),
-          optCell(e.rss, (v: Float) -> whole(v)),
-          optCell(e.ir, (v: Float) -> fixed(v, 1)),
-          optCell(e.bin, (v: Float) -> fixed(v, 2)),
-          optCell(e.gcShort, (v: Float) -> fixed(v, 1)),
-          optCell(e.parsec, (v: Float) -> fixed(v, 1)),
-        ]), @rowsRev);
-        shown <- @shown + 1
+  let (rowsRev, matched) = for (i = n - 1, rowsRev = Nil, shown = 0, matched = 0) {
+    if (i >= 0) {
+      let e = arrayGet(es, i);
+      if (matchesQuery(e, q)) {
+        let nextMatched = matched + 1;
+        if (shown < limit) {
+          let cpu = cpuLabel(e.cpu);
+          let subj = cleanSubject(if (strLen(e.subject) > 0) e.subject else e.label);
+          let row = elem("tr", [], [
+            elem("td", [cls("c-sha")], [a([href(commitUrl(e)), target("_blank"), rel("noopener noreferrer")], [text(e.shortSha)])]),
+            elem("td", [cls("c-msg"), titleAttr(subj)], [text(subj)]),
+            elem("td", [cls("c-date")], [text(dateIso(e.date))]),
+            elem("td", [cls("c-cpu")], [
+              span([cls("chip-sw band-" + intToStr(tintOf(runners, cpu)))], []),
+              text(if (strLen(cpu) > 0) cpu else "—"),
+            ]),
+            optCell(e.cgCheckIr, (v: Float) -> compact(v)),
+            optCell(e.wall, (v: Float) -> fixed(v, 2)),
+            optCell(e.lps, (v: Float) -> whole(v)),
+            optCell(e.rss, (v: Float) -> whole(v)),
+            optCell(e.ir, (v: Float) -> fixed(v, 1)),
+            optCell(e.bin, (v: Float) -> fixed(v, 2)),
+            optCell(e.gcShort, (v: Float) -> fixed(v, 1)),
+            optCell(e.parsec, (v: Float) -> fixed(v, 1)),
+          ]);
+          continue(i - 1, Cons(row, rowsRev), shown + 1, nextMatched)
+        } else {
+          continue(i - 1, rowsRev, shown, nextMatched)
+        }
+      } else {
+        continue(i - 1, rowsRev, shown, matched)
       }
-    };
-    i <- @i - 1
+    } else (rowsRev, matched)
   };
   let th = (label: String, klass: String) -> elem("th", [cls(klass), attr("scope", "col")], [text(label)]);
   section([cls("log"), ariaLabel("Commit log")], [
     div([cls("log-head")], [
       div([], [
         h2([cls("sec-title")], [text("Commit log")]),
-        p([cls("sec-note")], [text(intToStr(@matched) + (if (strLen(q) > 0) " matching" else "") + " runs · newest first · Check Ir in instructions, others in s, LOC/s, MiB and ms")]),
+        p([cls("sec-note")], [text(intToStr(matched) + (if (strLen(q) > 0) " matching" else "") + " runs · newest first · Check Ir in instructions, others in s, LOC/s, MiB and ms")]),
       ]),
       input([
         cls("log-search"),
@@ -474,7 +468,7 @@ pub def renderLog(t: Track, es: MutArray Entry, st: PerfState, bind: Ev -> Attr)
           th("Check Ir", "num"), th("Wall", "num"), th("LOC/s", "num"), th("RSS", "num"), th("IR", "num"),
           th("Binary", "num"), th("RC", "num"), th("parsec", "num"),
         ])]),
-        elem("tbody", [], listRev(@rowsRev)),
+        elem("tbody", [], listRev(rowsRev)),
       ]),
     ]),
     when(strLen(q) == 0 && n > 12, div([cls("log-foot")], [
@@ -482,7 +476,7 @@ pub def renderLog(t: Track, es: MutArray Entry, st: PerfState, bind: Ev -> Attr)
         text(if (st.showAll) "Show fewer" else "Show all " + intToStr(n) + " runs"),
       ]),
     ])),
-    when(strLen(q) > 0 && @matched == 0, p([cls("log-empty")], [text("No runs match “" + st.query + "”.")])),
+    when(strLen(q) > 0 && matched == 0, p([cls("log-empty")], [text("No runs match “" + st.query + "”.")])),
   ])
 }
 

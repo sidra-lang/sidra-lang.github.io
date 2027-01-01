@@ -248,11 +248,12 @@ pub def trackFromValue(key: String, v: Value): Track = match v {
 def clean(s: String): String = {
   let b = bytesNew();
   let n = strLen(s);
-  let i = cell 0;
-  while (@i < n) {
-    let c = strByteAt(s, @i);
-    bytesPushByte(b, if (c == 9 || c == 10 || c == 13) 32 else c);
-    i <- @i + 1
+  for (i = 0) {
+    if (i < n) {
+      let c = strByteAt(s, i);
+      bytesPushByte(b, if (c == 9 || c == 10 || c == 13) 32 else c);
+      continue(i + 1)
+    } else ()
   };
   bytesToString(b)
 }
@@ -284,20 +285,21 @@ pub def encodeTracks(tracks: List Track): String = {
   for t in tracks {
     pushRow(b, ["#track", t.key, t.title, t.runner, t.updated, t.note]);
     let n = arrayLen(t.entries);
-    let i = cell 0;
-    while (@i < n) {
-      let e = arrayGet(t.entries, @i);
-      pushRow(b, [
-        e.sha, e.shortSha, e.date, e.subject, e.label, e.tag, e.trigger, e.runUrl, e.cpu,
-        optStr(e.calib), optStr(e.wall), optStr(e.lps), optStr(e.rss), optStr(e.foot),
-        optStr(e.bin), optStr(e.ir), optStr(e.rt),
-        optStr(e.gcShort), optStr(e.gcGraph), optStr(e.gcPar), optStr(e.parsec),
-        optStr(e.srcLoc), optStr(e.testLoc), optStr(e.stdLoc), optStr(e.rtLoc), optStr(e.formalLoc),
-        optStr(e.cgCheckIr), optStr(e.cgCheckD1mr), optStr(e.cgCheckLlmr),
-        optStr(e.cgEmitIr), optStr(e.cgEmitD1mr), optStr(e.cgEmitLlmr),
-        optStr(e.cgRtIr), optStr(e.cgRtD1mr), optStr(e.cgRtLlmr),
-      ]);
-      i <- @i + 1
+    for (i = 0) {
+      if (i < n) {
+        let e = arrayGet(t.entries, i);
+        pushRow(b, [
+          e.sha, e.shortSha, e.date, e.subject, e.label, e.tag, e.trigger, e.runUrl, e.cpu,
+          optStr(e.calib), optStr(e.wall), optStr(e.lps), optStr(e.rss), optStr(e.foot),
+          optStr(e.bin), optStr(e.ir), optStr(e.rt),
+          optStr(e.gcShort), optStr(e.gcGraph), optStr(e.gcPar), optStr(e.parsec),
+          optStr(e.srcLoc), optStr(e.testLoc), optStr(e.stdLoc), optStr(e.rtLoc), optStr(e.formalLoc),
+          optStr(e.cgCheckIr), optStr(e.cgCheckD1mr), optStr(e.cgCheckLlmr),
+          optStr(e.cgEmitIr), optStr(e.cgEmitD1mr), optStr(e.cgEmitLlmr),
+          optStr(e.cgRtIr), optStr(e.cgRtD1mr), optStr(e.cgRtLlmr),
+        ]);
+        continue(i + 1)
+      } else ()
     }
   };
   bytesToString(b)

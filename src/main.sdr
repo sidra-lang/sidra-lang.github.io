@@ -283,33 +283,32 @@ def searchRecordsToJson(records: List SearchRecord): String =
 
 def splitHrefFragment(rawHref: String): (String, String) = {
   let n = strLen(rawHref);
-  let i = cell 0;
-  let hashPos = cell (-1);
-  while (@i < n && @hashPos < 0) {
-    if (strByteAt(rawHref, @i) == 35) hashPos <- @i
-    else i <- @i + 1
+  let hashPos = for (i = 0) {
+    if (i < n) {
+      if (strByteAt(rawHref, i) == 35) i else continue(i + 1)
+    } else -1
   };
-  if (@hashPos >= 0) (strSlice(rawHref, 0, @hashPos), strSlice(rawHref, @hashPos + 1, n))
+  if (hashPos >= 0) (strSlice(rawHref, 0, hashPos), strSlice(rawHref, hashPos + 1, n))
   else (rawHref, "")
 }
 
 def stripQuery(s: String): String = {
   let n = strLen(s);
-  let i = cell 0;
-  while (@i < n && strByteAt(s, @i) != 63) i <- @i + 1;
-  strSlice(s, 0, @i)
+  let i = for (idx = 0) {
+    if (idx < n && strByteAt(s, idx) != 63) continue(idx + 1) else idx
+  };
+  strSlice(s, 0, i)
 }
 
 def normalizeRelPath(baseDir: String, relHref: String): Option String = {
   let n = strLen(relHref);
-  let cut = cell n;
-  let i = cell 0;
-  while (@i < n) {
-    let c = strByteAt(relHref, @i);
-    if (c == 35 || c == 63) { cut <- @i; break };
-    i <- @i + 1
+  let cut = for (i = 0) {
+    if (i < n) {
+      let c = strByteAt(relHref, i);
+      if (c == 35 || c == 63) i else continue(i + 1)
+    } else n
   };
-  let clean = strSlice(relHref, 0, @cut);
+  let clean = strSlice(relHref, 0, cut);
   if (strLen(clean) == 0) None
   else {
     let combined = if (strLen(baseDir) == 0) clean else baseDir + "/" + clean;
@@ -333,49 +332,47 @@ def normalizeRelPath(baseDir: String, relHref: String): Option String = {
 
 def extractHtmlRefs(htmlSrc: String): List String = {
   let n = strLen(htmlSrc);
-  let refsRev: Cell (List String) = cell Nil;
-  let i = cell 0;
-  while (@i + 6 < n) {
-    let p = @i;
-    let matched =
-      if (p + 6 < n && strSlice(htmlSrc, p, p + 6) == "href=\"") Some(p + 6)
-      else if (p + 5 < n && strSlice(htmlSrc, p, p + 5) == "src=\"") Some(p + 5)
-      else None;
-    match matched {
-      Some(valStart) -> {
-        let j = cell valStart;
-        while (@j < n && strByteAt(htmlSrc, @j) != 34) j <- @j + 1;
-        if (@j < n) {
-          refsRev <- Cons(strSlice(htmlSrc, valStart, @j), @refsRev);
-          i <- @j + 1
-        } else i <- n
-      },
-      None -> i <- p + 1,
-    }
-  };
-  listRev(@refsRev)
+  listRev(for (p = 0, refsRev = Nil) {
+    if (p + 6 < n) {
+      let matched =
+        if (p + 6 < n && strSlice(htmlSrc, p, p + 6) == "href=\"") Some(p + 6)
+        else if (p + 5 < n && strSlice(htmlSrc, p, p + 5) == "src=\"") Some(p + 5)
+        else None;
+      match matched {
+        Some(valStart) -> {
+          let jEnd = for (j = valStart) {
+            if (j < n && strByteAt(htmlSrc, j) != 34) continue(j + 1) else j
+          };
+          if (jEnd < n) continue(jEnd + 1, Cons(strSlice(htmlSrc, valStart, jEnd), refsRev))
+          else refsRev
+        },
+        None -> continue(p + 1, refsRev),
+      }
+    } else refsRev
+  })
 }
 
 def extractHtmlIds(relHtml: String, htmlSrc: String, dupErrsRev: Cell (List String)): Map String Bool = {
   let ids: Map String Bool = mapNew();
   let n = strLen(htmlSrc);
-  let i = cell 0;
-  while (@i + 5 < n) {
-    let p = @i;
-    if (strSlice(htmlSrc, p, p + 4) == "id=\""
-      && (p == 0 || strByteAt(htmlSrc, p - 1) == 32 || strByteAt(htmlSrc, p - 1) == 9)) {
-      let j = cell (p + 4);
-      while (@j < n && strByteAt(htmlSrc, @j) != 34) j <- @j + 1;
-      if (@j < n) {
-        let idVal = strSlice(htmlSrc, p + 4, @j);
-        if (mapContains(ids, idVal)) {
-          dupErrsRev <- Cons(relHtml + " -> duplicate id=\"" + idVal + "\"", @dupErrsRev)
-        } else {
-          mapInsert(ids, idVal, true)
+  for (p = 0) {
+    if (p + 5 < n) {
+      if (strSlice(htmlSrc, p, p + 4) == "id=\""
+        && (p == 0 || strByteAt(htmlSrc, p - 1) == 32 || strByteAt(htmlSrc, p - 1) == 9)) {
+        let jEnd = for (j = p + 4) {
+          if (j < n && strByteAt(htmlSrc, j) != 34) continue(j + 1) else j
         };
-        i <- @j + 1
-      } else i <- n
-    } else i <- p + 1
+        if (jEnd < n) {
+          let idVal = strSlice(htmlSrc, p + 4, jEnd);
+          if (mapContains(ids, idVal)) {
+            dupErrsRev <- Cons(relHtml + " -> duplicate id=\"" + idVal + "\"", @dupErrsRev)
+          } else {
+            mapInsert(ids, idVal, true)
+          };
+          continue(jEnd + 1)
+        } else ()
+      } else continue(p + 1)
+    } else ()
   };
   ids
 }
