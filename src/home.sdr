@@ -32,7 +32,7 @@ def renderHero(heroCode: String): Node =
       div([], [
         p([cls("eyebrow")], [
           elem("b", [], [text("SIDRA")]),
-          text(" · V0.11.0 · FUNCTIONAL-SYSTEMS LANGUAGE"),
+          text(" · V0.12.0 · FUNCTIONAL-SYSTEMS LANGUAGE"),
         ]),
         h1([cls("hero-title")], [
           text("Clarity"),
@@ -41,7 +41,7 @@ def renderHero(heroCode: String): Node =
           span([cls("soft")], [text("all the way down.")]),
         ]),
         p([cls("hero-lead")], [
-          text("Direct-style algebraic effects, dot-syntax UFCS, Perceus RC with zero STW pauses, built-in Z3 contract proofs, pure Sidra ARM64 native codegen, and LLVM 20 speed — compiling to native binaries, iOS, WebAssembly GC, and JavaScript."),
+          text("Direct-style algebraic effects, dot-syntax UFCS, Perceus RC with zero STW pauses, built-in Z3 contract proofs, pure-Sidra Roast native codegen (ARM64/x86_64), and LLVM 20 speed — compiling to native binaries, iOS, WebAssembly GC, and JavaScript."),
         ]),
         div([cls("hero-actions")], [
           a([cls("btn btn-primary"), href("docs/getting-started.html")], [
@@ -109,16 +109,16 @@ def renderFacts(ciTrack: Track): Node = {
         ]),
       ]),
       div([cls("fact")], [
-        div([cls("fact-v")], [text("1,271"), span([cls("fact-u")], [text("Z3 proofs")])]),
+        div([cls("fact-v")], [text("1,832"), span([cls("fact-u")], [text("Z3 proofs")])]),
         p([cls("fact-l")], [
-          text("608 verified compiler functions proved statically by Z3/Bitwuzla (0 orphans) and erased in release, alongside 22 zero-sorry Lean 4 modules. "),
+          text("907 verified compiler functions proved statically by Z3/Bitwuzla (0 orphans) and erased in release, alongside 22 zero-sorry Lean 4 modules. "),
           a([href("docs/formal.html")], [text("Formal core")]),
         ]),
       ]),
       div([cls("fact")], [
         div([cls("fact-v")], [text("4"), span([cls("fact-u")], [text("targets")])]),
         p([cls("fact-l")], [
-          text("Pure ARM64 native (--backend=native) & LLVM 20 ThinLTO, Apple app bundles, WebAssembly GC, and ES Module JS. "),
+          text("Pure-Sidra Roast native (--backend=native: Mach-O/ELF64/PE) & LLVM 20 ThinLTO, Apple app bundles, WebAssembly GC, and ES Module JS. "),
           a([href("docs/packages-and-targets.html")], [text("Targets")]),
         ]),
       ]),
@@ -189,9 +189,9 @@ def renderLanguageSection(): Node =
           text(" — unified in O(1)-stack "), code([], [text("std.conc")]), text(" alongside "), code([], [text("std.conc.sim")]),
           text(", lock-free "), code([], [text("AtomicInt")]), text(", and "), code([], [text("parTabulate")]), text("."),
         ]),
-        featCard("06", "Pure ARM64 native & LLVM 20", [
-          text("Compile directly to ARM64 Mach-O via "), code([], [text("--backend=native")]),
-          text(" (self-hosting MVP, bypassing LLVM) or via LLVM 20 to "), code([], [text("native")]),
+        featCard("06", "Roast native backend & LLVM 20", [
+          text("Compile directly to macOS/iOS arm64 Mach-O, Linux arm64/x86_64 ELF64, and Win64 PE/COFF via "), code([], [text("--backend=native")]),
+          text(" (self-hosting, bypassing LLVM) or via LLVM 20 to "), code([], [text("native")]),
           text(", Apple bundles, "), code([], [text("wasm-gc")]), text(", and ES Module JS + "),
           code([], [text(".d.ts")]), text(" — with canonical 2-space K&R "), code([], [text("sidra fmt")]), text(" and LSP formatting."),
         ]),
@@ -247,8 +247,8 @@ def renderPerformanceSection(ciTrack: Track): Node = {
           ]),
         ]),
         div([cls("features")], [
-          featCard("01", "ARM64 native & LLVM 20 ThinLTO", [
-            code([], [text("--backend=native")]), text(" emits ARM64 Mach-O directly (~1.5× faster total / ~7.5× faster codegen vs. LLVM -O0); default "),
+          featCard("01", "Roast native & LLVM 20 ThinLTO", [
+            code([], [text("--backend=native")]), text(" emits Mach-O, ELF64, and Win64 PE directly (Wave N3: ~3.0× faster self-host compile vs. LLVM -O2, 2.05× Arena 20 geomean); default "),
             code([], [text("--backend=llvm -O2")]), text(" adds ThinLTO, bitcode runtime linking, and "), code([], [text("--cpu[=]<native|v3|v2|portable>")]), text("."),
           ]),
           featCard("02", "Zero-overhead L1 effects", [
@@ -265,8 +265,8 @@ def renderPerformanceSection(ciTrack: Track): Node = {
           featCard("05", "ByteScan SIMD & fast stdlib", [
             text("Polymorphic "), code([], [text("ByteScan")]), text(" SIMD across "), code([], [text("String")]),
             text("/"), code([], [text("Bytes")]), text("/"), code([], [text("ImmBytes")]), text("/"), code([], [text("Mmap")]),
-            text(", cold OOB outlining in "), code([], [text("std.vec")]), text(", interleaved "), code([], [text("std.map")]),
-            text(", hardware CRC-32C in "), code([], [text("std.crc32")]), text(", and 64 KiB streaming "), code([], [text("FileWriter")]), text("."),
+            text(", SIMD-prefiltered DFA "), code([], [text("std.regex")]), text(", base-2⁶⁴ "), code([], [text("std.bigint")]),
+            text(", interleaved "), code([], [text("std.map")]), text(", hardware CRC-32C in "), code([], [text("std.crc32")]), text(", and 64 KiB "), code([], [text("FileWriter")]), text("."),
           ]),
           featCard("06", "TLS slab allocator & MT cycles", [
             text("A 4 MiB TLS slab allocator with bounded remote slab sweep, 2-slot oversize reuse cache (1–16 MiB), and two-phase MT cycle collection deliver zero STW pauses; "),
@@ -371,15 +371,15 @@ def renderInstallSection(): Node =
         p([cls("sec-p")], [
           text("Download a prebuilt archive for macOS or Linux, build from source with Clang + LLVM 20, or run code right now in the browser playground."),
         ]),
-        a([cls("sec-link"), href("https://github.com/sidra-lang/sidra.sdr/releases/tag/v0.11.0"), target("_blank"), rel("noopener noreferrer")], [
-          text("Latest release (v0.11.0) ↗"),
+        a([cls("sec-link"), href("https://github.com/sidra-lang/sidra.sdr/releases/tag/v0.12.0"), target("_blank"), rel("noopener noreferrer")], [
+          text("Latest release (v0.12.0) ↗"),
         ]),
       ]),
       div([], [
         ol([cls("steps")], [
           li([], [
             h3([], [text("Install the toolchain")]),
-            p([], [text("Unpack a prebuilt v0.11.0 archive (macOS, Linux, or Windows) into ~/.sidra, or build locally from source:")]),
+            p([], [text("Unpack a prebuilt v0.12.0 archive (macOS, Linux, or Windows) into ~/.sidra, or build locally from source:")]),
             pre([], [
               span([cls("pr")], [text("$ ")]), text("git clone https://github.com/sidra-lang/sidra.sdr.git && cd sidra.sdr\n"),
               span([cls("pr")], [text("$ ")]), text("make runtime bootstrap && make install"),
@@ -440,7 +440,7 @@ pub def renderHomePage(
   let _ = examples;
   let ch = PageChrome {
     pageTitle: "Sidra — Clarity, all the way down.",
-    description: "Sidra v0.11.0 (.sdr) is a functional-systems language with direct-style algebraic effects, dot-syntax UFCS, Perceus RC (zero STW pauses), built-in Z3 contract verification, pure Sidra ARM64 native codegen, and LLVM 20 speed. Compiles to native binaries, iOS, WebAssembly GC, and JavaScript.",
+    description: "Sidra v0.12.0 (.sdr) is a functional-systems language with direct-style algebraic effects, dot-syntax UFCS, Perceus RC (zero STW pauses), built-in Z3 contract verification, pure-Sidra Roast native codegen (ARM64/x86_64), and LLVM 20 speed. Compiles to native binaries, iOS, WebAssembly GC, and JavaScript.",
     rootPrefix: "",
     activeSection: "home",
     activePath: "index.html",

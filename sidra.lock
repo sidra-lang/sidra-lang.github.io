@@ -5,33 +5,33 @@ version = 2
 name = "html"
 url = "github.com/sidra-lang/html.sdr"
 version = "0.1.0"
-rev = "2f1e621e39befd485ba30f746438d469558bdeef"
-sha256 = "5e6bb87f59437552ab3f8a90c60770f2f2e936ead57c72d2fa8f1d012de0edea"
+rev = "5a2e02d2310f45c30cdcf2f9e0540f346ff23245"
+sha256 = "0c149db64da35a49589cd5ab57fdb8210d86f5e4c16f7879baac204e84962b25"
 
 [[pkg]]
 name = "markdown"
 url = "github.com/sidra-lang/markdown.sdr"
-version = "0.1.1"
-rev = "d627302c3069d9f7ce2951d8e454dc61bc2e5440"
-sha256 = "7c31071b5e90d34e4c1391cbaad0b26b93d7a01287cbc8fdff4070386f0d2bfb"
+version = "0.1.2"
+rev = "6f02cf6d3c33d093f0465ebcd28d3bc86c5477be"
+sha256 = "e8b41a02c36c28e41dfca9a452a1a354dcf4021d07d2dcfebc7018d4db894e34"
 
 [[pkg]]
 name = "json"
 url = "github.com/sidra-lang/json.sdr"
-version = "0.2.2"
-rev = "e506f4a373f87f75ec716cbd345447e6fc93e916"
-sha256 = "aa92f46deb66383b4d6d338a65491ba55a0270f339d5a3505f43e2575144443c"
+version = "0.3.1"
+rev = "5c220b2499d75dda1491fc7a2d85648982cb5c9a"
+sha256 = "bf41440b7630172ede5846a1159f78e2e8319019419d9ec2aa8dfe8425d8085f"
 
 [[pkg]]
 name = "cli"
 url = "github.com/sidra-lang/cli.sdr"
-version = "0.2.0"
-rev = "dbd0b47621ec0e3ce79078aded18b1b56b22d43a"
-sha256 = "a5e990ec0424357a6f9d5c458bbef2526dc2d496fd3134bc5aae1a1b6cc70420"
+version = "0.2.1"
+rev = "df0c2923468cfaadf5f905f50b7ce03863106f86"
+sha256 = "296258329eab653eb4e364f06b7d4a50c4b6feb9827ebe43278ea5d1bfb69ba4"
 
 [[pkg]]
 name = "parsec"
 url = "github.com/sidra-lang/parsec.sdr"
-version = "0.4.3"
-rev = "3bd5944e6fbe1625a0cf3e5cec952e5af93942a8"
-sha256 = "16f7a540d8979676ea2d710c7d0e188bbc5eb58c97692f6b1fbbe5ffc9fb8ab5"
+version = "0.4.4"
+rev = "f2681bbd0c84775bcf85aa56996dd5b39a58565c"
+sha256 = "1ccf5456f79ad2d42917646ce97a8a7d714b00c5c7bd91a115f6dfe40008e20c"

@@ -4,7 +4,7 @@ entry = "src/main.sdr"
 src_dir = "src"
 
 [deps]
-html = { git = "github.com/sidra-lang/html.sdr", rev = "2f1e621e39befd485ba30f746438d469558bdeef" }
+html = { git = "github.com/sidra-lang/html.sdr", rev = "5a2e02d2310f45c30cdcf2f9e0540f346ff23245" }
 
 [target.js]
 dts = false

@@ -5,5 +5,5 @@ version = 2
 name = "html"
 url = "github.com/sidra-lang/html.sdr"
 version = "0.1.0"
-rev = "2f1e621e39befd485ba30f746438d469558bdeef"
-sha256 = "5e6bb87f59437552ab3f8a90c60770f2f2e936ead57c72d2fa8f1d012de0edea"
+rev = "5a2e02d2310f45c30cdcf2f9e0540f346ff23245"
+sha256 = "0c149db64da35a49589cd5ab57fdb8210d86f5e4c16f7879baac204e84962b25"

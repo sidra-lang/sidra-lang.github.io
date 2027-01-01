@@ -38,8 +38,8 @@ jobs:
         run: |
           git clone --depth 1 --single-branch --branch main https://github.com/sidra-lang/sidra.sdr.git .sidra-src
           git clone https://github.com/sidra-lang/parsec.sdr.git /tmp/parsec-src
-          # Pinned at v0.4.3 (3bd5944; matches sidra.sdr/sidra.lock after PR #459 migrated std.list.listLen -> std.control.len)
-          git -C /tmp/parsec-src checkout 3bd5944e6fbe1625a0cf3e5cec952e5af93942a8
+          # Pinned at v0.4.4 (f2681bb; zero-while compatible with Sidra v0.12.0+ and earlier commits)
+          git -C /tmp/parsec-src checkout f2681bbd0c84775bcf85aa56996dd5b39a58565c
 
       - name: Compute Stage-2 compiler cache key
         id: ckey
