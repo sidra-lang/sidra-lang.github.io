@@ -88,9 +88,10 @@ jobs:
 
       - name: Fetch deps, typecheck & build pure-Sidra site
         run: |
+          sidra fmt --check
           sidra fetch && sidra check
-          (cd web && sidra fetch && sidra check)
-          (cd perfview && sidra fetch && sidra check)
+          (cd web && sidra fmt --check && sidra fetch && sidra check)
+          (cd perfview && sidra fmt --check && sidra fetch && sidra check)
           sidra run --release -- \
             --site-root . \
             --repo-root .sidra-src \
