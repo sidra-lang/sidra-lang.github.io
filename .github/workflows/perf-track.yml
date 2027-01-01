@@ -95,11 +95,19 @@ jobs:
         id: s0key
         if: steps.check.outputs.run == 'true'
         run: |
-          SEED_HASH=$(sha256sum /tmp/sidra-src/bootstrap/stage0*.ll.xz 2>/dev/null | sha256sum | cut -c1-16)
+          SEED_FILES=()
+          for f in /tmp/sidra-src/bootstrap/stage0.json /tmp/sidra-src/bootstrap/stage0*.ll.xz; do
+            [ -f "$f" ] && SEED_FILES+=("$f")
+          done
+          if [ "${#SEED_FILES[@]}" -gt 0 ]; then
+            SEED_HASH=$(sha256sum "${SEED_FILES[@]}" | sha256sum | cut -c1-16)
+          else
+            SEED_HASH="none"
+          fi
           CLANG_HASH=$(clang --version | head -n1 | sha256sum | cut -c1-8)
           echo "key=stage0-cache-ubuntu24-${CLANG_HASH}-${SEED_HASH}" >> "$GITHUB_OUTPUT"
 
-      - name: Restore stage0 object cache
+      - name: Restore stage0 cache
         if: steps.check.outputs.run == 'true'
         uses: actions/cache@v4
         with:
@@ -131,6 +139,7 @@ jobs:
             --trigger "${GITHUB_EVENT_NAME}" \
             --run-url "${RUN_URL}" \
             --max-commits "$MAX_COMMITS" \
+            --time-budget-minutes 60 \
             "${SHA_ARGS[@]}" \
             --rounds 3 $FORCE_FLAG
           if ! git diff --quiet -- public/perf/data/ci-history.json; then

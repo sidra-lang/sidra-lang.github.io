@@ -309,10 +309,19 @@ def detect_runner() -> Dict[str, Any]:
 
 
 def stage0_seed_key(sidra_dir: Path, clang_ver: str) -> Optional[str]:
+    bootstrap_dir = sidra_dir / "bootstrap"
+    lock_file = bootstrap_dir / "stage0.json"
+    if lock_file.is_file():
+        h = hashlib.sha256()
+        h.update(clang_ver.encode("utf-8"))
+        h.update(lock_file.name.encode("utf-8"))
+        h.update(lock_file.read_bytes())
+        return h.hexdigest()[:16]
+
     seeds = [
-        sidra_dir / "bootstrap" / "stage0.ll.xz",
-        sidra_dir / "bootstrap" / "stage0_runtime.ll.xz",
-        sidra_dir / "bootstrap" / "stage0_sys_fs.ll.xz",
+        bootstrap_dir / "stage0.ll.xz",
+        bootstrap_dir / "stage0_runtime.ll.xz",
+        bootstrap_dir / "stage0_sys_fs.ll.xz",
     ]
     if not seeds[0].exists():
         return None
@@ -325,6 +334,17 @@ def stage0_seed_key(sidra_dir: Path, clang_ver: str) -> Optional[str]:
         else:
             h.update(b"<missing>")
     return h.hexdigest()[:16]
+
+
+def should_stop_for_time_budget(
+    elapsed_s: float,
+    budget_minutes: float,
+    processed_count: int,
+) -> bool:
+    """Stop starting new commits once the time budget is spent (after >=1 commit)."""
+    if budget_minutes <= 0 or processed_count <= 0:
+        return False
+    return elapsed_s >= budget_minutes * 60.0
 
 
 def restore_stage0_cache(sidra_dir: Path, cache_dir: Optional[Path], key: Optional[str]) -> bool:
@@ -766,6 +786,8 @@ def build_and_measure_commit(
     env = os.environ.copy()
     if sys.platform == "darwin":
         env["MACOSX_DEPLOYMENT_TARGET"] = "14.0"
+    if stage0_cache_dir is not None:
+        env["SIDRA_STAGE0_CACHE"] = str(stage0_cache_dir / "archives")
 
     if not skip_build:
         r_co = run_cmd(["git", "-C", str(sidra_dir), "checkout", "--force", sha])
@@ -895,6 +917,12 @@ def main() -> None:
     ap.add_argument("--run-url", default=None, help="GitHub Actions run URL")
     ap.add_argument("--rounds", type=int, default=3)
     ap.add_argument("--max-commits", type=int, default=32, help="Maximum commits to measure in one run (0 = unlimited)")
+    ap.add_argument(
+        "--time-budget-minutes",
+        type=float,
+        default=0.0,
+        help="Stop gracefully before starting a new commit once elapsed time reaches this budget (0 = unlimited)",
+    )
     ap.add_argument("--target-sha", default=None, help="Optional specific commit SHA to measure")
     ap.add_argument("--stage0-cache-dir", default=None, help="Directory to cache stage0*.o keyed by bootstrap seed hash")
     ap.add_argument("--skip-build", action="store_true", help="Measure already-built checkout at HEAD without checkout/make")
@@ -938,13 +966,24 @@ def main() -> None:
         log("Nothing to measure.")
         return
 
+    run_start = time.monotonic()
     r_info = detect_runner()
     bench_calib_ms = measure_runner_calib(repeats=3)
     log(f"Runner CPU: {r_info.get('cpu_model') or 'unknown'} | calib={bench_calib_ms}ms")
     succeeded: List[str] = []
     failed: List[Tuple[str, str]] = []
+    deferred = 0
 
     for idx, sha in enumerate(pending, start=1):
+        elapsed_s = time.monotonic() - run_start
+        if should_stop_for_time_budget(elapsed_s, args.time_budget_minutes, len(succeeded) + len(failed)):
+            deferred = len(pending) - (idx - 1)
+            log(
+                f"Time budget reached ({elapsed_s / 60.0:.1f}m >= {args.time_budget_minutes:.1f}m) "
+                f"after {len(succeeded)} succeeded / {len(failed)} failed; "
+                f"stopping gracefully with {deferred} commit(s) deferred to next run."
+            )
+            break
         log(f"--- Commit {idx}/{len(pending)}: {sha[:7]} ---")
         entry, err = build_and_measure_commit(
             sidra_dir=sidra_dir,
@@ -982,7 +1021,8 @@ def main() -> None:
         save_json_atomic(out_path, data)
         succeeded.append(entry["short_sha"])
 
-    log(f"Summary: {len(succeeded)} succeeded ({', '.join(succeeded)}), {len(failed)} failed.")
+    deferred_note = f", {deferred} deferred" if deferred else ""
+    log(f"Summary: {len(succeeded)} succeeded ({', '.join(succeeded)}), {len(failed)} failed{deferred_note}.")
     for ssha, reason in failed:
         log(f"  FAILED {ssha}: {reason}")
 
