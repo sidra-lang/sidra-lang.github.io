@@ -287,5 +287,48 @@ class TestMeasureCachegrind(unittest.TestCase):
         )
 
 
+class TestStage0AndTimeBudget(unittest.TestCase):
+    def test_stage0_seed_key_supports_lockfile_and_legacy_ll_xz(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            bs = root / "bootstrap"
+            bs.mkdir()
+            self.assertIsNone(rec.stage0_seed_key(root, "clang 18"))
+
+            legacy = bs / "stage0.ll.xz"
+            legacy.write_bytes(b"legacy-seed")
+            k_legacy = rec.stage0_seed_key(root, "clang 18")
+            self.assertIsNotNone(k_legacy)
+
+            lock = bs / "stage0.json"
+            lock.write_text('{"schema_version": 1, "tag": "v0.11.0"}\n', encoding="utf-8")
+            k_lock_1 = rec.stage0_seed_key(root, "clang 18")
+            self.assertIsNotNone(k_lock_1)
+            self.assertNotEqual(k_lock_1, k_legacy)
+
+            lock.write_text('{"schema_version": 1, "tag": "v0.12.0"}\n', encoding="utf-8")
+            k_lock_2 = rec.stage0_seed_key(root, "clang 18")
+            self.assertNotEqual(k_lock_2, k_lock_1)
+
+    def test_stage0_cache_helpers_noop_safely_without_legacy_objects(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td) / "sidra"
+            cache = Path(td) / "cache"
+            (root / "bootstrap").mkdir(parents=True)
+            (root / "bootstrap" / "stage0.json").write_text('{"tag":"v0.11.0"}\n', encoding="utf-8")
+            (root / "build").mkdir(parents=True)
+            key = rec.stage0_seed_key(root, "clang 18")
+            self.assertFalse(rec.restore_stage0_cache(root, cache, key))
+            rec.save_stage0_cache(root, cache, key)
+            self.assertFalse(cache.exists())
+
+    def test_should_stop_for_time_budget(self) -> None:
+        self.assertFalse(rec.should_stop_for_time_budget(elapsed_s=9999.0, budget_minutes=0.0, processed_count=5))
+        self.assertFalse(rec.should_stop_for_time_budget(elapsed_s=9999.0, budget_minutes=60.0, processed_count=0))
+        self.assertFalse(rec.should_stop_for_time_budget(elapsed_s=3599.9, budget_minutes=60.0, processed_count=1))
+        self.assertTrue(rec.should_stop_for_time_budget(elapsed_s=3600.0, budget_minutes=60.0, processed_count=1))
+        self.assertTrue(rec.should_stop_for_time_budget(elapsed_s=4200.0, budget_minutes=60.0, processed_count=3))
+
+
 if __name__ == "__main__":
     unittest.main()
