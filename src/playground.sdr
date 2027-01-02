@@ -33,7 +33,7 @@ pub def renderPlaygroundPage(
             ]),
             h1([cls("page-title")], [text("Try Sidra in your browser")]),
             p([cls("page-lead")], [
-              text("Edit any example or write your own Sidra code: the full self-hosted Sidra compiler runs 100% locally in your browser with instant typechecking, JS/Canvas2D execution, and live LLVM 20 IR inspection — zero server round-trips."),
+              text("Run the full self-hosted Sidra compiler right in your browser — instant Hindley-Milner typechecking, Canvas2D execution, and live LLVM 20 IR inspection with zero server round-trips."),
             ]),
           ]),
           div([cls("page-meta")], [

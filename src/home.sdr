@@ -37,13 +37,14 @@ def renderHero(heroCode: String): Node =
         h1([cls("hero-title")], [
           text("Write like ML"),
           span([cls("dot")], [text(".")]),
-          text(" Prove with Z3"),
+          br(),
+          text("Prove with Z3"),
           span([cls("dot")], [text(".")]),
           br(),
-          span([cls("soft")], [text("Ship zero-pause native & web code.")]),
+          span([cls("soft")], [text("Ship anywhere.")]),
         ]),
         p([cls("hero-lead")], [
-          text("Hindley-Milner inference and direct-style algebraic effects (zero async/await coloring) — backed by Perceus RC with zero GC pauses, compile-time Z3 proofs, and dual Roast native / LLVM 20 backends across macOS, Linux, Windows, iOS, WasmGC, and JS."),
+          text("Direct-style algebraic effects and Hindley-Milner inference without async/await coloring — compiled with zero-pause Perceus reference counting to native macOS, Linux, Windows, and iOS binaries, WebAssembly GC, and JavaScript."),
         ]),
         div([cls("hero-actions")], [
           a([cls("btn btn-primary"), href("docs/getting-started.html")], [
@@ -113,27 +114,27 @@ def renderFacts(ciTrack: Track): Node = {
       div([cls("fact")], [
         div([cls("fact-v")], [text("0"), span([cls("fact-u")], [text("STW pauses")])]),
         p([cls("fact-l")], [
-          text("Perceus RC, borrow inference, FBIP in-place reuse, static RcRegionV2 bump slabs, and two-phase MT cycle collection."),
+          text("Perceus reference counting with borrow inference, FBIP in-place reuse, static region slabs, and concurrent cycle collection."),
         ]),
       ]),
       div([cls("fact")], [
-        div([cls("fact-v")], [text("1,065"), span([cls("fact-u")], [text("verified fns")])]),
+        div([cls("fact-v")], [text("1,800+"), span([cls("fact-u")], [text("verified fns")])]),
         p([cls("fact-l")], [
-          text("Compiler functions proved statically by Z3/Bitwuzla (1,829 repo-wide verified defs) and erased in release, alongside 22 zero-sorry Lean 4 modules. "),
+          text("Compiler, runtime, and stdlib functions proved statically by Z3/Bitwuzla and erased at zero runtime cost — backed by 22 zero-sorry Lean 4 modules. "),
           a([href("docs/formal.html")], [text("Formal core")]),
         ]),
       ]),
       div([cls("fact")], [
         div([cls("fact-v")], [text("4"), span([cls("fact-u")], [text("targets")])]),
         p([cls("fact-l")], [
-          text("Pure-Sidra Roast native (--backend=native: Mach-O/ELF64/PE) & LLVM 20 ThinLTO, Apple app bundles, WebAssembly GC, and ES Module JS. "),
+          text("Native binaries via self-hosted Roast or LLVM 20 ThinLTO (macOS, Linux, Windows), Apple macOS/iOS apps, WebAssembly GC, and ES Module JS. "),
           a([href("docs/packages-and-targets.html")], [text("Targets")]),
         ]),
       ]),
       div([cls("fact")], [
         div([cls("fact-v")], [text(lpsVal), span([cls("fact-u")], [text("LOC/s")])]),
         p([cls("fact-l")], [
-          text("Cold build speed across a ~280k-LOC pure-Sidra compiler (~342k-LOC toolchain + stdlib + runtime), paired with a " + rtVal + " runtime archive. "),
+          text("Cold build throughput across the ~280k-LOC self-hosted Sidra compiler, paired with a " + rtVal + " Perceus runtime archive. "),
           a([href("perf/index.html")], [text("Benchmarks")]),
         ]),
       ]),
@@ -256,8 +257,8 @@ def renderPerformanceSection(ciTrack: Track): Node = {
         ]),
         div([cls("features")], [
           featCard("01", "Roast native & LLVM 20 ThinLTO", [
-            code([], [text("--backend=native")]), text(" emits Mach-O, ELF64, and Win64 PE directly without LLVM (v0.12.0 CI cold builds: 1.69× faster on macos-15 and 2.30× faster on ubuntu-24.04 vs. LLVM -O2; 2.27× / 2.44× runtime geomean across 20 workloads); default "),
-            code([], [text("--backend=llvm -O2")]), text(" adds ThinLTO, bitcode runtime linking, and "), code([], [text("--cpu[=]<native|v3|v2|portable>")]), text("."),
+            code([], [text("--backend=native")]), text(" emits Mach-O, ELF64, and Win64 PE directly with zero LLVM dependency — cutting cold CI builds by 1.7×–2.3× while tracking within ~2.3× of LLVM "), code([], [text("-O2")]), text(" runtime speed. Default "),
+            code([], [text("--backend=llvm -O2")]), text(" adds ThinLTO, bitcode runtime inlining, and "), code([], [text("--cpu[=]<native|v3|v2|portable>")]), text("."),
           ]),
           featCard("02", "Zero-overhead L1 effects", [
             text("Static handler specialization and orthogonal L1 Reader effects ("), code([], [text("rc_emit")]),
@@ -271,10 +272,9 @@ def renderPerformanceSection(ciTrack: Track): Node = {
             text(" (64 B frame, 16 KiB bump slab, per-thread 8-slab cache, O(1) reset) promote non-escaping allocations off the shared heap."),
           ]),
           featCard("05", "ByteScan SIMD & fast stdlib", [
-            text("Polymorphic "), code([], [text("ByteScan")]), text(" SIMD across "), code([], [text("String")]),
-            text("/"), code([], [text("Bytes")]), text("/"), code([], [text("ImmBytes")]), text("/"), code([], [text("Mmap")]),
-            text(", SIMD-prefiltered DFA "), code([], [text("std.regex")]), text(", base-2⁶⁴ "), code([], [text("std.bigint")]),
-            text(", interleaved "), code([], [text("std.map")]), text(", hardware CRC-32C in "), code([], [text("std.crc32")]), text(", and 64 KiB "), code([], [text("FileWriter")]), text("."),
+            text("Polymorphic "), code([], [text("ByteScan")]), text(" SIMD, DFA "), code([], [text("std.regex")]),
+            text(", base-2⁶⁴ "), code([], [text("std.bigint")]), text(", hardware CRC-32C, and official packages deliver 0.5+ GB/s TOML & YAML parsing (3.4×–34× faster than Rust, C++, and Zig libraries) and 9×–14× faster JSON querying than "),
+            code([], [text("jq")]), text("."),
           ]),
           featCard("06", "TLS slab allocator & MT cycles", [
             text("A 4 MiB TLS slab allocator with bounded remote slab sweep, 2-slot oversize reuse cache (1–16 MiB), and two-phase MT cycle collection deliver zero STW pauses; "),
@@ -333,6 +333,7 @@ def renderEcosystemSection(apiModCount: Int, totalApiSymbols: Int): Node =
               ecoRow("net.sdr", "TCP, TLS, HTTP/HTTPS, and WebSockets stack"),
               ecoRow("three.sdr", "Lightweight WebGPU 3D rendering and shaders"),
               ecoRow("orrery", "2D+3D deterministic game engine for Metal and WebGPU"),
+              ecoRow("zoetrope", "Deterministic 60fps programmatic motion engine for native MP4 and Canvas2D"),
             ]),
           ]),
           div([], [
@@ -341,7 +342,7 @@ def renderEcosystemSection(apiModCount: Int, totalApiSymbols: Int): Node =
               docRow("docs/getting-started.html", "Getting Started", "Install the toolchain, REPL, scripts, and project setup"),
               docRow("docs/spec.html", "Language Spec", "Normative reference for types, effects, Concepts, Perceus RC, and FFI"),
               docRow("api/index.html", "API Reference", intToStr(apiModCount) + " modules · " + intToStr(totalApiSymbols) + " documented std.* / sys.* symbols"),
-              docRow("docs/packages-and-targets.html", "Packages & Targets", "Git/MVS packages, LLVM 20, iOS/macOS bundles, WasmGC, JS"),
+              docRow("docs/packages-and-targets.html", "Packages & Targets", "Git/MVS packages, Roast native & LLVM 20, Windows, Apple bundles, WasmGC, JS"),
               docRow("docs/debugging.html", "Debugging", "DWARF debug builds with LLDB, GDB, and VS Code"),
               docRow("docs/agent-guide.html", "Agent Guide", "Compact syntax and pitfalls (also built into sidra guide)"),
               docRow("docs/formal.html", "Formal Semantics", "22 zero-sorry Lean 4 proofs of Core soundness and VCG"),
@@ -360,7 +361,7 @@ def renderEcosystemSection(apiModCount: Int, totalApiSymbols: Int): Node =
             "parsec.sdr", "regex.sdr", "cli.sdr", "crypto.sdr", "compress.sdr",
             "datetime.sdr", "semver.sdr", "uuid.sdr", "quickcheck.sdr",
             "sql.sdr", "sqlite.sdr", "num.sdr", "js.sdr", "objc.sdr",
-            "zoetrope", "starter.sdr", "sidra-vscode", "sidra.tmLanguage",
+            "starter.sdr", "sidra-vscode", "sidra.tmLanguage",
           ], libLink)
         )),
       ]),
@@ -387,7 +388,13 @@ def renderInstallSection(): Node =
         ol([cls("steps")], [
           li([], [
             h3([], [text("Install the toolchain")]),
-            p([], [text("Unpack a prebuilt v0.12.0 archive (macOS, Linux, or Windows) into ~/.sidra, or build locally from source:")]),
+            p([], [
+              text("Unpack a "),
+              a([href("https://github.com/sidra-lang/sidra.sdr/releases/latest"), target("_blank"), rel("noopener noreferrer")], [text("prebuilt v0.12.0 archive")]),
+              text(" (macOS, Linux, or Windows) into "),
+              code([], [text("~/.sidra")]),
+              text(", or bootstrap locally from source:"),
+            ]),
             pre([], [
               span([cls("pr")], [text("$ ")]), text("git clone https://github.com/sidra-lang/sidra.sdr.git && cd sidra.sdr\n"),
               span([cls("pr")], [text("$ ")]), text("make runtime bootstrap && make install"),
@@ -403,7 +410,7 @@ def renderInstallSection(): Node =
           ]),
           li([], [
             h3([], [text("Create, format, verify, and run a project")]),
-            p([], [text("Fast front-end typechecking, 2-space K&R formatting, Z3 proofs, and ARM64 native / LLVM 20 builds:")]),
+            p([], [text("Fast front-end typechecking, 2-space K&R formatting, Z3 proofs, and Roast native or LLVM 20 builds:")]),
             pre([], [
               span([cls("pr")], [text("$ ")]), text("sidra init hello && cd hello\n"),
               span([cls("pr")], [text("$ ")]), text("sidra fmt && sidra check && sidra verify && sidra run"),
@@ -447,8 +454,8 @@ pub def renderHomePage(
 ): String = {
   let _ = examples;
   let ch = PageChrome {
-    pageTitle: "Sidra — Write like ML. Prove with Z3. Ship zero-pause native & web code.",
-    description: "Sidra v0.12.0 (.sdr) combines Hindley-Milner inference, direct-style algebraic effects (zero async/await coloring), Perceus RC (zero GC pauses), compile-time Z3 proofs, and dual Roast native / LLVM 20 backends targeting macOS, Linux, Windows, iOS, WasmGC, and JavaScript.",
+    pageTitle: "Sidra — Write like ML. Prove with Z3. Ship anywhere.",
+    description: "Sidra v0.12.0 (.sdr) combines direct-style algebraic effects, Hindley-Milner inference, zero-pause Perceus reference counting, compile-time Z3 proofs, and dual Roast native + LLVM 20 backends targeting macOS, Linux, Windows, iOS, WasmGC, and JavaScript.",
     rootPrefix: "",
     activeSection: "home",
     activePath: "index.html",
