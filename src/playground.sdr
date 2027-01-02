@@ -12,7 +12,7 @@ pub def renderPlaygroundPage(
 ): String = {
   let ch = PageChrome {
     pageTitle: "Playground — Sidra",
-    description: "Interactive in-browser Sidra playground running prebuilt examples compiled with main plus live client-side checking and LLVM 20 IR inspection.",
+    description: "Interactive in-browser Sidra playground: the full self-hosted Sidra compiler runs 100% locally in your browser with live typechecking, Canvas2D output, and LLVM 20 IR inspection.",
     rootPrefix: "../",
     activeSection: "playground",
     activePath: "playground/index.html",
@@ -33,7 +33,7 @@ pub def renderPlaygroundPage(
             ]),
             h1([cls("page-title")], [text("Try Sidra in your browser")]),
             p([cls("page-lead")], [
-              text("Curated examples are precompiled by the pure-Sidra SSG on every deploy and execute 100% client-side with LLVM 20 IR inspection and 60fps Canvas2D output."),
+              text("Edit any example or write your own Sidra code: the full self-hosted Sidra compiler runs 100% locally in your browser with instant typechecking, JS/Canvas2D execution, and live LLVM 20 IR inspection — zero server round-trips."),
             ]),
           ]),
           div([cls("page-meta")], [

@@ -32,16 +32,18 @@ def renderHero(heroCode: String): Node =
       div([], [
         p([cls("eyebrow")], [
           elem("b", [], [text("SIDRA")]),
-          text(" · V0.12.0 · FUNCTIONAL-SYSTEMS LANGUAGE"),
+          text(" · V0.12.0 · VERIFIED FUNCTIONAL-SYSTEMS LANGUAGE"),
         ]),
         h1([cls("hero-title")], [
-          text("Clarity"),
-          span([cls("dot")], [text(",")]),
+          text("Write like ML"),
+          span([cls("dot")], [text(".")]),
+          text(" Prove with Z3"),
+          span([cls("dot")], [text(".")]),
           br(),
-          span([cls("soft")], [text("all the way down.")]),
+          span([cls("soft")], [text("Ship zero-pause native & web code.")]),
         ]),
         p([cls("hero-lead")], [
-          text("Direct-style algebraic effects, dot-syntax UFCS, Perceus RC with zero STW pauses, built-in Z3 contract proofs, pure-Sidra Roast native codegen (ARM64/x86_64), and LLVM 20 speed — compiling to native binaries, iOS, WebAssembly GC, and JavaScript."),
+          text("Hindley-Milner inference and direct-style algebraic effects (zero async/await coloring) — backed by Perceus RC with zero GC pauses, compile-time Z3 proofs, and dual Roast native / LLVM 20 backends across macOS, Linux, Windows, iOS, WasmGC, and JS."),
         ]),
         div([cls("hero-actions")], [
           a([cls("btn btn-primary"), href("docs/getting-started.html")], [
@@ -49,7 +51,7 @@ def renderHero(heroCode: String): Node =
             span([cls("arr"), ariaAttr("hidden", "true")], [text("→")]),
           ]),
           a([cls("btn btn-ghost"), href("playground/index.html#overview")], [
-            text("Open playground"),
+            text("Try live in browser"),
           ]),
           a([cls("text-link"), href("docs/spec.html")], [
             text("Language spec →"),
@@ -57,7 +59,13 @@ def renderHero(heroCode: String): Node =
         ]),
         div([cls("hero-install")], [
           span([cls("pr")], [text("$")]),
-          code([], [text("sidra build --backend=native -o brew brew.sdr")]),
+          code([], [text("sidra eval 'printLn(\"Hello, Sidra!\")'")]),
+          button([
+            cls("copy-btn"),
+            typeAttr("button"),
+            dataAttr("copy", "sidra eval 'printLn(\"Hello, Sidra!\")'"),
+            ariaLabel("Copy command"),
+          ], [text("Copy")]),
         ]),
       ]),
       div([cls("code-window")], [
@@ -94,11 +102,11 @@ def latestEntry(t: Track): Option Entry = {
 def renderFacts(ciTrack: Track): Node = {
   let (lpsVal, rtVal) = match latestEntry(ciTrack) {
     Some(e) -> {
-      let lpsStr = match e.lps { Some(v) -> whole(v), None -> "4,650+" };
-      let rtStr = match e.rt { Some(v) -> whole(v) + " KiB", None -> "498 KiB" };
+      let lpsStr = match e.lps { Some(v) -> whole(v), None -> "3,118" };
+      let rtStr = match e.rt { Some(v) -> whole(v) + " KiB", None -> "545 KiB" };
       (lpsStr, rtStr)
     },
-    None -> ("4,650+", "498 KiB"),
+    None -> ("3,118", "545 KiB"),
   };
   div([cls("wrap")], [
     section([cls("facts"), ariaLabel("Key capabilities")], [
@@ -109,9 +117,9 @@ def renderFacts(ciTrack: Track): Node = {
         ]),
       ]),
       div([cls("fact")], [
-        div([cls("fact-v")], [text("1,832"), span([cls("fact-u")], [text("Z3 proofs")])]),
+        div([cls("fact-v")], [text("1,065"), span([cls("fact-u")], [text("verified fns")])]),
         p([cls("fact-l")], [
-          text("907 verified compiler functions proved statically by Z3/Bitwuzla (0 orphans) and erased in release, alongside 22 zero-sorry Lean 4 modules. "),
+          text("Compiler functions proved statically by Z3/Bitwuzla (1,829 repo-wide verified defs) and erased in release, alongside 22 zero-sorry Lean 4 modules. "),
           a([href("docs/formal.html")], [text("Formal core")]),
         ]),
       ]),
@@ -125,7 +133,7 @@ def renderFacts(ciTrack: Track): Node = {
       div([cls("fact")], [
         div([cls("fact-v")], [text(lpsVal), span([cls("fact-u")], [text("LOC/s")])]),
         p([cls("fact-l")], [
-          text("Cold build speed across a ~227k-LOC pure-Sidra self-hosted toolchain, paired with a " + rtVal + " runtime archive. "),
+          text("Cold build speed across a ~280k-LOC pure-Sidra compiler (~342k-LOC toolchain + stdlib + runtime), paired with a " + rtVal + " runtime archive. "),
           a([href("perf/index.html")], [text("Benchmarks")]),
         ]),
       ]),
@@ -202,16 +210,16 @@ def renderLanguageSection(): Node =
 def renderPerformanceSection(ciTrack: Track): Node = {
   let (lpsNum, wallNote, rtNum, rcNum) = match latestEntry(ciTrack) {
     Some(e) -> {
-      let lpsStr = match e.lps { Some(v) -> whole(v), None -> "4,652" };
+      let lpsStr = match e.lps { Some(v) -> whole(v), None -> "3,118" };
       let wallStr = match (e.wall, e.srcLoc) {
         (Some(w), Some(loc)) -> fixed(w, 1) + " s cold build (" + whole(loc) + " compiler LOC)",
         _ -> "Cold full-build throughput",
       };
-      let rtStr = match e.rt { Some(v) -> whole(v), None -> "498" };
-      let rcStr = match e.gcShort { Some(v) -> fixed(v, 1), None -> "55.8" };
+      let rtStr = match e.rt { Some(v) -> whole(v), None -> "545" };
+      let rcStr = match e.gcShort { Some(v) -> fixed(v, 1), None -> "64.0" };
       (lpsStr, wallStr, rtStr, rcStr)
     },
-    None -> ("4,652", "Cold full-build throughput", "498", "55.8"),
+    None -> ("3,118", "Cold full-build throughput", "545", "64.0"),
   };
   section([cls("sec"), id("performance"), ariaLabel("Performance")], [
     div([cls("wrap sec-grid")], [
@@ -248,7 +256,7 @@ def renderPerformanceSection(ciTrack: Track): Node = {
         ]),
         div([cls("features")], [
           featCard("01", "Roast native & LLVM 20 ThinLTO", [
-            code([], [text("--backend=native")]), text(" emits Mach-O, ELF64, and Win64 PE directly (Wave N3: ~3.0× faster self-host compile vs. LLVM -O2, 2.05× Arena 20 geomean); default "),
+            code([], [text("--backend=native")]), text(" emits Mach-O, ELF64, and Win64 PE directly without LLVM (v0.12.0 CI cold builds: 1.69× faster on macos-15 and 2.30× faster on ubuntu-24.04 vs. LLVM -O2; 2.27× / 2.44× runtime geomean across 20 workloads); default "),
             code([], [text("--backend=llvm -O2")]), text(" adds ThinLTO, bitcode runtime linking, and "), code([], [text("--cpu[=]<native|v3|v2|portable>")]), text("."),
           ]),
           featCard("02", "Zero-overhead L1 effects", [
@@ -340,7 +348,7 @@ def renderEcosystemSection(apiModCount: Int, totalApiSymbols: Int): Node =
               docRow("perf/index.html", "CI Performance Tracker", "Compiler speed, peak RSS, artifact sizes, and RC latency"),
               li([], [
                 a([href("https://github.com/sidra-lang/benchmarks"), target("_blank"), rel("noopener noreferrer")], [text("Benchmark Suites ↗")]),
-                span([], [text("Reproducible suites vs Grace, Blood, ripgrep & jq (grace-toml-yaml, blood-effects)")]),
+                span([], [text("Reproducible CI suites: roast-native, grace-vs-ichor, grace-toml-yaml & blood-effects (vs ripgrep & jq)")]),
               ]),
             ]),
           ]),
@@ -369,7 +377,7 @@ def renderInstallSection(): Node =
         p([cls("eyebrow")], [elem("b", [], [text("04")]), text(" · GET STARTED")]),
         h2([cls("sec-h")], [text("Up and running in a minute.")]),
         p([cls("sec-p")], [
-          text("Download a prebuilt archive for macOS or Linux, build from source with Clang + LLVM 20, or run code right now in the browser playground."),
+          text("Download a prebuilt archive for macOS, Linux, or Windows, build from source with Clang + LLVM 20, or run code right now in the browser playground."),
         ]),
         a([cls("sec-link"), href("https://github.com/sidra-lang/sidra.sdr/releases/tag/v0.12.0"), target("_blank"), rel("noopener noreferrer")], [
           text("Latest release (v0.12.0) ↗"),
@@ -439,8 +447,8 @@ pub def renderHomePage(
 ): String = {
   let _ = examples;
   let ch = PageChrome {
-    pageTitle: "Sidra — Clarity, all the way down.",
-    description: "Sidra v0.12.0 (.sdr) is a functional-systems language with direct-style algebraic effects, dot-syntax UFCS, Perceus RC (zero STW pauses), built-in Z3 contract verification, pure-Sidra Roast native codegen (ARM64/x86_64), and LLVM 20 speed. Compiles to native binaries, iOS, WebAssembly GC, and JavaScript.",
+    pageTitle: "Sidra — Write like ML. Prove with Z3. Ship zero-pause native & web code.",
+    description: "Sidra v0.12.0 (.sdr) combines Hindley-Milner inference, direct-style algebraic effects (zero async/await coloring), Perceus RC (zero GC pauses), compile-time Z3 proofs, and dual Roast native / LLVM 20 backends targeting macOS, Linux, Windows, iOS, WasmGC, and JavaScript.",
     rootPrefix: "",
     activeSection: "home",
     activePath: "index.html",

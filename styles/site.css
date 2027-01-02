@@ -233,8 +233,9 @@ kbd { display: inline-block; min-width: 20px; padding: 1px 5px; font-size: 0.7re
 .hero-lead { margin: 28px 0 0; max-width: 33em; font-size: 1.1875rem; line-height: 1.6; color: var(--ink-2); letter-spacing: -0.005em; }
 .hero-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 14px; margin-top: 38px; }
 .hero-actions .text-link { margin-left: 8px; }
-.hero-install { display: flex; align-items: center; gap: 10px; margin-top: 34px; font-family: var(--font-mono); font-size: 0.8125rem; color: var(--ink-3); }
+.hero-install { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 34px; font-family: var(--font-mono); font-size: 0.8125rem; color: var(--ink-3); }
 .hero-install .pr { color: var(--ink-4); user-select: none; }
+.hero-install .copy-btn { margin-left: 4px; font-family: var(--font-sans); }
 
 /* code window */
 .code-window { border: 1px solid var(--line); border-radius: 12px; background: var(--bg-sunk); overflow: hidden; }
